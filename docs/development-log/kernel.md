@@ -2,6 +2,41 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Composing port overrides
+
+On 2026-12-15, moved all 87 kernel replacements into two Shen layers. The launcher
+layer changes six functions and adds one helper. Two rule insertions and one expression
+replacement keep the surrounding command dispatch and argument handling. The kernel
+layer groups edits by purpose, with one package export list per target. It replaces
+one expression each in `load`, `rules->prolog` and `shendef->kldef-h` to track source
+files, record datatype ownership and mark definitions for factorisation.
+
+Explicit arities keep both bootstrap hosts compiling direct calls. The bootstrap
+hosts disagree on which of the reader's helpers are external, so the layer qualifies
+`shen.alpha?`, `shen.digit?`, `shen.whitespace?` and `shen.expt`. Both hosts reproduce
+the same hashes. The source archive includes the compiled overrides so the test can
+check the assembled port for replacements outside the layers.
+
+On an Apple M3 Max, compared four builds of the migrated port, varying just `map`
+and `shen.lazyderef` between Shen and their handwritten KLambda. Each Shen wrapper
+compiles to the same primitive or helper call with different parameter names. The
+lowerer emits one more instruction in each of two callers of `map` and one fewer in
+each unifier. In 12 interleaved rounds with a warm-up per process, median CPU times
+in milliseconds grouped by the function under test were as follows.
+
+| Workload | Shen | KLambda |
+| --- | ---: | ---: |
+| Map increment over 128 integers 600,000 times | 213.4 | 205.9 |
+| Dereference a bound variable 120 million times | 195.1 | 194.9 |
+| Unify lists of eight bound variables and values 3 million times | 105.6 | 104.2 |
+
+The earlier trial with direct translations of the other overrides gave 208.4 and
+211.9 ms for map, in the opposite order. Neither wrapper showed a consistent reason
+to keep a separate KLambda implementation. All 98 benchmark results matched
+the intermediate build with only the launcher and three expression replacements
+composed. The macOS arm64 executable grew from 1,844,804 bytes at `e8968210` to
+1,845,016 bytes.
+
 ## Kernel overrides
 
 Each override needs its own measurement; none is applied because another port has it. Reviewed on 2026-11-02 against

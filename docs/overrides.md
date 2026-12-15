@@ -5,6 +5,21 @@ is overridden just because another port does it: each entry was measured, and [d
 
 `make test-overrides` runs each of them beside the kernel's definition, from the KLambda, over generated values, except for `shen.read-evaluate-print`, `shen.toplevel-display-exception` and the launcher's `shen.x.launcher.main`, `shen.x.launcher.eval-command-h`, `shen.x.launcher.help-text`, `shen.x.launcher.script-command`, `shen.x.launcher.launch-shen` and `shen.x.launcher.eval-string`, which `tests/cli.sh` covers; `shen.rules->prolog`, whose module ownership behavior `tests/modules.shen` covers; `load`, `shen.check-eval-and-print`, `shen.work-through` and `shen.input-h+`, which typecheck and evaluate, as `tests/typed.shen`, `tests/smt.sh` and the kernel's tests run them; `eval`, `shen.execute-store-arity`, `shen.initialise-arity-table`, `update-lambda-table` and `shen.update-lambda-table/precompiled`, which change the program, as a check must not; `shen.track-function` and `untrack`, covered by `tests/cli.sh`; and `arity`, which reads the arities kept beside function cells, where the kernel's reads the property vector, which holds none. Where they differ on purpose, `o.known` in `tests/overrides.shen` says how and why.
 
+The [kernel manifest](../src/port/kernel/manifest.shen) groups changes by purpose.
+For example, [the REPL](../src/port/kernel/repl.shen) handles interrupts and traces,
+and [Prolog](../src/port/kernel/prolog.shen) uses native variables and binding vectors.
+[Loading](../src/port/kernel/loading.shen) and [definition handling](../src/port/kernel/definitions.shen)
+replace one expression each in `load`, `rules->prolog` and `shendef->kldef-h`, keeping
+the surrounding kernel code. Complete replacements use `override` and a Shen `define`.
+[Runtime helpers](../src/port/shen-jit.kl) implement the operations specific to the port.
+
+The [launcher changes](../src/port/launcher/changes.shen) apply to the pinned kernel's
+`extensions/launcher.shen`. They add rules for module loading and building executables,
+replace the script load expression, and supply new definitions for error handling, evaluation
+and help. With `--only-changed`, the port emits just the changed functions and the new
+helper. Stage 0 keeps all other definitions from the kernel.
+See [Updating composed overrides](building.md#updating-composed-overrides).
+
 ## Also overridden by Shen/Scheme
 
 The functions that Shen/Scheme 0.54 replaces in its `src/overrides.shen`, with what Shen/JIT does.

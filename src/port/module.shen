@@ -386,14 +386,6 @@
   Name -> (let Entry (assoc Name (requires-list))
             (if (cons? Entry) (tl Entry) [])))
 
-\\ The kernel's load, with the source name available while checking. Scope it
-\\ around the whole file so a nested load restores the outer name on either exit.
-(define load
-  File -> (let Checked (value shen.*tc*)
-               _ (time (load-forms File Checked (read-file File)))
-               _ (if Checked (output "~%typechecked in ~A inferences~%" (inferences)) shen.skip)
-            loaded))
-
 \\ Scope the marker to a single definition. A top-level call to eval or load
 \\ must never lend its filename to arbitrary code it runs.
 (define with-origin
@@ -621,9 +613,3 @@
   S N -> (shen-jit.bytes->string S N (- (shen-jit.bytes-length S) N)))
 
 )
-
-\\ The kernel's datatype compiler, with ownership recorded after the definition succeeds.
-(define shen.rules->prolog
-  D Rules -> (let Clauses (mapcan (/. Rule (shen.rule->clause Rule)) Rules)
-                 Result (eval [defprolog D | Clauses])
-              (do (shen-jit.module.note-datatype D) Result)))

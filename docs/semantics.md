@@ -9,11 +9,12 @@ running KLambda through `eval-kl`, not inferred from its source.
 
 | Input | Version |
 | --- | --- |
-| Kernel | The release that `tools/ci-deps.sh` names: its `klambda/`, and its tests |
+| Kernel | The pinned release's `klambda/`, `sources/`, `extensions/` and tests |
+| shen-compose | The pinned release that applies the port layers to the kernel sources |
 | Stage 0 host | The release of Shen/JIT that `tools/ci-deps.sh` names, or the release of Shen/Scheme it names, which make the same files |
 | SLJIT | Upstream commit `a0020dd49a21`: see `vendor/sljit/UPSTREAM.md` |
 
-`tools/ci-deps.sh` fetches the kernel, the earlier release of Shen/JIT and Shen/Scheme by hash, and `generated.sha256` holds the hashes of what they make.
+`tools/ci-deps.sh` fetches the kernel, shen-compose and the bootstrap hosts by hash, and `generated.sha256` holds the hashes of what they make.
 
 ## 2. Values
 

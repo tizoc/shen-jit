@@ -337,13 +337,15 @@ $(BUILD)/test_runtime: tests/test_runtime.c $(RUNTIME_OBJ) $(SLJIT_OBJ) $(RUNTIM
 # generated/ (make dist) and builds from there with a C compiler alone, whatever
 # the files' times; a checkout makes them from the kernel under BOOTSTRAP, the
 # earlier release of Shen/JIT that tools/ci-deps.sh names. Shen/Scheme can take its
-# place, and makes the same files. make deps fetches the kernel and that release
+# place, and makes the same files. make deps fetches both and shen-compose
 # into .deps, checked by hash, and generated.sha256 holds the hashes of what they
 # make, which check-generated compares.
 BOOTSTRAP ?= .deps/shen-jit/shen-jit$(EXE)
 KERNEL_KL ?= .deps/kernel/klambda
-KERNEL_NAMESPACES := $(dir $(patsubst %/,%,$(KERNEL_KL)))extensions/namespaces.shen
-GENERATED := stage0/*.sbc stage0/*.forms port/lower.kl port/struct.kl port/module.kl port/shen-jit.kl bench/programs.sbc kl/ops.sbc stlib/stlib.kl
+KERNEL_ROOT := $(dir $(patsubst %/,%,$(KERNEL_KL)))
+KERNEL_EXTENSIONS := $(KERNEL_ROOT)extensions
+KERNEL_NAMESPACES := $(KERNEL_EXTENSIONS)/namespaces.shen
+GENERATED := stage0/*.sbc stage0/*.forms port/lower.kl port/struct.kl port/module.kl port/overrides.kl port/shen-jit.kl bench/programs.sbc kl/ops.sbc stlib/stlib.kl
 
 ifneq ($(wildcard generated/stage0),)
 $(BUILD)/generated.done:
@@ -351,7 +353,7 @@ $(BUILD)/generated.done:
 	cp -R generated/. $(BUILD)/
 	touch $(BUILD)/stage0/.done $@
 
-$(BUILD)/stage0/.done $(BUILD)/port/lower.kl $(BUILD)/port/struct.kl $(BUILD)/port/module.kl $(BUILD)/port/shen-jit.kl $(BUILD)/bench/programs.sbc $(BUILD)/kl/ops.sbc $(BUILD)/stlib/stlib.kl: $(BUILD)/generated.done
+$(BUILD)/stage0/.done $(BUILD)/port/lower.kl $(BUILD)/port/struct.kl $(BUILD)/port/module.kl $(BUILD)/port/overrides.kl $(BUILD)/port/shen-jit.kl $(BUILD)/bench/programs.sbc $(BUILD)/kl/ops.sbc $(BUILD)/stlib/stlib.kl: $(BUILD)/generated.done
 	@:
 else
 # The kernel's precompiled standard library, for make stlib.
@@ -394,23 +396,32 @@ $(BUILD)/kl/ops.sbc: tests/kl/ops.kl $(STAGE0_TOOLS) | host
 
 # Stage 0: the lowerer compiled to KLambda, then the kernel, the port and the
 # lowerer lowered under the host.
-$(BUILD)/port/lower.kl: $(BUILD)/port/lower.shen src/lowerer/tokl.shen $(BUILD)/tools/namespaces.shen | host
+# Only the checkout needs shen-compose. Combine its package fragments in a
+# fixed order so tokl compiles them in one pass, even under parallel make.
+SHEN_COMPOSE ?= .deps/shen-compose/shen-compose$(EXE)
+KERNEL_OVERRIDES := core declarations dict load macros prolog reader sequent sys toplevel track writer yacc
+OVERRIDE_DIR := $(BUILD)/overrides
+OVERRIDE_LAYERS := $(wildcard src/port/launcher/*.shen src/port/kernel/*.shen)
+$(BUILD)/port/overrides.shen: $(OVERRIDE_LAYERS) $(wildcard $(SHEN_COMPOSE)) $(KERNEL_EXTENSIONS)/launcher.shen \
+  $(addprefix $(KERNEL_ROOT)sources/,$(addsuffix .shen,$(KERNEL_OVERRIDES))) Makefile | host
+	@command -v "$(SHEN_COMPOSE)" > /dev/null || { echo "run make deps or set SHEN_COMPOSE"; exit 1; }
+	mkdir -p $(OVERRIDE_DIR) $(BUILD)/port
+	"$(SHEN_COMPOSE)" --source "$(KERNEL_EXTENSIONS)" --file launcher.shen \
+	  --layer src/port/launcher --output $(OVERRIDE_DIR) --only-changed --reindent
+	"$(SHEN_COMPOSE)" --source "$(KERNEL_ROOT)sources" $(foreach name,$(KERNEL_OVERRIDES),--file $(name).shen) \
+	  --layer src/port/kernel --output $(OVERRIDE_DIR) --only-changed --reindent
+	cat $(addprefix $(OVERRIDE_DIR)/,$(addsuffix .shen,launcher $(KERNEL_OVERRIDES))) > $@
+
+$(BUILD)/port/lower.kl $(BUILD)/port/overrides.kl: $(BUILD)/port/%.kl: $(BUILD)/port/%.shen src/lowerer/tokl.shen $(BUILD)/tools/namespaces.shen | host
 	mkdir -p $(BUILD)/port
 	$(BOOTSTRAP) script src/lowerer/tokl.shen $@ $< > /dev/null
 
-$(BUILD)/port/struct.kl: src/port/struct.shen src/lowerer/tokl.shen $(BUILD)/tools/namespaces.shen | host
+$(BUILD)/port/%.kl: src/port/%.shen src/lowerer/tokl.shen $(BUILD)/tools/namespaces.shen | host
 	mkdir -p $(BUILD)/port
-	$(BOOTSTRAP) script src/lowerer/tokl.shen $@ src/port/struct.shen > /dev/null
+	$(BOOTSTRAP) script src/lowerer/tokl.shen $@ $< > /dev/null
 
-$(BUILD)/port/module.kl: src/port/module.shen src/lowerer/tokl.shen $(BUILD)/tools/namespaces.shen | host
-	mkdir -p $(BUILD)/port
-	$(BOOTSTRAP) script src/lowerer/tokl.shen $@ src/port/module.shen > /dev/null
-
-$(BUILD)/port/track.kl: src/port/track.shen src/lowerer/tokl.shen $(BUILD)/tools/namespaces.shen | host
-	mkdir -p $(BUILD)/port
-	$(BOOTSTRAP) script src/lowerer/tokl.shen $@ src/port/track.shen > /dev/null
-
-$(BUILD)/port/shen-jit.kl: src/port/shen-jit.kl $(BUILD)/port/struct.kl $(BUILD)/port/module.kl $(BUILD)/port/track.kl
+PORT_SOURCES := struct module overrides
+$(BUILD)/port/shen-jit.kl: src/port/shen-jit.kl $(addprefix $(BUILD)/port/,$(addsuffix .kl,$(PORT_SOURCES)))
 	cat $^ > $@
 
 $(BUILD)/stage0/.done: $(BUILD)/port/lower.kl $(BUILD)/port/shen-jit.kl $(STAGE0_TOOLS) $(wildcard $(KERNEL_KL)/*.kl) | host
@@ -423,6 +434,7 @@ endif
 deps:
 	sh tools/ci-deps.sh kernel .deps/kernel > /dev/null
 	sh tools/ci-deps.sh shen-jit .deps/shen-jit > /dev/null
+	sh tools/ci-deps.sh shen-compose .deps/shen-compose > /dev/null
 
 # With a clearer message than the first command would give.
 host:
@@ -849,11 +861,12 @@ test-differential: $(BUILD)/shen-jit
 
 # The port's overrides against the kernel's own definitions, as compiled and through C (a second). The
 # limit refuses a huge vector soon, and the kernel's shen.f-error asks a question.
-OVERRIDES_TEST = SHEN_JIT_MAX_HEAP=256M $(1) $(BUILD)/shen-jit script tests/overrides.shen $(KERNEL_DIR) $(BUILD)/port/shen-jit.kl $(BUILD)/overrides < /dev/null | \
+OVERRIDES_TEST = SHEN_JIT_MAX_HEAP=256M $(1) $(BUILD)/shen-jit script tests/overrides.shen $(KERNEL_DIR) $(BUILD)/port/shen-jit.kl \
+	  $(BUILD)/override-tests $(BUILD)/port/overrides.kl < /dev/null | \
 	  grep -a 'FAIL\|uncaught\| checks, ' | awk '{ print } END { exit !/ 0 failed$$/ }'
 
 test-overrides: $(BUILD)/shen-jit
-	mkdir -p $(BUILD)/overrides
+	mkdir -p $(BUILD)/override-tests
 	$(call OVERRIDES_TEST,)
 	$(call OVERRIDES_TEST,SHEN_JIT_SLOW_PRIMS=1)
 

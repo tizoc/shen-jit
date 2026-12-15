@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- Builds from a Git checkout use shen-compose to generate port overrides from kernel sources.
+  Run `make deps` once to fetch it. Release tarballs still build with a C compiler alone.
+
 ## [0.19] - 2026-12-15
 
 ### Added

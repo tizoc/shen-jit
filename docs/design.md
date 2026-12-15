@@ -28,8 +28,9 @@ itself and saving the result.
 
 **Stage 0,** under a host, lowers the kernel's KLambda, leaving out what the port overrides, then the port
 (`build/port/shen-jit.kl`) and the lowerer itself. `tokl.shen` compiles the lowerer, its files
-joined into one, `src/port/struct.shen` and `src/port/module.shen` to KLambda first; the latter two are appended to
-`src/port/shen-jit.kl` to form the port. The output is
+joined into one, and the port's Shen sources to KLambda first. The build appends the compiled
+`struct.shen`, `module.shen` and the [composed overrides](building.md#updating-composed-overrides)
+to `src/port/shen-jit.kl` to form the port. The output is
 files of definitions as text, in `build/stage0`, so no state of the host reaches the target. Release tarballs carry this
 output, so they build with a C compiler alone, and `generated.sha256` holds its hashes.
 
@@ -42,8 +43,7 @@ from those joined files with the namespace `shen-jit.lower` changed to `stage0.l
 
 The lowerer checker reads `lib/native.shen` through a copy of the pinned namespace extension under
 `stage0.namespaces`, so an older host's namespace implementation does not constrain that library's source.
-`tokl.shen` and stage 0 load the same copy before reading, as the lowerer's files and the port's own
-sources, `src/port/struct.shen` and `src/port/module.shen`, are namespaces.
+`tokl.shen` and stage 0 load the same copy before reading, as the lowerer and parts of the port use namespaces.
 
 **Stage 1,** under the runtime alone:
 

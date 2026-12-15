@@ -55,8 +55,8 @@ links statically, for an executable that runs anywhere and cannot load libraries
 
 The JIT maps memory that is writable and executable, so a system that forbids that will not run it.
 
-A checkout also needs what makes the generated files, the Shen kernel and an earlier release of Shen/JIT.
-[`make deps`](building.md) fetches both.
+For a checkout, [`make deps`](building.md) fetches the Shen kernel, an earlier release of
+Shen/JIT and shen-compose.
 
 ### On Windows
 

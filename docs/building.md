@@ -2,13 +2,13 @@
 
 ## Build from a checkout
 
-From a checkout, `make deps` fetches the pinned Shen kernel release and an earlier release of Shen/JIT into `.deps/`,
+From a checkout, `make deps` fetches the pinned kernel, Shen/JIT bootstrap and [shen-compose](https://github.com/tizoc/shen-compose) releases into `.deps/`,
 checked by hash. The kernel archive includes precompiled KLambda, sources and tests. CI downloads the same release
 for each platform.
 
 The earlier Shen/JIT release runs only to generate the files a source tarball already carries. It has executables for the platforms in
 [Install](getting-started.md#install), and on Windows `make deps` also needs `unzip`. Elsewhere, use a source tarball, or set `BOOTSTRAP`
-to a Shen of your own.
+and `SHEN_COMPOSE` to your own executables.
 
 ```sh
 git clone https://github.com/tizoc/shen-jit
@@ -29,6 +29,28 @@ sh tools/ci-deps.sh shen-scheme .deps/shen-scheme
 make BOOTSTRAP=.deps/shen-scheme/bin/shen-scheme check-generated all
 ```
 
+### Updating composed overrides
+
+Edit the feature for your change in the [kernel manifest](../src/port/kernel/manifest.shen) or
+[the launcher layer](../src/port/launcher/changes.shen). A checkout build runs
+shen-compose on the pinned kernel sources and writes only the changed definitions
+and additions to `build/overrides/`. Each file there corresponds
+to one kernel source file. Keep the feature list in the manifest and the source file list
+in `KERNEL_OVERRIDES` in the Makefile up to date. Add port names to the target's
+[package exports](../src/port/kernel/packages.shen) and declare any new runtime call
+arities in [tokl.shen](../src/lowerer/tokl.shen) so both bootstrap hosts agree.
+`make test-overrides` checks that every kernel replacement comes from these layers.
+Release tarballs carry the compiled output and build without shen-compose.
+
+```sh
+make build/port/overrides.shen
+make update-generated
+make test-core
+```
+
+CI runs the same composition step and checks the compiled output against
+`generated.sha256` with both bootstrap hosts.
+
 ## Build variables
 
 These can be set on the command line, or in a file `local.mk`, which git ignores:
@@ -36,8 +58,9 @@ These can be set on the command line, or in a file `local.mk`, which git ignores
 | Variable | Default | What it is |
 | --- | --- | --- |
 | `BOOTSTRAP` | `.deps/shen-jit/shen-jit` | The Shen that makes the generated files |
+| `SHEN_COMPOSE` | `.deps/shen-compose/shen-compose` | Composes port overrides from the kernel sources |
 | `SHEN_SCHEME` | `.deps/shen-scheme/bin/shen-scheme` | Shen/Scheme, for `make bench` and `make bench-independent` |
-| `KERNEL_KL` | `.deps/kernel/klambda` | The kernel's KLambda files |
+| `KERNEL_KL` | `.deps/kernel/klambda` | The kernel's KLambda directory. Checkout builds need `sources/` and `extensions/` alongside it. |
 | `KERNEL_DIR` | `.deps/kernel` | The kernel, for `make test-kernel`, `make test-thorn`, `make test-overrides` and `make bench-independent` |
 | `BENCH_DIR` | `.deps/shen-scheme-src` | Shen/Scheme's sources, for `make bench` |
 | `STLIB_DIR` | none | The standard library's sources, for `make bench-independent`, which leaves that workload out without them |
@@ -117,7 +140,7 @@ make test-core test-libs
 | `make fuzz-native` | Mutated code objects, run if the checker accepts them |
 | `make test-ctrlc-windows` | A real Ctrl-C to the REPL on Windows, through a console |
 | `make test-linux` | Every suite on Linux arm64 and x86-64, in Docker, from a source tarball. Needs pandoc, as `make dist` does |
-| `make deps` | Fetches the kernel and the earlier release of Shen/JIT that makes the generated files |
+| `make deps` | Fetches the kernel, the Shen/JIT bootstrap and shen-compose |
 | `make bench` | The kernel's benchmarks and Shen/Scheme's realistic ones, under Shen/JIT and Shen/Scheme, compared. `make bench SEAL=1` runs Shen/JIT sealed |
 | `make bench-numeric` | Numeric programs and a path tracer, in C and in Shen with raw registers, and the same as typed programs, the numeric ones with boxed floats too |
 | `make bench-independent` | Workloads never used for tuning (the kernel's test suite, installing the standard library, a prover), to check that gains are not fitted to the benchmarks |

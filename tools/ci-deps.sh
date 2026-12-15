@@ -5,18 +5,21 @@
 #   sh tools/ci-deps.sh kernel DIR            the kernel's release, with klambda/ and tests/, in DIR
 #   sh tools/ci-deps.sh shen-jit DIR          the release of Shen/JIT that builds this one, for this
 #                                             platform, in DIR
+#   sh tools/ci-deps.sh shen-compose DIR      compose port overrides from kernel sources
 #   sh tools/ci-deps.sh shen-scheme DIR       Shen/Scheme's release for this platform, in DIR: it can
 #                                             build Shen/JIT too, and make bench compares against it
 #   sh tools/ci-deps.sh shen-scheme-src DIR   its sources, whose benchmarks make bench runs
 #   sh tools/ci-deps.sh pandoc DIR            pandoc's release for Linux, in DIR: CI renders the guide
 #                                             with it, as make PANDOC=... guide
 #
-# Each prints what to use: DIR, or the executable. make deps runs the first two.
+# Each prints what to use: DIR, or the executable. make deps runs the first three.
 set -e
 KERNEL=43.8
 KERNEL_SHA256=a5eded71af283896ed9ab7eccc39468a156185c22fc10c386829898225ffe912
 BOOTSTRAP=0.1
 BOOTSTRAP_URL=https://github.com/tizoc/shen-jit/releases/download/v$BOOTSTRAP/shen-jit-$BOOTSTRAP
+COMPOSE=0.2.0
+COMPOSE_URL=https://github.com/tizoc/shen-compose/releases/download/v$COMPOSE/shen-compose-$COMPOSE
 SCHEME=0.54
 SCHEME_URL=https://github.com/tizoc/shen-scheme/releases/download/v$SCHEME/shen-scheme-v$SCHEME
 PANDOC=3.12.1
@@ -77,6 +80,24 @@ shen-jit)
     esac
     echo "$2/shen-jit"
     ;;
+shen-compose)
+    case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64)
+        fetch "$COMPOSE_URL-linux-x86_64-static.tar.gz" 65167d7a3ba723cf5313428c0a5fc0eb56874f29dd0af04c89fee68898d249af "$2" ;;
+    Linux-aarch64)
+        fetch "$COMPOSE_URL-linux-arm64-static.tar.gz" cd92509f4e3f455f25c455683d3a3e5566091e783b8c48c14bf482715980830a "$2" ;;
+    Darwin-arm64)
+        fetch "$COMPOSE_URL-macos-arm64.tar.gz" d4b65de614c8a1e25af2824c6c011a10f3a39536b420e4ad202ef5e43b71b377 "$2" ;;
+    MINGW*-x86_64 | MSYS*-x86_64)
+        fetch "$COMPOSE_URL-windows-x86_64.zip" 47bb7b75f2756a16248e314e439d1f101bd4037541cff9c9ef31bb66d8899a4c "$2"
+        echo "$2/shen-compose.exe"
+        exit 0 ;;
+    *)
+        echo "shen-compose $COMPOSE has no release for $(uname -s) $(uname -m): set SHEN_COMPOSE" >&2
+        exit 1 ;;
+    esac
+    echo "$2/shen-compose"
+    ;;
 shen-scheme)
     case "$(uname -s)-$(uname -m)" in
     Linux-x86_64)
@@ -110,7 +131,7 @@ pandoc)
     echo "$2/bin/pandoc"
     ;;
 *)
-    echo "usage: ci-deps.sh kernel|shen-jit|shen-scheme|shen-scheme-src|pandoc DIR" >&2
+    echo "usage: ci-deps.sh kernel|shen-jit|shen-compose|shen-scheme|shen-scheme-src|pandoc DIR" >&2
     exit 2
     ;;
 esac

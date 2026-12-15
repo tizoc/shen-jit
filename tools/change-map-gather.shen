@@ -975,7 +975,8 @@
          _ (mkdirs (fs.join Dir "lower-head"))
          _ (map (/. P (copy-into Here P (fs.join Dir "lower-head")))
                 ["Makefile" "VERSION" "src" "tests/bench/programs.kl" "tests/kl/ops.kl"])
-         Args ["generated" (cn "BOOTSTRAP=" (fs.join Deps "shen-jit/shen-jit")) (cn "KERNEL_KL=" (fs.join Deps "kernel/klambda"))]
+         Args ["generated" (cn "BOOTSTRAP=" (fs.join Deps "shen-jit/shen-jit"))
+               (cn "SHEN_COMPOSE=" (fs.join Deps "shen-compose/shen-compose")) (cn "KERNEL_KL=" (fs.join Deps "kernel/klambda"))]
          Children (map (/. Side (start-to "make" ["-C" (fs.join Dir (cn "lower-" Side)) | Args] (fs.join Dir (cn "lower-" Side))
                                           (own-make) (fs.join Dir (make-string "lower-~A.log" Side))))
                        ["base" "head"])

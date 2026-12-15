@@ -1,5 +1,4 @@
-"Shen/JIT port definitions, lowered at stage 0 with the kernel. A defun here
-with the name of a kernel defun replaces it: stage 0 omits the kernel's."
+"Runtime helpers for the port and its composed kernel overrides."
 
 "An expression runs in a call, not a tail call, so that this frame stays on
 the stack: backtraces stop at it. Anything but a list evaluates to itself,
@@ -31,64 +30,13 @@ builder raises there with shen-jit.unprepared, which a closed program is refused
 (defun shen-jit.not-builder (F)
   (simple-error (cn (str F) ": only the builder can evaluate or define code")))
 
-"The kernel's eval, refusing in an isolate."
-
-(defun eval (X)
-  (if (shen-jit.builder?)
-      (eval-kl (shen.shen->kl (shen.process-applications (macroexpand X) (shen.find-types X))))
-      (shen-jit.not-builder eval)))
-
 "The kernel calls input+ but leaves its definition to the port (41.3)."
 
 (defun input+ (Type Stream) (shen.input-h+ Type Stream))
 
-"The kernel's shen.input-h+, with what it reads checked as any typed form is, so that a library can
-take part (shen-jit.typecheck)."
-
-(defun shen.input-h+ (Type Stream)
-  (let Mono? (shen.monotype Type)
-    (let Input (read Stream)
-      (let Check (shen-jit.typecheck Input Type (address-> (absvector 2) 0 (cons Input ())) false)
-        (if (= false (hd Check))
-            (simple-error (cn "type error: " (shen.app Input (cn " is not of type " (shen.app Type "
-" shen.r)) shen.r)))
-            (let Value (eval-kl (hd (tl Check)))
-              (do (thaw (tl (tl Check))) Value)))))))
-
-"Overrides."
-
-(defun hash (X Bound) (shen-jit.hash X Bound))
-
 "At end of input the REPL ends the process. The kernel's REPL would report an
 empty stream at every prompt, forever. Only the REPL's own read exits; a read
 in user code still raises the error."
-
-(defun shen.read-evaluate-print ()
-  (do (shen-jit.mark-toplevel)
-  (do (set shen-jit.*input-mark* (shen-jit.isolate 14 () ()))
-  (let Package (value shen.*package*)
-    (let Lineread (shen.package-user-input Package (shen-jit.repl-read (stinput)))
-      (let History (shen.update-history)
-        (do (shen-jit.module.repl-input)
-            (shen.evaluate-lineread Lineread History (value shen.*tc*)))))))))
-
-"Each input marks how many isolates had been spawned before it, and a Ctrl-C
-that stops it kills those it spawned (docs/guide.md, Isolates), so that none
-is left waiting on a REPL that has gone on.
-
-Backtraces. The REPL's read-evaluate-print runs
-inside the kernel's top-level trap-error, so it marks that handler: an error
-raised while it is the innermost handler, or while none is, records the
-frames on the stack, and the display prints them after the message. Errors
-that the program catches record nothing."
-
-(defun shen.toplevel-display-exception (E)
-  (let Message (error-to-string E)
-    (do (if (= Message "interrupted") (shen-jit.isolate 14 (value shen-jit.*input-mark*) ()) skip)
-    (do (pr Message (stoutput))
-    (if (shen-jit.module.report-failure Message (stoutput))
-        skip
-        (pr (shen-jit.trace-text Message) (stoutput)))))))
 
 (defun shen-jit.repl-read (Stream)
   (let Byte (shen.my-read-byte Stream)
@@ -96,172 +44,11 @@ that the program catches record nothing."
         (do (nl 1) (shen-jit.exit 0))
         (shen.read-loop Stream Byte () (lambda X (shen.return? X))))))
 
-"The launcher exits with status 1 after reporting an error or an unknown
-argument, as Shen/Scheme does; the kernel's main only reports it."
-
-(defun shen.x.launcher.main (Argv)
-  (let Result (shen.x.launcher.launch-shen Argv)
-    (let Shown (shen.x.launcher.default-handle-result Result)
-      (if (and (cons? Result) (element? (hd Result) (cons error (cons unknown-arguments ()))))
-          (shen-jit.exit 1)
-          Shown))))
-
-"eval takes -m NAME, or --module NAME, which loads a module and those it
-requires (docs/modules.md), NAME being a module's name or a descriptor's path.
-The rest is the kernel's, and an unknown flag is still reported."
-
-(defun shen.x.launcher.eval-command-h (Args Acc)
-  (cond ((= () Args) (shen.x.launcher.execute-all (reverse Acc)))
-        ((and (cons? Args) (and (= "--eval" (hd Args)) (cons? (tl Args))))
-         (shen.x.launcher.eval-command-h (tl (tl Args))
-           (cons (freeze (pr (shen.app (shen.x.launcher.eval-string (hd (tl Args))) "
-" shen.a) (stoutput))) Acc)))
-        ((and (cons? Args) (and (= "--load" (hd Args)) (cons? (tl Args))))
-         (shen.x.launcher.eval-command-h (tl (tl Args)) (cons (freeze (load (hd (tl Args)))) Acc)))
-        ((and (cons? Args) (and (or (= "-m" (hd Args)) (= "--module" (hd Args))) (cons? (tl Args))))
-         (shen.x.launcher.eval-command-h (tl (tl Args))
-           (cons (freeze (shen-jit.module.command (hd (tl Args)))) Acc)))
-        ((and (cons? Args) (= "--quiet" (hd Args)))
-         (shen.x.launcher.eval-command-h (tl Args) (cons (freeze (set *hush* true)) Acc)))
-        ((and (cons? Args) (and (= "--set" (hd Args)) (and (cons? (tl Args)) (cons? (tl (tl Args))))))
-         (shen.x.launcher.eval-command-h (tl (tl (tl Args)))
-           (cons (freeze (set (shen.x.launcher.eval-string (hd (tl Args)))
-                              (shen.x.launcher.eval-string (hd (tl (tl Args)))))) Acc)))
-        ((and (cons? Args) (= "--repl" (hd Args)))
-         (do (shen.x.launcher.eval-command-h () Acc) (cons launch-repl (tl Args))))
-        ((cons? Args)
-         (let Long (shen.x.launcher.eval-flag-map (hd Args))
-           (if (= false Long)
-               (cons error (cons (cn "Invalid eval argument: " (shen.app (hd Args) "" shen.a)) ()))
-               (shen.x.launcher.eval-command-h (cons Long (tl Args)) Acc))))
-        (true (shen.f-error shen.x.launcher.eval-command-h))))
-
-"-e and -s evaluate every form that reading their text gives, and take the
-last value. A source form such as defstruct is read as several definitions,
-of which the kernel's evaluates only the first."
-
-(defun shen.x.launcher.eval-string (Code)
-  (shen-jit.eval-forms (read-from-string Code)))
-
-(defun shen-jit.eval-forms (Forms)
-  (if (and (cons? Forms) (cons? (tl Forms)))
-      (do (eval (hd Forms)) (shen-jit.eval-forms (tl Forms)))
-      (eval (head Forms))))
-
-(defun shen.x.launcher.help-text (Exe) (cn "Usage: " (shen.app Exe " [--version] [--help] <COMMAND> [<ARGS>]
-
-commands:
-    repl
-        Launches the interactive REPL.
-        Default action if no command is supplied.
-
-    script <FILE> [<ARGS>]
-        Runs the script in FILE, or loads the module FILE.shenmod
-        describes. *argv* is set to [FILE | ARGS].
-
-    build <FILE.shenmod> [-o <OUTPUT>] [--open | --closed]
-          [--keep <FUNCTION>] [--dispatch <CALLER> <FUNCTION>]
-        Writes an executable of the module FILE.shenmod describes,
-        and those it requires, which runs the module's main. Its
-        definitions are sealed unless --open is given. With --closed
-        it holds only what main can reach, which cannot evaluate or
-        define anything. --keep adds a function, and --dispatch one
-        that CALLER calls by a name it computes; give each as often
-        as needed.
-
-    eval <ARGS>
-        Evaluates expressions and files. ARGS are evaluated from
-        left to right and can be a combination of:
-            -e, --eval <EXPR>
-                Evaluates each form of EXPR and prints the last result.
-            -l, --load <FILE>
-                Reads and evaluates FILE.
-            -m, --module <NAME or FILE.shenmod>
-                Loads a module, after those it requires.
-            -q, --quiet
-                Silences interactive output.
-            -s, --set <KEY> <VALUE>
-                Evaluates KEY, VALUE and sets as global.
-            -r, --repl
-                Launches the interactive REPL after evaluating
-                all the previous expresions." shen.a)))
-
-"A build command makes an executable from a module's descriptor
-(docs/modules.md). The rest is the kernel's."
-
-(defun shen.x.launcher.launch-shen (Argv)
-  (cond ((and (cons? Argv) (= () (tl Argv))) (cons launch-repl ()))
-        ((and (cons? Argv) (and (cons? (tl Argv)) (= "--help" (hd (tl Argv)))))
-         (cons show-help (cons (shen.x.launcher.help-text (hd Argv)) ())))
-        ((and (cons? Argv) (and (cons? (tl Argv)) (= "--version" (hd (tl Argv)))))
-         (cons success (cons (shen.x.launcher.version-string) ())))
-        ((and (cons? Argv) (and (cons? (tl Argv)) (= "repl" (hd (tl Argv))))) (cons launch-repl (tl (tl Argv))))
-        ((and (cons? Argv) (and (cons? (tl Argv)) (and (= "script" (hd (tl Argv))) (cons? (tl (tl Argv))))))
-         (shen.x.launcher.script-command (hd (tl (tl Argv))) (tl (tl (tl Argv)))))
-        ((and (cons? Argv) (and (cons? (tl Argv)) (= "eval" (hd (tl Argv)))))
-         (shen.x.launcher.eval-command (tl (tl Argv))))
-        ((and (cons? Argv) (and (cons? (tl Argv)) (= "build" (hd (tl Argv)))))
-         (do (shen-jit.module.build-command (tl (tl Argv))) (cons success ())))
-        ((and (cons? Argv) (cons? (tl Argv))) (cons unknown-arguments Argv))
-        (true (shen.f-error shen.x.launcher.launch-shen))))
-
-"script takes a module's descriptor too, FILE.shenmod, which it loads as
-module.load does (docs/modules.md)."
-
-(defun shen.x.launcher.script-command (Script Args)
-  (do (set *argv* (cons Script Args))
-      (do (if (shen-jit.module.shenmod? Script)
-              (module.load Script)
-              (shen-jit.module.quiet-load Script))
-          (cons success ()))))
-
-"Arities are program, so they are kept beside function cells, outside the
-heap and the property vector, which an isolate starts without
-(docs/design.md, The builder and isolates). These are the kernel's, with that table for the
-property."
-
-(defun arity (F) (shen-jit.arity F))
-
-(defun shen.initialise-arity-table (L)
-  (cond ((= () L) ())
-        ((and (cons? L) (cons? (tl L)))
-         (do (shen-jit.set-arity (hd L) (hd (tl L))) (shen.initialise-arity-table (tl (tl L)))))
-        (true (simple-error "implementation error in shen.initialise-arity-table"))))
-
-(defun shen.execute-store-arity (F N)
-  (if (= 0 N)
-      (shen-jit.set-arity F 0)
-      (do (shen-jit.set-arity F N) (shen.update-lambdatable F N))))
-
-"A lambda form left from before would be stale: fn makes its closure from the
-arity, so the form goes, as the kernel's takes it away for a name of arity 0
-or none."
-
-(defun update-lambda-table (F N)
-  (do (shen-jit.set-arity F N) (do (unput F shen.lambda-form (value *property-vector*)) F)))
-
-(defun shen.update-lambda-table/precompiled (F N Lambda Precompiled)
-  (if Precompiled
-      (do (shen-jit.set-arity F N) (do (thaw Lambda) (update-lambda-table F N)))
-      (update-lambda-table F N)))
-
 "fn makes its curried closure the first time it is asked for a name, and keeps
 it as the name's lambda form. The builder compiles one that calls the name, as
 the kernel's fn does when a definition is read; an isolate, which cannot
 evaluate, makes one from a template (shen-jit.template), which needs only the
 arity. A name with no arity but a lambda form keeps that form."
-
-(defun fn (F)
-  (let Arity (shen-jit.arity F)
-    (if (= Arity 0)
-        (F)
-        (let Form (trap-error (get F shen.lambda-form (value *property-vector*)) (lambda E ()))
-          (if (= Form ())
-              (if (> Arity 0)
-                  (shen-jit.make-form F Arity)
-                  (simple-error (cn "fn: " (shen.app F " is undefined
-" shen.a))))
-              Form)))))
 
 (defun shen-jit.make-form (F N)
   (let Form (if (shen-jit.builder?) (eval-kl (shen-jit.curried (cons F ()) N)) (shen-jit.template F N))
@@ -327,10 +114,6 @@ still moves by N, and later gensyms are the same. A form made later names its
 parameters after F, as F/1 and so on: a fixed name would be captured by a
 function of that name."
 
-(defun shen.update-lambdatable (F N)
-  (do (set shen.*gensym* (+ (value shen.*gensym*) N))
-      (do (unput F shen.lambda-form (value *property-vector*)) N)))
-
 (defun shen-jit.curried (Call N)
   (if (= N 0)
       Call
@@ -346,72 +129,15 @@ exceeds them, and entries change in place. A fold works on a snapshot of the ent
 when it starts, in no particular order, so changes made by the folded
 function do not affect it. A missing key builds no message when the innermost
 handler ignores it (shen-jit.quiet?)."
-
-(defun shen.dict (N)
-  (if (< N 1)
-      (simple-error (cn "invalid initial dict size: " (shen.app N "" shen.s)))
-      (let D (absvector 3)
-        (do (address-> D 0 shen.dictionary)
-            (do (address-> D 1 0)
-                (address-> D 2 (shen-jit.filled-vector 8 ())))))))
-
-(defun shen.dict-count (D) (<-address D 1))
-
-(defun shen.<-dict (D K)
-  (let Entry (shen-jit.dict-find D K)
-    (if (cons? Entry)
-        (tl Entry)
-        (simple-error (if (shen-jit.quiet?) "" (cn "value " (shen.app K " not found in dict
-" shen.a)))))))
-
-(defun shen.dict-> (D K V) (shen-jit.dict-put D K V))
-
-(defun shen.dict-rm (D K) (shen-jit.dict-remove D K))
-
-(defun shen.dict-fold (F D Acc) (shen-jit.fold-entries F (shen-jit.dict-entries D) Acc))
-
 (defun shen-jit.fold-entries (F Entries Acc)
   (if (= () Entries)
       Acc
       (shen-jit.fold-entries F (tl Entries) (((F (hd (hd Entries))) (tl (hd Entries))) Acc))))
 
-"tuple? tests a tag at index 0 in one inline primitive; the kernel's needs a
-trap-error in case the absvector is empty."
-
-(defun tuple? (X) (shen-jit.tagged? X shen.tuple))
-
-"A Prolog variable is an immediate value holding the offset of its binding,
-where the kernel allocates an absvector of its name and offset. These are all
-the kernel's Prolog functions that build a variable or read its offset, so the
-rest is unchanged. Compiled Prolog code calls shen.lazyderef on every argument,
-and nearly every variable is one step from its value: a primitive does that
-step inline, even where shen.lazyderef is itself inlined two levels deep, as in
-is!."
-
-(defun shen.make-prolog-variable (N) (shen-jit.pvar N))
-
-"Compiled Prolog code makes each variable it needs through shen.newpv, which calls
-shen.ticket-number, shen.make-prolog-variable and shen.nextticket, and wraps what
-uses it in shen.gc, which takes its offset back if that fails. Each is one inline
-primitive here, which tests the vector once and makes the same stores in the same
-order. Inlined code counts at its size where the lowerer decides whether to copy a
-continuation into its uses, and a primitive as one call."
-
-(defun shen.newpv (Bindings) (shen-jit.newpv Bindings shen.-null-))
-
-(defun shen.gc (Bindings Computation) (shen-jit.gc Bindings Computation))
-
 "A query's vector of bindings, of (prolog-memory) words, filled at each query in the
 kernel. The lowerer gives it back when the query ends (shen-jit.prolog-done), and the
 next query takes it, its next offset set back to 2: making a variable stores its
 binding, so what an earlier query left above that offset is never read."
-
-(defun shen.prolog-vector ()
-  (let Free (trap-error (value shen-jit.*free-prolog-vectors*) (lambda E ()))
-    (if (cons? Free)
-        (do (set shen-jit.*free-prolog-vectors* (tl Free))
-            (shen-jit.reuse-prolog-vector (hd Free) (value shen.*prolog-memory*)))
-        (shen-jit.new-prolog-vector))))
 
 "Only a vector of the size queries now take, in case (prolog-memory N) changed."
 
@@ -430,16 +156,8 @@ binding, so what an earlier query left above that offset is never read."
            (cons Vector (trap-error (value shen-jit.*free-prolog-vectors*) (lambda E ()))))
       Result))
 
-(defun shen.pvar? (X) (shen-jit.pvar? X))
-
-(defun shen.lazyderef (X Bindings) (shen-jit.deref X Bindings shen.-null-))
-
 "Compiled Prolog code derefs every argument of a Shen expression, mostly variables
 bound to numbers or atoms: only a pair costs a call."
-
-(defun shen.deref (X Bindings)
-  (let Value (shen.lazyderef X Bindings)
-    (if (cons? Value) (shen-jit.deref-pair Value Bindings) Value)))
 
 (defun shen-jit.deref-pair (X Bindings)
   (cons (shen.deref (hd X) Bindings) (shen.deref (tl X) Bindings)))
@@ -544,52 +262,7 @@ leads to one and the same object, which shen-jit.same? tells."
            (if (= Result false) (shen-jit.undo Trail Bindings) Result)))
         (true (thaw C))))
 
-(defun shen.lzy= (X Y Bindings C)
-  (shen-jit.unified (shen-jit.unify= X Y Bindings ()) Bindings C))
-
-(defun shen.lzy=! (X Y Bindings C)
-  (shen-jit.unified (shen-jit.unify=! X Y Bindings ()) Bindings C))
-
-(defun shen.bindv (X Value Bindings)
-  (address-> Bindings (shen-jit.pvar-offset X) Value))
-
-(defun shen.unwind (X Bindings Compute)
-  (do (address-> Bindings (shen-jit.pvar-offset X) shen.-null-) Compute))
-
-"vector? tests element 0 in one inline primitive, where the kernel's needs a
-trap-error in case the absvector is empty. The kernel's shen.+vector?, behind
-vector patterns, builds (vector 0) on every call to compare with; this one
-builds it only when element 0 is 0. @p allocates a tuple in one step. get
-looks the dictionary up itself, so that a missing entry raises once, with
-the kernel's messages. Like shen.<-dict, it builds no message when the
-innermost handler ignores it (shen-jit.quiet?)."
-
-(defun vector? (X) (shen-jit.vector? X))
-
-(defun shen.+vector? (X) (and (shen-jit.vector? X) (shen-jit.nonempty-vector? X)))
-
 (defun shen-jit.nonempty-vector? (X) (or (not (= (<-address X 0) 0)) (not (= X (vector 0)))))
-
-"Split so that it inlines into vector patterns: a value that is not a vector
-fails there, without a call. shen.+string?, behind string patterns, tests
-the type before comparing with the empty string, where the kernel's
-compares first; the answer is the same for every value, and a value that
-is not a string fails on one inline test."
-
-(defun shen.+string? (X) (and (string? X) (not (= X ""))))
-
-(defun @p (X Y) (shen-jit.absvector3 shen.tuple X Y))
-
-(defun get (X P D)
-  (let Entry (trap-error (shen-jit.dict-find D X) (lambda E ()))
-    (if (cons? Entry)
-        (let A (assoc P (tl Entry))
-          (if (empty? A)
-              (simple-error (if (shen-jit.quiet?) "" (cn "attribute " (shen.app P (cn " not found for " (shen.app X "
-" shen.s)) shen.s))))
-              (tl A)))
-        (simple-error (if (shen-jit.quiet?) "" (shen.app X (cn " has no attributes: " (shen.app P "
-" shen.s)) shen.a))))))
 
 (defun shen-jit.property (X P Default)
   (let Entry (shen-jit.dict-find (value *property-vector*) X)
@@ -1210,36 +883,7 @@ does: the kernel's shen.factor binds each selector once and shares the tests
 of clauses that start alike, instead of recomputing (tl (tl ... X)) in every
 test of every clause. Only what define produced is factorised, since
 shen.factor expects its shape, and what is recorded for ps stays as define
-produced it; shen.*factorise?* stays false, as in Shen/Scheme. The kernel's
-shen.shendef->kldef-h, with the definition remembered:"
-
-(defun shen.shendef->kldef-h (F Rules)
-  (let Patterns (map (lambda R (fst R)) Rules)
-    (let Arity (shen.arity-chk F Patterns)
-      (let Checked (map (lambda R (shen.free-var-chk F R)) Rules)
-        (let Kl (shen.factorise-code (shen.compile-to-kl F (shen.unprotect Rules) Arity))
-          (do (set shen-jit.defined Kl) Kl))))))
-
-"The kernel's shen.record-and-evaluate, evaluating that definition factorised:"
-
-(defun shen.record-and-evaluate (Kl)
-  (if (and (cons? Kl) (and (= defun (hd Kl)) (and (cons? (tl Kl)) (and (cons? (tl (tl Kl)))
-        (and (cons? (tl (tl (tl Kl)))) (= () (tl (tl (tl (tl Kl))))))))))
-      (let F (hd (tl Kl))
-        (do (if (shen.sysfunc? F)
-                (simple-error (shen.app F " is not a legitimate function name
-" shen.a))
-                shen.skip)
-            (do (shen.store-arity F (length (hd (tl (tl Kl)))))
-                (let Factor (= Kl (value shen-jit.defined))
-                  (let Annotate (and (optimise?) (= F (value shen-jit.*checked*)))
-                    (do (set shen-jit.defined ())
-                        (do (eval-kl (shen-jit.compiled-kl Kl Factor Annotate))
-                            (do (shen.record-kl F Kl)
-                                (do (put F shen-jit.factorised Factor (value *property-vector*))
-                                    (do (put F shen-jit.annotated (cons (shen-jit.function F) Annotate) (value *property-vector*))
-                                        (shen.fn-print F)))))))))))
-      Kl))
+produced it; shen.*factorise?* stays false, as in Shen/Scheme."
 
 "What a definition's KLambda is compiled as: factorised, if define produced it, and under
 (optimise +), if the typechecker has just passed it, as the kernel's type annotator gives it
@@ -1293,20 +937,8 @@ that the typechecker gave its type forms: (type X T) written in untyped code cha
 "The kernel's shen.work-through names the definition it evaluates once it has typechecked
 it. Module sources evaluate without printing the inferred types."
 
-"The kernel's shen.check-eval-and-print, which a checked load runs its forms through, takes back
-the types it declared if one raises, through shen-jit.on-error rather than raising the error
-again itself, which would lose where the error was raised."
-
-(defun shen.check-eval-and-print (X)
-  (let Table (mapcan (lambda Y (shen.typetable Y)) X)
-    (let Assume (trap-error (shen.assumetypes Table) (lambda E (shen.unwind-types E Table)))
-      (shen-jit.on-error (freeze (shen.work-through X)) (freeze (shen-jit.destroy-types Table))))))
-
 (defun shen-jit.destroy-types (Table)
   (if (cons? Table) (do (destroy (hd Table)) (shen-jit.destroy-types (tl (tl Table)))) ()))
-
-(defun shen.work-through (V)
-  (shen-jit.work-through V (address-> (absvector 2) 0 V) (= () (shen-jit.module.loading-list))))
 
 (defun shen-jit.work-through (V All Report)
   (cond ((= () V) ())
@@ -1349,29 +981,6 @@ backtrace."
                               (freeze (set shen-jit.*checked* Before)))))
       (eval-kl (shen.shen->kl X))))
 
-"absvector fills a new vector with (fail) already, so vector only sets the
-length stamp; the kernel's version fills it again."
-
-(defun vector (N) (address-> (absvector (+ N 1)) 0 N))
-
-"<-vector is the kernel's, split in two so that each part is small enough
-to inline: a failing <-address,
-or either error, then happens in the caller's frame, where a quiet handler
-catches it with a jump. (fail) is the symbol shen.fail!."
-
-(defun <-vector (V N)
-  (if (= N 0)
-      (simple-error "cannot access 0th element of a vector
-")
-      (shen-jit.vector-element (<-address V N))))
-
-"integer? is a primitive, as in Shen/Scheme: the kernel's finds a power of
-two above the number and subtracts its way down, which took 21 ns for 7 and
-343 ns for 123456789. A fixnum is an integer; so is a finite float without a
-fraction."
-
-(defun integer? (X) (shen-jit.integer? X))
-
 "Find a tilde with a following byte. An unrecognised directive leaves
 its second byte available to start the next one."
 
@@ -1381,11 +990,6 @@ its second byte available to start the next one."
 
 "Allocate a buffer only at the first newline directive. Copy the runs
 between directives together, including any literal tildes."
-
-(defun shen.proc-nl (S)
-  (if (string? S)
-      (shen-jit.newlines S 0 (shen-jit.bytes-length S) () 0 0)
-      (simple-error "implementation error in shen.proc-nl")))
 
 (defun shen-jit.newlines (S I N Buffer Start Used)
   (let J (shen-jit.next-tilde S I N)
@@ -1403,12 +1007,6 @@ between directives together, including any literal tildes."
 
 "Insert a single argument at the first recognised directive. Keep the
 kernel's rendering and pass the remaining format string to shen.app."
-
-(defun shen.insert-h (Arg S Prefix)
-  (if (= S "") Prefix
-      (if (string? S)
-          (shen-jit.insert-at Arg S Prefix 0 (shen-jit.bytes-length S))
-          (simple-error "implementation error in shen.insert-h"))))
 
 (defun shen-jit.insert-at (Arg S Prefix I N)
   (let J (shen-jit.next-tilde S I N)
@@ -1428,23 +1026,6 @@ kernel's rendering and pass the remaining format string to shen.app."
 A matching lambda shadows X. A matching let still evaluates its value
 outside the binding. Recognise only the kernel's exact binding shapes."
 
-(defun shen.beta (X W Form)
-  (cond ((= X Form) W)
-        ((not (cons? Form)) Form)
-        ((and (= (hd Form) lambda) (shen-jit.shadows? X (tl Form) false)) Form)
-        ((and (= (hd Form) let) (shen-jit.shadows? X (tl Form) true))
-         (let Name (hd (tl Form))
-           (let Rest (tl (tl Form))
-             (cons let (cons Name (cons (shen.beta Name W (hd Rest)) (tl Rest)))))))
-        (true (shen-jit.beta-parts X W Form 32))))
-
-(defun shen-jit.shadows? (X Args Let)
-  (and (cons? Args) (and (= X (hd Args))
-    (let Rest (tl Args)
-      (and (cons? Rest)
-           (if Let (and (cons? (tl Rest)) (= (tl (tl Rest)) ()))
-                   (= (tl Rest) ())))))))
-
 (defun shen-jit.beta-parts (X W Ys N)
   (if (= Ys ()) ()
       (if (and (cons? Ys) (> N 0))
@@ -1456,13 +1037,6 @@ outside the binding. Recognise only the kernel's exact binding shapes."
 "Give each macro a fresh list of its children's results in source order.
 Registered forms are opaque. Only a long or improper tail needs a map
 callback. With no handlers the kernel uses its ordinary walker."
-
-(defun shen.source-macro-walk (F X H)
-  (if (= H ()) (shen.walk F X)
-      (if (cons? X)
-          (if (cons? (shen.source-form-handler X H)) X
-              (F (shen-jit.walk-parts F X H 32)))
-          (F X))))
 
 (defun shen-jit.walk-parts (F X H N)
   (if (= X ()) ()
@@ -1477,8 +1051,6 @@ calls, accumulate and reverse only the remaining result.
 Call F from left to right before building the pairs on return. Leave any
 improper tail to the kernel for the same error."
 
-(defun map (F Xs) (shen-jit.map-prefix F Xs 32))
-
 (defun shen-jit.map-prefix (F Xs N)
   (if (= N 0) (shen.map-h F Xs ())
       (if (cons? Xs)
@@ -1490,21 +1062,9 @@ improper tail to the kernel for the same error."
                           (if (= Rest ()) () (shen.map-h F Rest ()))))))
           (if (= Xs ()) () (shen.map-h F Xs ())))))
 
-(defun shen.map-h (F Xs Acc)
-  (if (cons? Xs)
-      (let A (F (hd Xs))
-        (let Rest (tl Xs)
-          (if (cons? Rest)
-              (let B (F (hd Rest))
-                (shen.map-h F (tl Rest) (cons B (cons A Acc))))
-              (shen.map-h F Rest (cons A Acc)))))
-      (if (= Xs ()) (reverse Acc) (shen.f-error shen.map-h))))
-
 "Copy the initial run of kept elements directly, with the same bound.
 At the first match, leave the rest to the kernel's loop. Pass the
 matching element on as the new key, exactly as shen.remove-h does."
-
-(defun remove (X Xs) (shen-jit.remove-prefix X Xs 32))
 
 (defun shen-jit.remove-prefix (X Xs N)
   (if (= N 0) (shen.remove-h X Xs ())
@@ -1521,38 +1081,10 @@ matching element on as the new key, exactly as shen.remove-h does."
                         (if (= Rest ()) () (shen.remove-h X Rest ())))))))
           (if (= Xs ()) () (shen.remove-h X Xs ())))))
 
-"append copies its first list in C, in one block: the kernel's recursion
-builds one pair per call on its way back. The empty list stays inline. A
-list that does not end in [] raises the kernel's error."
-
-(defun append (X Y) (if (= X ()) Y (shen-jit.append X Y)))
-
-"The reader asks shen.misc? about every byte of a symbol that is not a
-lowercase letter, digits included; the kernel's is an element? over a list
-of 19 codes. The same codes as ranges: 33, 35-39, 42-43, 45-47, 60-64,
-95-96 and 126. Anything but a number is not one, as with element?."
-
-(defun shen.misc? (X)
-  (and (number? X)
-       (or (= X 33) (or (and (>= X 35) (<= X 39)) (or (and (>= X 42) (<= X 43))
-         (or (and (>= X 45) (<= X 47)) (or (and (>= X 60) (<= X 64))
-           (or (and (>= X 95) (<= X 96)) (= X 126)))))))))
-
-"The reader's rules call shen.<-out for every output and shen.hds=? for
-every one-byte rule, and the kernel's are too large to inline. The kernel's
-shen.<-out tests the shape of its argument and then takes (hd (tl X)) either
-way, so the test changes nothing."
-
-(defun shen.<-out (X) (hd (tl X)))
-
-(defun shen.hds=? (X B) (and (cons? X) (= (hd X) B)))
-
 "Runs of bytes, which the kernel's rules read one rule call per byte, with a
 parse result for each: a comment up to a return byte (9, 10 or 13, as
 shen.return?), whitespace, and digits, which every token is first tried as.
 Each gives what the kernel's gives."
-
-(defun shen.<shortnatters> (Bytes) (shen.comb (shen-jit.to-return Bytes) shen.skip))
 
 (defun shen-jit.to-return (Bytes)
   (if (cons? Bytes)
@@ -1562,11 +1094,6 @@ Each gives what the kernel's gives."
             (shen-jit.to-return (tl Bytes))))
       Bytes))
 
-(defun shen.<whitespaces> (Bytes)
-  (if (and (cons? Bytes) (shen.whitespace? (hd Bytes)))
-      (shen.comb (shen-jit.skip-whitespace (tl Bytes)) shen.skip)
-      (shen.parse-failure)))
-
 (defun shen-jit.skip-whitespace (Bytes)
   (if (cons? Bytes)
       (let B (hd Bytes)
@@ -1574,11 +1101,6 @@ Each gives what the kernel's gives."
             (shen-jit.skip-whitespace (tl Bytes))
             Bytes))
       Bytes))
-
-(defun shen.<digits> (Bytes)
-  (if (and (cons? Bytes) (shen.digit? (hd Bytes)))
-      (shen-jit.digits Bytes)
-      (shen.parse-failure)))
 
 (defun shen-jit.digits (Bytes)
   (let Rest (tl Bytes)
@@ -1590,13 +1112,6 @@ Each gives what the kernel's gives."
 "Measure the symbol once, then copy each byte into its final position.
 The grammar also accepts direct calls with non-byte inputs. Use n->string
 for the same error if a non-integer passed the character tests."
-
-(defun shen.<alphanums> (Bytes) (shen-jit.symbol-run Bytes Bytes 0))
-
-(defun shen.<sym> (Bytes)
-  (if (and (cons? Bytes) (shen.alpha? (hd Bytes)))
-      (shen-jit.symbol-run Bytes (tl Bytes) 1)
-      (shen.parse-failure)))
 
 (defun shen-jit.symbol-run (Start Rest N)
   (if (and (cons? Rest) (or (shen.alpha? (hd Rest)) (shen.digit? (hd Rest))))
@@ -1615,17 +1130,9 @@ for the same error if a non-integer passed the character tests."
                 (shen-jit.symbol-copy (tl Bytes) Buffer (+ I 1) N))
             (n->string B)))))
 
-"The two grammar aliases otherwise unpack and rebuild the result pair."
-
-(defun shen.<s-exprs1> (Bytes) (shen.<s-exprs> Bytes))
-(defun shen.<s-exprs2> (Bytes) (shen.<s-exprs> Bytes))
-
 "Read ordinary bytes straight into one growing buffer. Leave c# sequences
 and non-byte inputs to the kernel's character rule, including incomplete
 escapes. Reserve up to four bytes for one Unicode scalar."
-
-(defun shen.<strcontents> (Bytes)
-  (shen-jit.string-contents Bytes (shen-jit.bytes 32) 0))
 
 (defun shen-jit.string-contents (Bytes Buffer I)
   (if (or (not (cons? Bytes)) (= (hd Bytes) 34))
@@ -1647,11 +1154,6 @@ escapes. Reserve up to four bytes for one Unicode scalar."
 
 "The reader builds the byte list by walking the string backwards."
 
-(defun shen.str->bytes (S)
-  (if (string? S)
-      (shen-jit.buffer->list S (- (shen-jit.bytes-length S) 1) 0 ())
-      (shen.f-error shen.str->bytes)))
-
 (defun shen-jit.buffer->list (Buffer I Start Acc)
   (if (< I Start)
       Acc
@@ -1662,19 +1164,6 @@ alternative of shen.<number> starts with a digit or one of - + . (bytes 45,
 43 and 46), so the kernel's number rules, five calls deep, are tried only
 on those; for the rest they fail anyway."
 
-(defun shen.<atom> (Bytes)
-  (let Str (shen.<str> Bytes)
-    (if (shen.parse-failure? Str)
-        (let Number (if (and (cons? Bytes) (shen-jit.number-start? (hd Bytes))) (shen.<number> Bytes) (shen.parse-failure))
-          (if (shen.parse-failure? Number)
-              (let Sym (shen.<sym> Bytes)
-                (if (shen.parse-failure? Sym)
-                    Sym
-                    (let S (shen.<-out Sym)
-                      (shen.comb (shen.in-> Sym) (shen-jit.symbol-value S)))))
-              Number))
-        Str)))
-
 (defun shen-jit.number-start? (B)
   (or (shen.digit? B) (or (= B 45) (or (= B 43) (= B 46)))))
 
@@ -1684,16 +1173,6 @@ on those; for the rest they fail anyway."
 "Read by byte offset. Only a closing delimiter has to pass an offset
 back to its caller. On incomplete input use the list grammar for the
 kernel's residue and error reporting."
-
-(defun read-from-string (S)
-  (if (string? S)
-      (shen.process-sexprs (shen-jit.read-source S 0 (shen-jit.bytes-length S) (absvector 1)))
-      (shen.f-error shen.str->bytes)))
-
-(defun read-from-string-unprocessed (S)
-  (if (string? S)
-      (shen-jit.read-source S 0 (shen-jit.bytes-length S) (absvector 1))
-      (shen.f-error shen.str->bytes)))
 
 (defun shen-jit.read-source (S Start N End)
   (let Forms (shen-jit.forms S Start N -1 End)
@@ -1806,74 +1285,14 @@ kernel that run once, including any signs, decimal points and exponents."
 "Skip a leading #! line through the first LF, even on a retry in the
 list grammar. Keep file errors and macro expansion outside the handler."
 
-(defun read-file (File)
-  (let S (read-file-as-string File)
-    (let N (shen-jit.bytes-length S)
-      (let Start (if (and (>= N 2) (and (= (shen-jit.u8 S 0) 35) (= (shen-jit.u8 S 1) 33)))
-                     (shen-jit.skip-line S 2 N)
-                     0)
-        (let Sexprs (trap-error (shen-jit.read-source S Start N (absvector 1))
-                                (lambda E (shen.reader-error (value shen.*residue*))))
-          (shen.process-sexprs Sexprs))))))
-
 (defun shen-jit.skip-line (S I N)
   (cond ((= I N) N)
         ((= (shen-jit.u8 S I) 10) (+ I 1))
         (true (shen-jit.skip-line S (+ I 1) N))))
 
-"read-file-as-bytelist and read-file-as-string read the whole file in C, as
-Shen/Scheme's do; the kernel's read one read-byte at a time, and
-read-file-as-string joins the bytes with one cn each. Paths are relative to
-*home-directory*, as for open."
-
-(defun read-file-as-bytelist (File) (shen-jit.read-file File true))
-
-(defun read-file-as-string (File) (shen-jit.read-file File false))
-
-"pr writes a string to a byte stream with one shen-jit.write-bytes,
-where the kernel's takes a write-byte and a pos
-under a handler for each byte, and finds the end by the error the last raises.
-As there, a value that is not a string, or the empty string, writes nothing,
-to any stream."
-
-(defun pr (S Stream)
-  (cond ((value *hush*) S)
-        ((char-stream? Stream) (write-string S Stream))
-        ((and (string? S) (not (= S "")))
-         (do (shen-jit.write-bytes S 0 (shen-jit.bytes-length S) Stream) S))
-        (true S)))
-
-"shen.record-kl, behind every definition, adds the name to shen.*userdefs*
-with adjoin, which looks through the whole list, so loading n new
-definitions took time growing with n squared. A name without a shen.source
-property has never been recorded, so it goes on the list directly; any other
-still goes through adjoin.
-
-What a library that comes with Shen/JIT defines keeps no KLambda for ps, as
-the kernel's definitions keep none (shen-jit.module.library?): it would stay in
-the heap, where each collection copies it, though only ps and shen-jit.code
-read it. Such a name defined twice is listed twice."
-
-(defun shen.record-kl (F Kl)
-  (do (set shen.*userdefs* (if (shen-jit.recorded? F)
-                               (adjoin F (value shen.*userdefs*))
-                               (cons F (value shen.*userdefs*))))
-      (if (trap-error (value shen-jit.module.*library*) (lambda E false))
-          F
-          (put F shen.source Kl (value *property-vector*)))))
-
 (defun shen-jit.recorded? (F)
   (let Entry (shen-jit.dict-find (value *property-vector*) F)
     (and (cons? Entry) (cons? (assoc shen.source (tl Entry))))))
-
-"symbol? and variable? by the kernel's rules for names, in C. The kernel
-tests the characters of (str X), which builds a string and scans it, and
-expects str to fail on values other than atoms; shen-jit's str describes
-them instead, and # < > are symbol characters, so #<procedure> would pass."
-
-(defun symbol? (X) (> (shen-jit.symbol-kind X) 0))
-
-(defun variable? (X) (= (shen-jit.symbol-kind X) 2))
 
 "Reading code in a namespace asks of each symbol whether it is one of the
 shen package's external symbols, some three hundred, in shen.sysfunc?, and
@@ -1891,20 +1310,6 @@ the external symbols before the exports, as they hold most of the rest of
 what code names. So it answers false where the kernel's raises, on an
 export list that does not end in (), and with no external symbols, where
 reading code in a namespace raises anyway, raises for an export too."
-
-(defun shen.sysfunc? (X)
-  (shen-jit.element? X (get shen shen.external-symbols (value *property-vector*))
-                     shen-jit.*external-symbols*))
-
-(defun shen.internal? (X Package Exports)
-  (and (symbol? X)
-  (and (not (variable? X))
-  (and (not (shen.sysfunc? X))
-  (and (not (shen-jit.element? X Exports shen-jit.*exports*))
-  (and (not (shen.sng? X))
-  (and (not (shen.dbl? X))
-  (and (not (shen.internal-to-shen? (str X)))
-       (not (shen.internal-to-P? Package (str X)))))))))))
 
 (defun shen-jit.element? (X L Slot)
   (if (symbol? X)
@@ -1938,26 +1343,8 @@ L's tail, else a new one; () for a short list or one that does not end in ()."
   (do (set shen-jit.*external-symbols* (cons (cons none none) none))
       (set shen-jit.*exports* (cons (cons none none) none))))
 
-"The reader's number overrides (docs/semantics.md, section 3). In Shen/Scheme a
-zero digit adds an exact 0 to a fraction, so 8.0 reads as the integer 8;
-skipping zero digits gives the same values here. Literals beyond the fixnum
-range become the nearest float instead of overflowing."
-
-(defun shen.compute-fraction-h (Digits Expt)
-  (cond ((= () Digits) 0)
-        ((= 0 (hd Digits)) (shen.compute-fraction-h (tl Digits) (- Expt 1)))
-        (true (+ (* (shen.expt 10 Expt) (hd Digits))
-                 (shen.compute-fraction-h (tl Digits) (- Expt 1))))))
-
-(defun shen.compute-integer (Digits)
-  (trap-error (shen-jit.horner Digits 0)
-              (lambda E (shen-jit.decimal (shen-jit.digits-text Digits "") 0))))
-
 (defun shen-jit.horner (Digits N)
   (if (= () Digits) N (shen-jit.horner (tl Digits) (+ (* N 10) (hd Digits)))))
 
 (defun shen-jit.digits-text (Digits Text)
   (if (= () Digits) Text (shen-jit.digits-text (tl Digits) (cn Text (str (hd Digits))))))
-
-(defun shen.compute-E (N Log10)
-  (trap-error (* N (shen.expt 10 Log10)) (lambda E (shen-jit.decimal (str N) Log10))))

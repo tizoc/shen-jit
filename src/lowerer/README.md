@@ -61,9 +61,13 @@ HOST script src/lowerer/check.shen    # [KLAMBDA-DIR [SBC-DIR]]
 ```
 
 Stage 0 lowers the 22 kernel files other than stlib, which is built apart (`make stlib`),
-then the port: `build/port/shen-jit.kl`, assembled from `src/port/shen-jit.kl`,
-`src/port/struct.shen` and `src/port/module.shen`, the latter two compiled to KLambda by `tokl.shen`, and the lowerer itself,
-also compiled by `tokl.shen`, so it can run inside Shen/JIT for
+then the port and the lowerer itself. To assemble `build/port/shen-jit.kl`, the build
+appends the compiled Shen files in the Makefile's `PORT_SOURCES` list to `src/port/shen-jit.kl`.
+The last of these, `build/port/overrides.shen`, joins the launcher and kernel definitions
+that shen-compose generates in `build/overrides/` from the layers in `src/port/`.
+All kernel replacements come from these layers, including tracing. The handwritten
+KLambda supplies port-specific functions.
+`tokl.shen` compiles these files and the lowerer, which runs inside Shen/JIT for
 `eval-kl`. The host reads KLambda with `read-file-as-bytelist` and
 `shen.<s-exprs>` to keep the raw forms. Ordinary `read-file` would expand
 macros, turning `(input+ X Y)` into a `shen.input-h+` call. Besides

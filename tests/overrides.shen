@@ -1,6 +1,6 @@
 \* The port's overrides against the kernel's own definitions.
 
-   Each function that src/port/shen-jit.kl replaces is also loaded as the kernel defines it, from the
+   Each function tested here is also loaded as the kernel defines it, from the
    kernel's KLambda, under the name k.F, and both run over the same generated values. They must agree
    exactly: 1 and 1.0 differ, and so do a value and an error, though not the text of two errors. The
    override also runs under a handler that ignores the error, which it may treat differently.
@@ -11,8 +11,9 @@
 
    What differs on purpose is listed in o.known, with its reason; a listed difference that no longer
    shows fails too, and so does an override that is neither tested here nor listed in o.left-out.
-   Usage: overrides.shen KERNEL_DIR PORT_FILE WORK_DIR, with its standard input empty, as the kernel's
-   shen.f-error asks a question. *\
+   Run overrides.shen KERNEL_DIR PORT_FILE WORK_DIR COMPOSED_FILE with empty standard input
+   because shen.f-error asks a question. PORT_FILE is the assembled port's KLambda and
+   COMPOSED_FILE contains just the KLambda compiled from the composition layers. *\
 
 (set o.*failures* 0)
 (set o.*checks* 0)
@@ -1335,14 +1336,19 @@ b" (n->string 0) (n->string 255)] (o.strings)))
 (define o.tested
   -> (append (o.single-names) (append (o.dict-group) (append (o.prolog-group) [integer? map shen.map-h]))))
 
+\\ Check the assembled port so that a handwritten defun cannot silently
+\\ bypass the composition layer, even for an already tested name.
 (define o.overrides-known
-  Port -> (o.for-each
-            (/. Form (let F (hd (tl Form))
-                       (if (or (element? F (o.tested)) (element? F (o.left-out))
-                               (not (cons? (trap-error [(shen.<-dict (value o.*kernel*) F)] (/. E [])))))
-                           skip
-                           (o.fail (make-string "~A overrides the kernel, and is neither tested nor left out" F)))))
-            (o.defuns Port)))
+  Port Composed ->
+    (let Names (map (/. Form (hd (tl Form))) (o.defuns Composed))
+      (o.for-each
+        (/. Form
+          (let F (hd (tl Form))
+            (cases (not (trap-error (do (shen.<-dict (value o.*kernel*) F) true) (/. E false))) skip
+                   (not (element? F Names)) (o.fail (make-string "~A overrides the kernel outside shen-compose" F))
+                   (or (element? F (o.tested)) (element? F (o.left-out))) skip
+                   true (o.fail (make-string "~A overrides the kernel, and is neither tested nor left out" F)))))
+        (o.defuns Port))))
 
 \\ Every clause of o.known but the last must still be needed.
 (define o.report-known
@@ -1352,10 +1358,10 @@ b" (n->string 0) (n->string 255)] (o.strings)))
              (o.fail (make-string "~A known differences showed, of ~A listed" (length (value o.*known*)) (o.known-clauses))))))
 
 (define o.main
-  Kernel Port Dir
+  Kernel Port Dir Composed
   -> (let _ (set o.*dir* Dir)
           _ (o.read-kernel Kernel)
-          _ (o.overrides-known Port)
+          _ (o.overrides-known Port Composed)
           _ (o.for-each (/. F (o.load [F])) (o.single-names))
           _ (o.load [map shen.map-h])
           _ (o.load [integer? shen.integer-test? shen.magless])
@@ -1394,4 +1400,4 @@ b" (n->string 0) (n->string 255)] (o.strings)))
            (shen-jit.exit (if (= (value o.*failures*) 0) 0 1)))))
 
 (let Args (tl (value *argv*))
-  (o.main (hd Args) (hd (tl Args)) (hd (tl (tl Args)))))
+  (o.main (nth 1 Args) (nth 2 Args) (nth 3 Args) (nth 4 Args)))

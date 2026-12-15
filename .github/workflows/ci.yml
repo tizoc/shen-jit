@@ -40,7 +40,7 @@ jobs:
         with:
           path: .ci-downloads
           key: guide-${{ steps.select.outputs.mode }}-${{ hashFiles('tools/ci-deps.sh') }}
-      - name: Check and render the guide, build source archive for platform tests
+      - name: Check overrides and guide, build source archive for platform tests
         run: |
           pandoc=$(sh tools/ci-deps.sh pandoc "$RUNNER_TEMP/pandoc")
           if [ "${{ steps.select.outputs.mode }}" = docs ]; then
@@ -48,8 +48,9 @@ jobs:
             exit
           fi
           kernel=$(sh tools/ci-deps.sh kernel "$RUNNER_TEMP/kernel")
+          compose=$(sh tools/ci-deps.sh shen-compose "$RUNNER_TEMP/shen-compose")
           host=$(sh tools/ci-deps.sh shen-jit "$RUNNER_TEMP/host")
-          make BOOTSTRAP="$host" KERNEL_KL="$kernel/klambda" PANDOC="$pandoc" check-docs check-lowerer dist
+          make BOOTSTRAP="$host" SHEN_COMPOSE="$compose" KERNEL_KL="$kernel/klambda" PANDOC="$pandoc" check-docs check-lowerer dist
       - name: Check offline guide layout
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
@@ -76,9 +77,10 @@ jobs:
       - name: Check the Markdown library and the native guide
         run: |
           pandoc=$(sh tools/ci-deps.sh pandoc "$RUNNER_TEMP/pandoc")
+          compose=$(sh tools/ci-deps.sh shen-compose "$RUNNER_TEMP/shen-compose")
           kernel=$(sh tools/ci-deps.sh kernel "$RUNNER_TEMP/kernel")
           host=$(sh tools/ci-deps.sh shen-jit "$RUNNER_TEMP/host")
-          make -j2 BOOTSTRAP="$host" KERNEL_KL="$kernel/klambda" PANDOC="$pandoc" test-guide-native
+          make -j2 BOOTSTRAP="$host" SHEN_COMPOSE="$compose" KERNEL_KL="$kernel/klambda" PANDOC="$pandoc" test-guide-native
 
   # Shen/Scheme is the way in if no release of Shen/JIT runs: it must keep making the same files.
   shen-scheme-host:
@@ -93,9 +95,10 @@ jobs:
           key: scheme-${{ hashFiles('tools/ci-deps.sh') }}
       - name: Make the generated files under Shen/Scheme
         run: |
+          compose=$(sh tools/ci-deps.sh shen-compose "$RUNNER_TEMP/shen-compose")
           kernel=$(sh tools/ci-deps.sh kernel "$RUNNER_TEMP/kernel")
           host=$(sh tools/ci-deps.sh shen-scheme "$RUNNER_TEMP/host")
-          make BOOTSTRAP="$host" KERNEL_KL="$kernel/klambda" check-lowerer check-generated
+          make BOOTSTRAP="$host" SHEN_COMPOSE="$compose" KERNEL_KL="$kernel/klambda" check-lowerer check-generated
 
   build:
     needs: tarball
