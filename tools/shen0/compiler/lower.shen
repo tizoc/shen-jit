@@ -1,7 +1,7 @@
 (shen.x.namespace shen0.lower
   (use shen0.inline => inline)
   (import shen0.allocate allocate discard-slots)
-  (import shen0 call-info code.layout assumptions put? put-type bits field-width certified? edges emit integers kernel-args
+  (import shen0 call-info code.layout assumptions put? put-type bits field-width fits? certified? edges emit integers kernel-args
                 argument-slots physical position push-slots scalar? signed? slot-count
                 code.targets code.targets-> code.literals code.literals-> code.layout->
                 code.writable code.writable->
@@ -132,13 +132,18 @@
   \\ The left operand register is loaded last and consumed on entry.
   4 -> [[1 1] [2 6] [3 8] [4 2]])
 
+\\ The overflow tests of a product and of narrow types use a register
+\\ that can hold an argument, as division does.
+(define word-op?
+  T Op -> (or (element? Op [eq lt le gt ge add sub mul band bor bxor shl shr sar rotr rotl])
+              (and (element? Op [checked-add checked-sub]) (>= (bits T) 32))))
+
 (define word-body?
   _ _ [local _ _] _ -> true
   _ _ [literal _] _ -> true
   _ _ [wide _ _] _ -> true
-  C F [binary _ Op A B] _ ->
-    (and (element? Op [eq lt le gt ge add sub mul band bor bxor shl shr sar rotr rotl])
-         (word-body? C F A false) (word-body? C F B false))
+  C F [binary T Op A B] _ ->
+    (and (word-op? T Op) (word-body? C F A false) (word-body? C F B false))
   C F [branch T A B] Tail ->
     (and (word-body? C F T false) (word-body? C F A Tail) (word-body? C F B Tail))
   C F [bind _ _ A B] Tail -> (and (word-body? C F A false) (word-body? C F B Tail))
@@ -578,9 +583,87 @@
   usize add [wide H L] B -> [binary usize add B [wide H L]]
   T Op A B -> [binary T Op A B])
 
+(define unwrap-op
+  checked-add -> add
+  checked-sub -> sub
+  checked-mul -> mul)
+
+(define lit-value
+  T N -> (if (and (signed? T) (>= N 2147483648)) (- N 4294967296) N))
+
+(define bounds-of
+  T [literal N] -> (let V (lit-value T N) [V V])
+  T [wide 0 N] -> [N N] where (not (signed? T))
+  T [binary T rem _ [literal K]] -> [0 (- K 1)] where (and (not (signed? T)) (> K 0))
+  T [binary T rem _ [wide 0 K]] -> [0 (- K 1)] where (and (not (signed? T)) (> K 0))
+  T [binary T band _ [literal M]] -> [0 M] where (not (signed? T))
+  T [binary T band [literal M] _] -> [0 M] where (not (signed? T))
+  T [binary T band _ [wide 0 M]] -> [0 M] where (not (signed? T))
+  T [binary T band [wide 0 M] _] -> [0 M] where (not (signed? T))
+  T [convert S T _] -> [0 (- (shen-jit.shift-left 1 (bits S)) 1)]
+    where (and (< (bits S) (bits T)) (not (signed? S)) (<= (bits S) 32))
+  T [convert S T _] -> (let H (shen-jit.shift-left 1 (- (bits S) 1)) [(- 0 H) (- H 1)])
+    where (and (< (bits S) (bits T)) (signed? S) (signed? T) (<= (bits S) 32))
+  _ _ -> [])
+
+(define value-fits?
+  T V -> (if (signed? T)
+             (and (>= V -2305843009213693951) (<= V 2305843009213693951))
+             (and (>= V 0) (<= V 2305843009213693951)))
+    where (= (bits T) 64)
+  T V -> (fits? T V))
+
+(define small-bound?
+  Limit [Lo Hi] -> (and (>= Lo (- 0 Limit)) (<= Hi Limit))
+  _ _ -> false)
+
+(define interval-fits?
+  T checked-add [Lo1 Hi1] [Lo2 Hi2] ->
+    (and (value-fits? T (+ Lo1 Lo2)) (value-fits? T (+ Hi1 Hi2)))
+    where (and (small-bound? 2147483648 [Lo1 Hi1]) (small-bound? 2147483648 [Lo2 Hi2]))
+  T checked-sub [Lo1 Hi1] [Lo2 Hi2] ->
+    (and (value-fits? T (- Lo1 Hi2)) (value-fits? T (- Hi1 Lo2)))
+    where (and (small-bound? 2147483648 [Lo1 Hi1]) (small-bound? 2147483648 [Lo2 Hi2]))
+  T checked-mul [Lo1 Hi1] [Lo2 Hi2] ->
+    (and (value-fits? T (* Lo1 Lo2)) (value-fits? T (* Lo1 Hi2))
+         (value-fits? T (* Hi1 Lo2)) (value-fits? T (* Hi1 Hi2)))
+    where (and (small-bound? 1073741824 [Lo1 Hi1]) (small-bound? 1073741824 [Lo2 Hi2]))
+  _ _ _ _ -> false)
+
+(define stable?
+  [local _ _] -> true
+  [size [local pair _]] -> true
+  [Op | _] -> (element? Op [literal wide])
+  _ -> false)
+
+(define sub-proven?
+  _ _ _ [] -> false
+  T A B [[shadow X | _] | _] -> false
+    where (or (= A [local T X]) (= B [local T X]) (= A [size [local pair X]]) (= B [size [local pair X]]))
+  T A B [[true [binary T Op X Y]] | _] -> true
+    where (or (and (= X B) (= Y A) (element? Op [lt le]))
+              (and (= X A) (= Y B) (element? Op [gt ge])))
+  T A B [[false [binary T Op X Y]] | _] -> true
+    where (or (and (= X B) (= Y A) (element? Op [gt ge]))
+              (and (= X A) (= Y B) (element? Op [lt le])))
+  T A B [_ | Rest] -> (sub-proven? T A B Rest))
+
+(define checked-op
+  C T Op A B Path ->
+    (if (or (interval-fits? T Op (bounds-of T A) (bounds-of T B))
+            (and (= Op checked-sub) (not (signed? T)) (stable? A) (stable? B) (sub-proven? T A B Path))
+            (certified? C [overflow T Op] [A B] Path))
+        (unwrap-op Op)
+        Op)
+    where (element? Op [checked-add checked-sub checked-mul])
+  _ _ Op _ _ _ -> Op)
+
 (define lower-binary
   C T Op A B Stack Path ->
-    (select-binary C (fold-integers T Op (fold-operand A) (fold-operand B)) Stack Path))
+    (let FA (fold-operand A)
+         FB (fold-operand B)
+         Actual (checked-op C T Op FA FB Path)
+      (select-binary C (fold-integers T Actual FA FB) Stack Path)))
 
 (define select-binary
   C [binary T Op A B] Stack Path ->
@@ -1098,7 +1181,7 @@
 \\ Keep the existing stack layout across nested calls.
 (define swap-operands?
   C T Op [local T _] B ->
-    (and (element? Op [add mul band bor bxor])
+    (and (element? Op [add mul checked-add checked-mul band bor bxor])
          (not (= T float)) (not (simple-right? B))
          (or (> (code.loop-depth C) 0) (local-bits? B)))
   _ _ _ _ _ -> false)

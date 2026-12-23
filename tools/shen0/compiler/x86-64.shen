@@ -32,6 +32,31 @@
           (instruction C x-sized Wide 3 (x-three 131 (+ 192 Bits) N))
           (instruction C x-sized Wide 5 (x-two (+ 5 Bits) N)))))
 
+(define x-narrow-check
+  C T ->
+    (let Code (cases (= T i8) 190 (= T u8) 182 (= T i16) 191 true 183)
+      (do (instruction C branch-le 3 (x-three 15 Code 208))     \\ movs/z edx, al/ax
+          (instruction C branch-le 2 (x-two 57 208))            \\ cmp eax, edx
+          (instruction C branch-le 4 (x-four 116 2 15 11)))))   \\ je +2; ud2
+
+(define x-checked
+  C T Op ->
+    (do (x-op C (cases (= Op checked-add) add (= Op checked-sub) sub true mul) (core.signed? T) false)
+        (x-narrow-check C T))
+    where (< (core.bits T) 32)
+  C T checked-add ->
+    (do (instruction C x-add (= (core.bits T) 64))
+        (instruction C branch-le 4 (x-four (if (core.signed? T) 113 115) 2 15 11)))
+  C T checked-sub ->
+    (do (x-op C sub (core.signed? T) (= (core.bits T) 64))
+        (instruction C branch-le 4 (x-four (if (core.signed? T) 113 115) 2 15 11)))
+  C T checked-mul ->
+    (if (core.signed? T)
+        (do (instruction C x-mul (= (core.bits T) 64))
+            (instruction C branch-le 4 (x-four 113 2 15 11)))
+        (do (instruction C x-sized (= (core.bits T) 64) 2 (x-two 247 225))  \\ mul ecx/rcx
+            (instruction C branch-le 4 (x-four 115 2 15 11)))))
+
 (define x-op
   C Op Signed Width ->
     (do (instruction C x-cmp Width)
@@ -472,6 +497,8 @@
   C [adjust T Op N] ->
     (do (x-adjust C T Op N)
         (x-narrow C T))
+  C [binary T Op] -> (x-checked C T Op)
+    where (element? Op [checked-add checked-sub checked-mul])
   C [binary T Op] ->
     (do (x-op C Op (core.signed? T) (= (core.bits T) 64))
         (x-narrow C T))

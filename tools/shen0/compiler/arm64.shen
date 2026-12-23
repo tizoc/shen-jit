@@ -60,6 +60,54 @@
          R (if (= Zeros 0) 0 (- Width Zeros))
       (shift-word Base Width R (- (mask-top N) Zeros))))
 
+(define arm-narrow-check
+  C T ->
+    (let Ext (cases (= T i8) 318774274 (= T u8) 1392516098 (= T i16) 318782466 true 1392524290)
+      (do (instruction C branch-le 4 Ext)        \\ sxt/uxt w2,w0
+          (instruction C branch-le 4 1795162207) \\ cmp w2,w0
+          (instruction C branch-le 4 1409286208) \\ b.eq +8
+          (instruction C branch-le 4 3558866944)))) \\ brk #0
+
+(define arm-checked
+  C T Op ->
+    (do (arm-op C (cases (= Op checked-add) add (= Op checked-sub) sub true mul) (core.signed? T) 0)
+        (arm-narrow-check C T))
+    where (< (core.bits T) 32)
+  C T checked-add ->
+    (let Wide (if (= (core.bits T) 64) 1 0)
+      (do (instruction C arm-sized Wide 721420320)                                \\ adds w0/x0,w1/x1,w0/x0
+          (instruction C branch-le 4 (if (core.signed? T) 1409286215 1409286211)) \\ b.vc / b.cc +8
+          (instruction C branch-le 4 3558866944)))                                \\ brk #0
+  C T checked-sub ->
+    (let Wide (if (= (core.bits T) 64) 1 0)
+      (do (instruction C arm-sized Wide 1795162144)                               \\ subs w0/x0,w1/x1,w0/x0
+          (instruction C branch-le 4 (if (core.signed? T) 1409286215 1409286210)) \\ b.vc / b.cs +8
+          (instruction C branch-le 4 3558866944)))                                \\ brk #0
+  C T checked-mul ->
+    (cases (= (core.bits T) 32)
+             (if (core.signed? T)
+                 (do (instruction C branch-le 4 2602597410)  \\ smull x2,w1,w0
+                     (instruction C branch-le 4 704775136)   \\ mov w0,w2
+                     (instruction C branch-le 4 3944792159)  \\ cmp x2,w0,sxtw
+                     (instruction C branch-le 4 1409286208)  \\ b.eq +8
+                     (instruction C branch-le 4 3558866944)) \\ brk #0
+                 (do (instruction C branch-le 4 2610986018)  \\ umull x2,w1,w0
+                     (instruction C branch-le 4 704775136)   \\ mov w0,w2
+                     (instruction C branch-le 4 3942645855)  \\ cmp x2,x0
+                     (instruction C branch-le 4 1409286208)  \\ b.eq +8
+                     (instruction C branch-le 4 3558866944)))
+           (core.signed? T)
+             (do (instruction C branch-le 4 2604694562)      \\ smulh x2,x1,x0
+                 (instruction C arm-mul 1)                   \\ mul x0,x1,x0
+                 (instruction C branch-le 4 3951098975)      \\ cmp x2,x0,asr #63
+                 (instruction C branch-le 4 1409286208)      \\ b.eq +8
+                 (instruction C branch-le 4 3558866944))     \\ brk #0
+           true
+             (do (instruction C branch-le 4 2613083170)      \\ umulh x2,x1,x0
+                 (instruction C arm-mul 1)                   \\ mul x0,x1,x0
+                 (instruction C branch-le 4 3019898946)      \\ cbz x2,+8
+                 (instruction C branch-le 4 3558866944))))   \\ brk #0
+
 (define arm-op
   C Op Signed Width ->
     (do (instruction C arm-cmp Width)
@@ -366,6 +414,8 @@
     (do (instruction C arm-sized (if (= (core.bits T) 64) 1 0)
                      (+ (if (= Op add) 285212672 1358954496) (* N 1024)))
         (arm-narrow C T))
+  C [binary T Op] -> (arm-checked C T Op)
+    where (element? Op [checked-add checked-sub checked-mul])
   C [binary T Op] ->
     (do (arm-op C Op (core.signed? T) (if (= (core.bits T) 64) 1 0))
         (arm-narrow C T))

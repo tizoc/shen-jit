@@ -1,6 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (externals [handle base wrap+ vm.load vm.store jump-table dispatch sub ref bound arena arena-record arena-words arena-space sys.room sys.take stack-record read-field write-field field-index
+              add checked-add checked-sub checked-mul
               address array array-view at at-i32 at-usize binary bor branch bxor byte-array bytes construct
               convert eq err fetch ffi ffi.callback first fl* fl+ fl- fl/ fl< fl> float fn-i32 functions halves i32 i64
               inc indirect install into invert known le linux literal local lt main ok pair pre.bind
@@ -59,15 +60,22 @@
   [_ convert T _ R] [A] Env Ctx -> [R [convert T R (need T A Env Ctx)]]
   [_ Op T U R] [A B] Env Ctx ->
     (do (check-operands Op T A B)
-        (combine Op T R (need T A Env Ctx) (need U B Env Ctx)))
+        (combine Op T R (need T A Env Ctx) (need U B Env Ctx) Env Ctx))
     where (and (not (= U [])) (not (= Op halves)))
   [F | _] _ _ _ -> (error "invalid operands for ~A" F))
 
 (define combine
-  bor u32 _ A B -> [u32 (u32-or A B)]
-  Op word.t boolean A B -> [boolean [binary i64 (if (= Op slt) lt le) A B]]
+  bor u32 _ A B _ _ -> [u32 (u32-or A B)]
+  Op word.t boolean A B _ _ -> [boolean [binary i64 (if (= Op slt) lt le) A B]]
     where (element? Op [slt sle])
-  Op T R A B -> [R [binary T Op A B]])
+  checked-add usize usize X [wide 0 1] Env _ ->
+    [usize [binary usize add X [wide 0 1]]] where (room? (identity X Env) Env)
+  checked-add usize usize [wide 0 1] X Env _ ->
+    [usize [binary usize add [wide 0 1] X]] where (room? (identity X Env) Env)
+  checked-sub usize usize [size B] Y Env Ctx ->
+    [usize [binary usize sub [size B] Y]]
+    where (element? [[] (identity Y Env) (extent (loan B Env (checker.definitions Ctx)))] Env)
+  Op T R A B _ _ -> [R [binary T Op A B]])
 
 \\ A typed operand sets the width. In its absence an unqualified
 \\ rotation retains its original word.t default. The i32 count
@@ -126,7 +134,7 @@
          _ (check-operands Op T X Y)
          A (if Right (need T X Env Ctx) (nth 2 Known))
          B (if Right (nth 2 Known) (need (nth 4 Row) Y Env Ctx))
-      (combine Op T (nth 5 Row) A B)))
+      (combine Op T (nth 5 Row) A B Env Ctx)))
 
 (define arguments
   [T --> More] [A | Rest] Env Ctx ->

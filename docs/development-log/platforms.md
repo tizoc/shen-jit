@@ -2,6 +2,37 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Checked arithmetic for Shen/0 (2026-12-23)
+
+Fixed-width integer types (`i8`..`u64` and `usize`) previously omitted bare
+`+`, `-` and `*`, requiring `wrap+`, `wrap-`, `wrap*` or `usize.inc` even in
+ordinary code. `+`, `-` and `*` now work on every integer type, trapping on
+overflow on `i8`..`u64` and `usize` while remaining wrapping on `word.t`.
+Polyadic `+` and `*` group from the left so overflow checks run in source
+order.
+
+To avoid paying for checks that cannot fire, the compiler elides traps to
+plain `add`/`sub`/`mul` when proved safe: view-bounded `(+ I 1)` and
+`(- (length B) I)` from borrow facts, bounded operands such as
+`(+ 48 (rem N 10))`, dominating unsigned `<=` guards on stable operands, and
+checked UNSAT proofs under `--smt` (generalizing `proofs.shen` over the
+integer type instead of duplicating its path walker).
+
+An earlier version matched dominating guards on any structurally equal
+operands, which dropped traps after a field or byte write, a second call, or a
+shadowed local inside a larger expression. That is why only locals, view
+lengths and literals match now.
+
+Small functions keep their arguments in registers and can be inlined with `+`
+as with `wrap+`. Those choices precede the proofs, and first counted every
+checked operation as a division, so even a proved `+` cost a stack frame.
+With two or more arguments, products and types narrower than 32 bits still
+get one: their overflow tests use a register that can hold an argument.
+
+`lines.shen0` now uses plain `(+ I 1)`, `(+ N 1)` and `(+ 48 (rem N 10))`
+with zero traps on the index step and digit formatting. `build/shen0-runtime`
+rebuilds byte for byte identically across targets.
+
 ## Shen/0 drops unused functions by default (2026-12-23)
 
 `compile.shen` kept unused application functions unless given `--prune`.

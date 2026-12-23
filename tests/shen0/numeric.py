@@ -42,9 +42,156 @@ def run():
             src.write_text(f"({system})\n(define main {sig} -> (do {expr} 0))")
             host(NEW, *driver, src, dest, reject=b"type error")
 
-        trap = signal.SIGFPE if NATIVE == "linux-x86-64" else signal.SIGTRAP
-        for op in ("quot", "rem"):
-            for i, operands in enumerate(("1 0", "(i64.of-halves 2147483648 0) -1")):
-                src.write_text(f"({system})\n(define main {sig} -> (do (i64.checked-{op} {operands}) 0))")
-                host(NEW, *driver, src, dest)
-                execute(launch(root, f"{op}{i}", dest.read_bytes()), -trap)
+        checked(root)
+
+
+def checked(root):
+    system = NATIVE.split("-")[0]
+    mac = system == "macos"
+    driver = ("compile.shen", NATIVE)
+    sig = "{i32 --> i32} Argc" if mac else "{i32 --> usize --> i32} Argc _"
+    src, dest = root / "checked.shen", root / "checked-image"
+
+    src.write_text(f"""({system})
+(define add-i8 {{i8 --> i8 --> i8}} A B -> (+ A B))
+(define sub-u8 {{u8 --> u8 --> u8}} A B -> (- A B))
+(define mul-i16 {{i16 --> i16 --> i16}} A B -> (* A B))
+(define mul-u16 {{u16 --> u16 --> u16}} A B -> (* A B))
+(define mul-i32 {{i32 --> i32 --> i32}} A B -> (* A B))
+(define mul-u32 {{u32 --> u32 --> u32}} A B -> (* A B))
+(define mul-i64 {{i64 --> i64 --> i64}} A B -> (* A B))
+(define mul-u64 {{u64 --> u64 --> u64}} A B -> (* A B))
+(define left-group {{i32 --> i32 --> i32}} A B -> (+ A B 1))
+(define main {sig} ->
+  (if (and (= (+ (i32.of 10) 12 20) 42)
+           (= (* (i32.of 2) 3 7) 42)
+           (= (left-group (i32.of -5) 2147483647) 2147483643)
+           (= (add-i8 (i8.of 100) 27) 127)
+           (= (sub-u8 (u8.of 200) 100) 100)
+           (= (mul-i16 (i16.of -128) 256) -32768)
+           (= (mul-u16 (u16.of 255) 257) 65535)
+           (= (mul-i32 (i32.of -32768) 65536) -2147483648)
+           (= (mul-u32 (u32.of 65535) 65537) 4294967295)
+           (= (mul-i64 (i64.of 1000000) -1000000) -1000000000000)
+           (= (mul-u64 (u64.of 1000000) 1000000) 1000000000000)
+           (= (+ (word.of-halves 4294967295 4294967295) 1) (word.of 0)))
+      42 Argc))""")
+    host(NEW, *driver, src, dest)
+    execute(launch(root, "checked-ok", dest.read_bytes()), 42)
+
+    # Dispatch every overflow and soundness-regression trap from one binary via argc.
+    x86 = NATIVE.endswith("x86-64")
+    trap = signal.SIGILL if x86 else signal.SIGTRAP
+    divide = signal.SIGFPE if x86 else signal.SIGTRAP
+    divisions = [f"(do (i64.checked-{op} {operands}) 0)"
+                 for op in ("quot", "rem")
+                 for operands in ("1 0", "(i64.of-halves 2147483648 0) -1")]
+    cases = divisions + [
+        "(do (add-i8 (i8.of 100) 28) 0)",
+        "(do (sub-i8 (i8.of -100) 29) 0)",
+        "(do (mul-i8 (i8.of 16) 8) 0)",
+        "(do (add-u8 (u8.of 200) 56) 0)",
+        "(do (sub-u8 (u8.of 0) 1) 0)",
+        "(do (mul-u8 (u8.of 16) 16) 0)",
+        "(do (add-i16 (i16.of 32767) 1) 0)",
+        "(do (sub-u16 (u16.of 5) 6) 0)",
+        "(do (mul-u16 (u16.of 256) 256) 0)",
+        "(do (add-i32 (i32.of 2147483647) 1) 0)",
+        "(do (sub-i32 (i32.of -2147483648) 1) 0)",
+        "(do (mul-i32 (i32.of 65536) 32768) 0)",
+        "(do (add-u32 (u32.of 4294967295) 1) 0)",
+        "(do (sub-u32 (u32.of 0) 1) 0)",
+        "(do (mul-u32 (u32.of 65536) 65536) 0)",
+        "(do (add-i64 (i64.of-halves 2147483647 4294967295) 1) 0)",
+        "(do (sub-i64 (i64.of-halves 2147483648 0) 1) 0)",
+        "(do (mul-i64 (i64.of-halves 1 0) (i64.of-halves 1 0)) 0)",
+        "(do (add-u64 (u64.of-halves 4294967295 4294967295) 1) 0)",
+        "(do (sub-u64 (u64.of 0) 1) 0)",
+        "(do (mul-u64 (u64.of-halves 1 0) (u64.of-halves 1 0)) 0)",
+        "(do (sub-usize (usize.of 3) 4) 0)",
+        "(do (left-trap (i32.of 2147483647) 1 -5) 0)",
+        "(do (mutated-field 0) 0)",
+        "(do (impure-call 0) 0)",
+        "(do (mutated-byte 0) 0)",
+        "(do (shadowed-compound (bit-or (usize.from-u32 (u32.bits-i32 Argc)) 3) 3) 0)",
+    ]
+    arms = "\n    ".join(f"{i + 1} -> {expr}" for i, expr in enumerate(cases))
+    src.write_text(f"""({system})
+(defstruct r (n : usize))
+(mutable r)
+(define add-i8 {{i8 --> i8 --> i8}} A B -> (+ A B))
+(define sub-i8 {{i8 --> i8 --> i8}} A B -> (- A B))
+(define mul-i8 {{i8 --> i8 --> i8}} A B -> (* A B))
+(define add-u8 {{u8 --> u8 --> u8}} A B -> (+ A B))
+(define sub-u8 {{u8 --> u8 --> u8}} A B -> (- A B))
+(define mul-u8 {{u8 --> u8 --> u8}} A B -> (* A B))
+(define add-i16 {{i16 --> i16 --> i16}} A B -> (+ A B))
+(define sub-u16 {{u16 --> u16 --> u16}} A B -> (- A B))
+(define mul-u16 {{u16 --> u16 --> u16}} A B -> (* A B))
+(define add-i32 {{i32 --> i32 --> i32}} A B -> (+ A B))
+(define sub-i32 {{i32 --> i32 --> i32}} A B -> (- A B))
+(define mul-i32 {{i32 --> i32 --> i32}} A B -> (* A B))
+(define add-u32 {{u32 --> u32 --> u32}} A B -> (+ A B))
+(define sub-u32 {{u32 --> u32 --> u32}} A B -> (- A B))
+(define mul-u32 {{u32 --> u32 --> u32}} A B -> (* A B))
+(define add-i64 {{i64 --> i64 --> i64}} A B -> (+ A B))
+(define sub-i64 {{i64 --> i64 --> i64}} A B -> (- A B))
+(define mul-i64 {{i64 --> i64 --> i64}} A B -> (* A B))
+(define add-u64 {{u64 --> u64 --> u64}} A B -> (+ A B))
+(define sub-u64 {{u64 --> u64 --> u64}} A B -> (- A B))
+(define mul-u64 {{u64 --> u64 --> u64}} A B -> (* A B))
+(define sub-usize {{usize --> usize --> usize}} A B -> (- A B))
+(define left-trap {{i32 --> i32 --> i32 --> i32}} A B C -> (+ A B C))
+(define take {{(ref r) --> usize}}
+  R -> (if (<= 1 (r.n R)) (do (r.n-> R 0) (- (r.n R) 1)) 7))
+(define mutated-field {{i32 --> i32}}
+  _ -> (let R (stack-record r)
+         (do (r.n-> R 1) (if (= (take R) 0) 1 2))))
+(define next {{(ref r) --> usize}}
+  R -> (let V (r.n R) (do (r.n-> R (wrap- V 1)) V)))
+(define impure-call {{i32 --> i32}}
+  _ -> (let R (stack-record r)
+         (do (r.n-> R 1)
+             (if (<= 1 (next R)) (if (= (- (next R) 1) 0) 1 2) 3))))
+(define mutated-byte {{i32 --> i32}}
+  _ -> (let B (stack-bytes 2 [9 3])
+         (if (>= (at B 0) (at B 1))
+             (do (put-byte B 0 1) (if (= (- (at B 0) (at B 1)) 0) 1 2))
+             3)))
+(define shadowed-compound {{usize --> usize --> usize}}
+  X Y -> (if (<= (bit-and Y 7) (bit-and X 7))
+             (let X (wrap* X 8) (- (bit-and X 7) (bit-and Y 7)))
+             0))
+(define main {sig} ->
+  (jump-table Argc
+    {arms}
+    _ -> 77))""")
+    host(NEW, *driver, src, dest)
+    traps_exe = launch(root, "checked-traps", dest.read_bytes())
+    for i in range(len(cases)):
+        execute(traps_exe, -(divide if i < len(divisions) else trap), *(["x"] * i))
+    execute(traps_exe, 77, *(["x"] * len(cases)))
+
+    # A proved operation emits the same bytes as its wrapping form.
+    flow = """
+(define count {(slice u8) --> usize --> usize --> usize}
+  B I N -> N where (>= I (length B))
+  B I N -> (count B (ADD I 1) (wrap+ N 1)))
+(define digit {usize --> usize} N -> (ADD 48 (rem N 10)))
+(define left {(slice u8) --> usize --> usize}
+  B I -> (if (<= I (length B)) (SUB (length B) I) 0))
+(define gap {usize --> usize --> usize} A B -> (if (<= B A) (SUB A B) 0))"""
+    smt = """
+(define scale {i32 --> i32} N -> (if (and (>= N -1000) (<= N 1000)) (ADD (MUL N 8) 1) 0))
+(define below {usize --> usize} N -> (if (< N 1000) (ADD N 1) 0))"""
+    for target in ("linux-arm64", "linux-x86-64"):
+        for flags, program in ((), flow), (("--smt",), smt):
+            images = []
+            for wrap in ("", "wrap"):
+                text = program
+                for name, op in ("ADD", "+"), ("SUB", "-"), ("MUL", "*"):
+                    text = text.replace(name, wrap + op)
+                src.write_text(text + "\n(define main {i32 --> i32} _ -> 0)")
+                host(NEW, "compile.shen", "--keep-unused", *flags, target, src, dest)
+                images.append(dest.read_bytes())
+            assert images[0] == images[1], (target, flags)

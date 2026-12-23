@@ -1,10 +1,10 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [checked-quot checked-rem float.bits-usize usize.bits-float float.from-i64
+  (externals [checked-add checked-sub checked-mul checked-quot checked-rem float.bits-usize usize.bits-float float.from-i64
               i64.checked-quot i64.checked-rem add band bit-and bit-not bit-or bit-xor bor bxor convert eq float ge gt halves i16
               i32 i64 i8 invert le literal lt mul of of-halves quot rem rotl rotr sar shl shr sle
               slt sub u16 u32 u64 u8 u< u<= u> u>= usize wide word.t wrap* wrap+ wrap-])
-  (export integers bits signed?)
+  (export integers bits fits? signed?)
 
 \\ Nominal types remain distinct even when their machine operations coincide.
 (define integers
@@ -66,7 +66,8 @@
   T -> (let Word (= T word.t)
             Math (if Word
                      [[+ add] [- sub] [* mul]]
-                     [[wrap+ add] [wrap- sub] [wrap* mul] [quot quot] [rem rem]])
+                     [[+ checked-add] [- checked-sub] [* checked-mul]
+                      [wrap+ add] [wrap- sub] [wrap* mul] [quot quot] [rem rem]])
             Logic [[bit-and band] [bit-or bor] [bit-xor bxor]]
             Rel (if Word
                     [[< slt] [<= sle] [u< lt] [u<= le] [u> gt] [u>= ge] [= eq]]
@@ -102,7 +103,7 @@
   [_ | Rest] Acc -> (used Rest Acc))
 
 \\ Short spellings use the same nominal operations as explicit calls.
-\\ Neither conversions nor the word-only arithmetic names + - * enter here.
+\\ Conversions remain explicitly qualified.
 (define relations
   -> [< <= > >=])
 
@@ -110,7 +111,7 @@
   -> [u< u<= u> u>=])
 
 (define arithmetic
-  -> [wrap+ wrap- wrap* quot rem bit-and bit-or bit-xor])
+  -> [+ - * wrap+ wrap- wrap* quot rem bit-and bit-or bit-xor])
 
 (define word-only
   -> [sar bit-not | (unsigned-relations)])

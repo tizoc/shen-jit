@@ -42,17 +42,6 @@ Run `python tests/shen0/pe.py --run argv.exe` on Windows to check
 argument quoting, empty strings and UTF-8 conversion. The fixture
 also checks the section permissions and import tables.
 
-For [checked jump tables](spec.md#checked-jump-tables), follow
-[table.shen](compiler/table.shen) from clause keys to disjoint groups.
-Both unary `define-table` and inline `jump-table` use this grammar,
-including `one-of` and inclusive `in-range`. For inline dispatch
-[compose.shen](compiler/compose.shen) binds the selector once, then
-[check.shen](compiler/check.shen) checks the keys against its type.
-The ordinary checker sees equivalent branches. `lower-table`
-in [lower.shen](compiler/lower.shen) gives each group one body and
-patches offsets from the first table entry. The native range check
-also sends inputs outside the table to the default.
-
 ## Build a shared library
 
 Save the following as `answer.shen0`.
@@ -60,7 +49,7 @@ Save the following as `answer.shen0`.
 ```shen
 (c-export "answer" add)
 (define add {usize --> usize --> usize}
-  A B -> (wrap+ A B))
+  A B -> (+ A B))
 ```
 
 From the repository root, run
@@ -73,6 +62,9 @@ Declare `uintptr_t answer(uintptr_t, uintptr_t);` in a C consumer.
 The same driver writes libraries for `linux-arm64`, `windows-x86-64`
 and `macos-arm64`. On macOS sign the dylib before loading it, for
 example with `codesign -s - libanswer.dylib` for local testing.
+A trap ends the whole host process, so a sum that overflows here stops
+the C program. The guide shows [an `add` that handles overflow
+itself](../../docs/shen0.md#shared-libraries).
 See [shared libraries](spec.md#shared-libraries) for the ABI and
 [the native consumer](../../tests/shen0/shared.c) for both linking modes.
 
@@ -89,7 +81,7 @@ See [shared libraries](spec.md#shared-libraries) for the ABI and
 | `shen0.machine` | Instruction selection, encoders and binary layouts |
 | `shen0.mac` | Mac services, entry convention, imports and image assembly |
 | `shen0.flow` | [Datalog analysis](compiler/analysis.shen) of reachability and effects |
-| `shen0.proof` | [SMT proofs](compiler/proofs.shen) for optional bounds check removal |
+| `shen0.proof` | [SMT proofs](compiler/proofs.shen) for optional bounds and overflow check removal |
 | `shen0.runtime` | [Driver](runtime.shen) for the Shen/0 runtime and closed runner, which `make` runs |
 | `shen0.runtime-input` | [Declarations](compiler/runtime-input.shen) derived from the runtime's build ID |
 
@@ -143,7 +135,7 @@ other parts of a program.
 
 ```shen
 (namespace counter (export next)
-  (define bump {i32 --> i32} N -> (wrap+ N 1))
+  (define bump {i32 --> i32} N -> (+ N 1))
   (define next {i32 --> i32} N -> (bump N)))
 
 (namespace app (import counter)

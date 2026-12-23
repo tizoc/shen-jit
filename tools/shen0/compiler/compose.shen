@@ -48,7 +48,7 @@
 \\ Use only selected kernel expanders, never the ambient macro list.
 \\ Ordinary definitions retain their original forms and reader trees.
 (define associative?
-  Op -> (element? Op [do bit-and bit-or bit-xor wrap+ wrap*]))
+  Op -> (element? Op [do bit-and bit-or bit-xor + * wrap+ wrap*]))
 
 (define poly?
   [stack-bytes _ _] -> true
@@ -183,6 +183,11 @@
   X N [Body] -> [(replace-constant X N Body)]
   _ _ [] -> [])
 
+(define left-fold
+  Op At Node A [B] -> (join-syntax [[Op At] A B] Node)
+  Op At Node A [B | Rest] ->
+    (left-fold Op At Node (join-syntax [[Op At] A B] Node) Rest))
+
 (define syntax
   [[hex _] [S _]] Node Site ->
     (trap-error [(hex-value S) Node]
@@ -216,6 +221,9 @@
   [[let _] | Args] Node Site ->
     (error "~S: expected binding pairs and a body in let" (at-node Site Node))
     where (not (= (length Args) 3))
+  [[Op At] A B C | Rest] Node _ ->
+    (left-fold Op At Node A [B C | Rest])
+    where (element? Op [+ *])
   [[Op At] A B C | Rest] Node Site ->
     (nested [Op A B C | Rest] [Op At Node] Site)
     where (associative? Op)

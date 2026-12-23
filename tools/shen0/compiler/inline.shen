@@ -72,6 +72,9 @@
   [fetch _ N [binary usize band I [wide 0 K]]] -> (+ 2 (leaf-size I)) where (< K N)
   [convert _ _ A] -> (+ 1 (leaf-size A))
   [binary _ Op _ _] -> 6 where (element? Op [checked-quot checked-rem])
+  \\ Count the overflow test, even where lowering later proves it away.
+  [binary _ Op A B] -> (+ 2 (leaf-size A) (leaf-size B))
+    where (element? Op [checked-add checked-sub checked-mul])
   [binary _ _ A B] -> (+ 1 (leaf-size A) (leaf-size B))
   _ -> 6)
 

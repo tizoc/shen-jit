@@ -247,6 +247,23 @@ x86-64 uses a sign-extended byte through 127 and an accumulator
 instruction with a 32-bit immediate above it. Narrow results still
 need the usual extension after arithmetic.
 
+For [checked jump tables](spec.md#checked-jump-tables), follow
+[table.shen](compiler/table.shen) from clause keys to disjoint groups.
+Both unary `define-table` and inline `jump-table` use this grammar,
+including `one-of` and inclusive `in-range`. For inline dispatch
+[compose.shen](compiler/compose.shen) binds the selector once, then
+[check.shen](compiler/check.shen) checks the keys against its type.
+The ordinary checker sees equivalent branches. `lower-table`
+in [lower.shen](compiler/lower.shen) gives each group one body and
+patches offsets from the first table entry. The native range check
+also sends inputs outside the table to the default.
+
+Checked `+`, `-` and `*` on `i8`..`u64` and `usize` lower through
+`checked-op` in [lower.shen](compiler/lower.shen) to `checked-add`,
+`checked-sub` and `checked-mul`, or to plain `add`, `sub` and `mul` when
+borrow facts, operand interval bounds, dominating unsigned guards on
+stable operands or `--smt` prove overflow impossible.
+
 ### Selecting calls
 
 [inline.shen](compiler/inline.shen) selects a constant branch when
@@ -516,8 +533,9 @@ Here is where each decision belongs.
    its range. A shorter prefix could share storage without sharing that
    proof. The checker rejects an unproved index even with `--smt`.
 4. [Lowering](compiler/lower.shen) independently decides whether it
-   can omit a runtime check. `access` keeps the check if neither its
-   local reasoning nor an optional proof suffices. `store-view` selects
+   can omit a runtime check. `access` (and `checked-op` for overflow
+   checks) keeps the check if neither its local reasoning nor an
+   optional proof suffices. `store-view` selects
    `store-usize` from the element type. Each encoder must implement
    that instruction and return the destination descriptor.
 
