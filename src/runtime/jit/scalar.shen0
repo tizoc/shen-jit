@@ -296,6 +296,18 @@
              (emit.mov E (gpr (wrap- Slot #floats)) R)
            true (encoder.op E #machine.local-write (shl Slot 3) R 0)))
 
+\\ Move a raw float between memory and its register without passing
+\\ through an integer one, which costs several cycles each way.
+(define fetch {(handle build) --> usize --> usize --> usize --> usize}
+  E Slot Base Bytes ->
+    (if (< Slot (build.floats E)) (encoder.op E #machine.load-float (float E Slot) Base Bytes)
+        (do (emit.load E #r.r1 Base Bytes) (write E Slot #r.r1))))
+
+(define put {(handle build) --> usize --> usize --> usize --> usize}
+  E Base Bytes Slot ->
+    (if (< Slot (build.floats E)) (encoder.op E #machine.store-float Base Bytes (float E Slot))
+        (do (read E #r.r1 Slot) (emit.store E Base Bytes #r.r1))))
+
 (define immediate {(handle build) --> usize --> usize}
   E X ->
     (let K (vm.load (lower.constant E (bit-and X 2147483647)) 0)
@@ -340,8 +352,7 @@
                _ (emit.load E #r.r1 #r.r0 (wrap- 0 #tag.object))
                _ (emit.imm E #r.r2 (value.header #type.float 0))
                Wrong (emit.ne E #r.r1 #r.r2)
-            (do (emit.load E #r.r1 #r.r0 (wrap- 8 #tag.object))
-                (write E D #r.r1)
+            (do (fetch E D #r.r0 (wrap- 8 #tag.object))
                 (decode.queue E #slow.raise #runtime.helper.not-number Miss Wrong 0 0 0)
                 (lower.here E Done)))
           (do (result E D #r.r0)
@@ -352,8 +363,7 @@
     (do (allocate.bump E (usize.of #value.float.words))
         (emit.imm E #r.r1 (value.header #type.float 0))
         (emit.store E #r.r0 0 #r.r1)
-        (read E #r.r1 F)
-        (emit.store E #r.r0 8 #r.r1)
+        (put E #r.r0 8 F)
         (emit.offset E #r.r0 #r.r0 #tag.object)
         (lower.store E D #r.r0)))
 
@@ -764,10 +774,13 @@
 (define position {(handle build) --> usize --> usize --> usize --> boolean --> usize}
   E Op D B Store ->
     (cases (op? Op) (lanes.transfer E Store D B)
-           Store (do (if (float-memory? Op) (read E #r.r1 B) (word E #r.r1 B))
+           (float-memory? Op)
+             (if Store (put E #r.r0 (wrap- 8 #tag.object) B)
+                 (fetch E D #r.r0 (wrap- 8 #tag.object)))
+           Store (do (word E #r.r1 B)
                      (encoder.op E (move Op) #r.r0 (wrap- 8 #tag.object) #r.r1))
            true (do (encoder.op E (move Op) #r.r1 #r.r0 (wrap- 8 #tag.object))
-                    (if (float-memory? Op) (write E D #r.r1) (result E D #r.r1)))))
+                    (result E D #r.r1))))
 
 (define saved {(handle build) --> usize --> usize --> usize}
   E J R -> (let Reg (bound-reg E J)
