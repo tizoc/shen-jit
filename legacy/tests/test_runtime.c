@@ -439,6 +439,35 @@ static void test_large_limit(void)
     vm_destroy(vm);
 }
 
+/* With one word left below the reserve, a refused large object, or an error
+   raised for another reason, still makes its exception, within the limit. */
+static void test_error_reserve(void)
+{
+    const size_t block = LARGE_WORDS;
+    for (int i = 0; i < 4; i++) {
+        VM *vm = vm_create(block, 64);
+        vm->max_words = 10 * block;
+        V *s = slots(vm, 1);
+        CHECK(vm_collect(vm, 0));
+        size_t small = (size_t)(vm->live_end - vm->space);
+        size_t fill = vm->max_words / 10 * 9 - small - 1;
+        s[0] = make_bytes(vm, NULL, (fill - 1) * sizeof(V));
+        CHECK(s[0] != V_CLEARED);
+        CHECK(vm_collect(vm, 0) && vm->hlimit - vm->hp == 1);
+        vm->stress = i & 1;
+        if (i & 2) {
+            CHECK(make_bytes(vm, NULL, (block - 1) * sizeof(V)) == V_CLEARED);
+            CHECK((size_t)(vm->hlimit - vm->area) <= vm->max_words - small - fill);
+        }
+        CHECK(sj_raise(vm, "out of memory") == V_CLEARED);
+        CHECK(is_ptr(vm->exception) && obj_type(vm->exception) == T_EXCEPTION);
+        CHECK(vm->stress == (size_t)(i & 1));
+        s[0] = V_NIL;
+        CHECK(make_bytes(vm, NULL, (block - 1) * sizeof(V)) != V_CLEARED);
+        vm_destroy(vm);
+    }
+}
+
 /* A fragment whose copied and adopted parts fit separately but not
    together must fail before transferring any block. */
 static void test_fragment_room(void)
@@ -1374,6 +1403,7 @@ int main(void)
     test_long_list();
     test_large_growth();
     test_large_limit();
+    test_error_reserve();
     test_fragment_room();
     test_large_room();
     test_world_under_stress();

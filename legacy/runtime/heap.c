@@ -170,6 +170,20 @@ void vm_fresh_area(VM *vm)
     area_limit(vm, vm->space_words - (size_t)(vm->live_end - vm->space));
 }
 
+/* Once a collection has left too little room below the reserve, give the empty
+   area the rest of SHEN_JIT_MAX_HEAP, so that the error can be made. live
+   counts the live words, large objects included but not spares. */
+static void open_reserve(VM *vm, size_t live)
+{
+    vm_fresh_area(vm);
+    if (!vm->max_words)
+        return;
+    size_t room = vm->space_words - (size_t)(vm->live_end - vm->space);
+    size_t left = vm->max_words > live ? vm->max_words - live : 0;
+    if (left < room)
+        area_limit(vm, left);
+}
+
 /* The VM, its global slots and its guest stack share one reservation.
    Each grows into fresh pages without moving addresses held by the JIT. */
 #define MAX_STACK_WORDS ((size_t)1 << 27) /* 1 GiB */
@@ -1072,7 +1086,7 @@ static bool collect(VM *vm, size_t need_words, uint64_t *fresh)
     if (pause > vm->gc_longest)
         vm->gc_longest = pause;
     if ((size_t)(vm->hlimit - vm->hp) < need_words) {
-        vm_fresh_area(vm); /* the reserve, for the error */
+        open_reserve(vm, live);
         return false;
     }
     return true;
@@ -1246,8 +1260,11 @@ static bool large_room(VM *vm, size_t words, size_t n)
         if (past_limit(vm, words)) {
             vm_collect(vm, 0);
             free_spares(vm);
-            if (past_limit(vm, words))
+            if (past_limit(vm, words)) {
+                /* Needing no small words, that collection kept the reserve closed. */
+                open_reserve(vm, (size_t)(vm->live_end - vm->space) + vm->large_words);
                 return false;
+            }
         }
     }
     Large *more = grow_to(vm->large, &vm->large_cap, vm->nlarge + n, sizeof *more, 16);

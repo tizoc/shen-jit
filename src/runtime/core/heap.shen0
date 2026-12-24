@@ -1,7 +1,8 @@
 (namespace heap
   (export adopted-words after alloc area-from block block-next called cell-bits charge collect
           contains? evict find guard init large large-end large-held map minimum native object
-          raw-large? register release-adopted reserve-fragment? restore sweep-large track)
+          open-reserve raw-large? register release-adopted reserve-alloc reserve-fragment? restore
+          sweep-large track)
   (import (storage state space box owner) symbols (value vm type tag sym pointer)))
 
 \\ Like heap.c, one allocation area and two alternating survivor spaces.
@@ -653,6 +654,15 @@
          Extra (if (> Raw Eight) (shr (wrap* 3 (wrap- Raw Eight)) 2) 0)
       (wrap- (wrap- (wrap* 5 Live) (wrap* 3 Excess)) Extra)))
 
+(define reserve-room {(handle state) --> usize}
+  VM ->
+    (let Small (storage.used VM (state.live VM))
+         Live (wrap+ Small (state.large-words VM))
+         Capacity (state.capacity VM)
+         Maximum (state.maximum VM)
+      (minimum (wrap- Capacity (minimum Capacity Small))
+               (wrap- Maximum (minimum Maximum Live)))))
+
 \\ A failed request leaves the roots in their new locations. As in
 \\ heap.c, reopen the reserve so the caller can construct an exception.
 (define reset {(handle state) --> usize --> boolean}
@@ -663,7 +673,7 @@
          Usable (usable VM)
          Goal (want (wrap+ Live (minimum Need Maximum)) (state.large-raw VM))
          _ (grow VM (minimum Goal Maximum))
-         Room (wrap- (state.capacity VM) Small)
+         Room (reserve-room VM)
          Available (wrap- Usable (minimum Live Usable))
          Normal (minimum Room Available)
          Fits (<= Need Normal)
@@ -737,6 +747,27 @@
           (do (state.hp-> VM (after A N)) A))
         0))
 
+\\ Reopen the reserve in the allocation area so the caller can raise OOM.
+(define open-reserve {(handle state) --> i32}
+  VM ->
+    (let Capacity (state.capacity VM)
+         End (minimum (after (storage.base VM #space.area) Capacity)
+                      (after (area-from VM) (reserve-room VM)))
+      (if (> End (state.limit-hp VM))
+          (state.limit-hp-> VM End) 0)))
+
+\\ Fall back to the reopened reserve when raising an exception after
+\\ the usable budget is exhausted or GC stress forced a failed collect.
+(define reserve-alloc {(handle state) --> usize --> usize}
+  VM N ->
+    (let A (alloc VM N)
+      (if (> A 0) A
+          (let HP (state.hp VM)
+               Limit (state.limit-hp VM)
+            (if (and (<= HP Limit) (<= N (shr (wrap- Limit HP) 3)))
+                (do (state.hp-> VM (after HP N)) HP)
+                0)))))
+
 (define spare {(handle state) --> usize --> usize --> usize}
   VM I N ->
     (if (= I (storage.used VM #space.large)) 0
@@ -768,11 +799,13 @@
 (define reserve-fragment? {(handle state) --> usize --> usize --> boolean}
   VM Small Large ->
     (let Total (wrap+ Small Large)
-      (and (or (and (= (state.stress VM) 0) (room? VM Total) (large-room? VM Total))
-               (and (collect VM Small) (large-room? VM Total)))
-           (or (large-room? VM (wrap+ Total (state.spare-words VM)))
-               (= (evict VM) 0))
-           (storage.ensure VM #space.large (wrap+ (storage.used VM #space.large) (shr Large 15))))))
+      (if (and (or (and (= (state.stress VM) 0) (room? VM Total) (large-room? VM Total))
+                   (and (collect VM Small) (large-room? VM Total)))
+               (or (large-room? VM (wrap+ Total (state.spare-words VM)))
+                   (= (evict VM) 0))
+               (storage.ensure VM #space.large (wrap+ (storage.used VM #space.large) (shr Large 15))))
+          true
+          (do (open-reserve VM) false))))
 
 (define object {(handle state) --> usize --> usize}
   VM N -> (alloc VM N) where (< N #large)
@@ -780,7 +813,7 @@
     (if (reserve-fragment? VM 0 N)
         (let Spare (if (> (state.spare-words VM) 0) (spare VM 0 N) (usize.of 0))
              P (if (> Spare 0) Spare (map N))
-          (if (= P 0) 0
+          (if (= P 0) (do (open-reserve VM) (usize.of 0))
               (do (when (= Spare 0) (register VM (block.make P)))
                   (charge VM N)
                   (after P #block.payload))))

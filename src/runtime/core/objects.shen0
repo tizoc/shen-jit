@@ -115,9 +115,10 @@
 \\ Avoid calling rt.new recursively when even the reserve is exhausted.
 (define oom {(handle state) --> usize}
   VM ->
-    (let B (bytes "out of memory")
+    (let _ (heap.open-reserve VM)
+         B (bytes "out of memory")
          H (value.header #type.string (length B))
-         A (heap.alloc VM (value.words H))
+         A (heap.reserve-alloc VM (value.words H))
          X (bit-or A #tag.object)
       (if (= A 0) (runtime.raise VM #vm.nil)
           (do (vm.store A 0 H)

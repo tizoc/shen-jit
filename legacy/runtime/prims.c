@@ -280,6 +280,14 @@ size_t sj_trace_text(VM *vm, char *text, size_t size, bool newline_first)
     return len;
 }
 
+static V message_exception(VM *vm, const char *text, V value, bool lasts)
+{
+    vm_root(vm, &value);
+    V s = lasts ? message_string(vm, text) : make_string(vm, text, strlen(text));
+    vm_unroot(vm, 1);
+    return s == V_CLEARED ? V_CLEARED : make_exception(vm, s, value);
+}
+
 /* The exception, unless a quiet handler takes it: its message the text, made once for a message
    that lasts (message_string), or copied now. */
 static V raise_with(VM *vm, const char *text, V value, bool lasts)
@@ -290,8 +298,15 @@ static V raise_with(VM *vm, const char *text, V value, bool lasts)
     }
     vm_root(vm, &value);
     capture_trace(vm);
-    V s = lasts ? message_string(vm, text) : make_string(vm, text, strlen(text));
-    V e = s == V_CLEARED ? V_CLEARED : make_exception(vm, s, value);
+    V e = message_exception(vm, text, value, lasts);
+    if (e == V_CLEARED) {
+        /* The allocation that failed has opened the heap's reserve. Under stress
+           another would collect, and close it. */
+        size_t stress = vm->stress;
+        vm->stress = 0;
+        e = message_exception(vm, text, value, lasts);
+        vm->stress = stress;
+    }
     vm_unroot(vm, 1);
     vm->exception = e == V_CLEARED ? V_NIL : e;
     return V_CLEARED;

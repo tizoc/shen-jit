@@ -139,6 +139,38 @@
                   (= (heap.object (storage.state.make VM) TooMany) 0)
                   (= (vm.load VM #storage.state.large-words) #heap.large))))))
 
+\\ A failed large allocation near the limit must reopen the OOM reserve
+\\ so constructing the exception succeeds, including under GC stress.
+(define test.large-reserve {usize --> boolean}
+  VM ->
+    (let S (storage.state.make VM)
+         _ (vm.store VM #storage.state.chars #value.vm.nil)
+         _ (vm.store VM #storage.state.messages #value.vm.nil)
+         _ (heap.collect S 0)
+         Small (storage.used S (storage.state.live S))
+         Fill (wrap- (heap.usable S) (wrap+ Small 1))
+         B (heap.object S Fill)
+      (and (> B 0)
+           (do (vm.store B 0 (value.header #value.type.bytes (shl (wrap- Fill 1) 3)))
+               (vm.store VM #storage.state.chars (bit-or B #value.tag.object))
+               (heap.collect S 0))
+           (= (shr (wrap- (storage.state.limit-hp S) (storage.state.hp S)) 3) 1)
+           (= (heap.object S #heap.large) 0)
+           (<= (shr (wrap- (storage.state.limit-hp S) (heap.area-from S)) 3)
+               (wrap- (storage.state.maximum S) (wrap+ Small Fill)))
+           (let Before (storage.state.collections S)
+             (and (> (heap.alloc S 3) 0)
+                  (> (heap.alloc S 3) 0)
+                  (= (storage.state.collections S) Before)
+                  (= (heap.object S #heap.large) 0)))
+           (do (storage.state.stress-> S 1)
+               (heap.collect S 0))
+           (= (heap.alloc S 3) 0)
+           (> (heap.reserve-alloc S 3) 0)
+           (do (storage.state.stress-> S 0)
+               (vm.store VM #storage.state.chars #value.vm.nil)
+               (heap.collect S 0)))))
+
 \\ Only exact-size spares can be reused.
 (define test.padding {usize --> boolean}
   VM ->
@@ -338,6 +370,7 @@
              (= false (test.frames VM (ffi.address (read-only Args)))) 6
              (= false (test.oom VM)) 7
              (= false (test.large VM)) 8
+             (= false (test.large-reserve VM)) 18
              (= false (test.padding VM)) 12
              (= false (test.guard VM)) 10
              (= false (test.symbols VM)) 11

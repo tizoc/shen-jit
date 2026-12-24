@@ -207,7 +207,7 @@
         (trace.capture VM)
         (if (or (= Message #vm.nil) (quiet? VM))
             (state.exception-> VM #vm.nil)
-            (let A (heap.alloc VM #exc.words)
+            (let A (heap.reserve-alloc VM #exc.words)
               (if (= A 0)
                   (state.exception-> VM #vm.nil)
                   (do (vm.store A 0 (value.header #value.type.exception 0))

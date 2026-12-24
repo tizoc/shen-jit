@@ -2430,3 +2430,22 @@ In six alternating runs, 20 million compiled assignments took 11.2 ms
 before and after, and 1,094 / 1,060 ms through the primitive's helper.
 Numbering 100,000 new globals took 23.1 / 23.0 ms. The macOS runtime kept
 its size.
+
+## Out-of-memory errors lost at the limit (2026-12-24, Apple M3 Max, macOS arm64)
+
+A large allocation refused at `SHEN_JIT_MAX_HEAP` collected with a request
+of 0 small words. That fits any room, so the reserve for the error stayed
+closed. With fewer than about 6 words left below it, the message or its
+exception could not be made. A handler received `[]`, and an uncaught
+error lost its text. It was rare on a heap filled once, but repeatable in a
+program that caught one such error, kept 2 more pairs and then asked for
+a large vector. Reported from outside against the C runtime, and present
+in both.
+
+Both runtimes now open the reserve when they refuse a large object, up to
+what the limit leaves after live large blocks, and making the exception
+can use it even under GC stress. In C, `raise_with` tries once more after
+a failure, which also covers errors raised with no refused object.
+
+`test.large-reserve` and `test_error_reserve` leave one word below the
+reserve. The C test fails in all four of its cases without the fix.
