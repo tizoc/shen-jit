@@ -3,13 +3,14 @@
   (externals [*argv*])
 
 \\ Resolve the core beside this script, even from another working directory.
+\\ On Windows its path can have either separator.
 (define prefix
   [] File -> File
   [Char | Rest] File -> (prefix Rest (cn Char File)))
 
 (define core-path
   [] -> "compiler.shenmod"
-  ["/" | Parent] -> (prefix Parent "/compiler.shenmod")
+  [C | Parent] -> (prefix Parent "/compiler.shenmod") where (element? C ["/" "c#92;"])
   [_ | Rest] -> (core-path Rest))
 
 (module.load (core-path (reverse (explode (hd (value *argv*)))))))

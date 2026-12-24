@@ -39,7 +39,7 @@
 
 (define directory
   [] -> ""
-  ["/" | Rest] -> (path (reverse ["/" | Rest]))
+  [C | Rest] -> (path (reverse [C | Rest])) where (element? C ["/" "c#92;"])
   [_ | Rest] -> (directory Rest))
 
 \\ Compiler-owned paths only. User programs go through read-input.

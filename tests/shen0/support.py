@@ -18,8 +18,11 @@ NATIVE = {
 
 def host(directory, script, *args, reject=None, cwd=None):
     binary = os.environ.get("SHEN_JIT", "build/shen-jit")
-    # The driver finds its modules beside this path, which it splits on slashes.
-    cmd = [Path(which(binary) or binary).absolute(), "script", (directory / script).as_posix(), *args]
+    paths = [directory / script, *args]
+    if os.name == "nt":
+        # As typed at a Windows prompt. MSYS2's Python joins paths with slashes.
+        paths = [str(p).replace("/", "\\") if isinstance(p, Path) else p for p in paths]
+    cmd = [Path(which(binary) or binary).absolute(), "script", *paths]
     result = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=30,
                             env=dict(os.environ, SHEN_JIT_MAX_HEAP="1G"))
     if reject is not None:
