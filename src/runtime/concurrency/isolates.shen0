@@ -99,7 +99,7 @@
                P (find (actor.next (actor.make P)) I G)))
 
 (define lookup-actor {(handle state) --> usize --> usize --> usize}
-  VM I G -> (find (tag VM #group.first) I (bit-and G 4294967295)))
+  VM I G -> (find (group.first (group.make (group-of VM))) I (bit-and G 4294967295)))
 
 (define cancel {(handle state) --> (handle actor) --> usize}
   VM P -> (if (and (> (actor.base P) 0) (> (actor.index P) 0) (= (actor.ended P) 0))
@@ -160,6 +160,10 @@
           (storage.publish VM #space.roots (wrap+ N 1))
           S)))
 
+(define label {(handle state) --> usize --> usize --> (slice u8) --> boolean}
+  VM G I B -> (let X (name VM B)
+                (and (= (value.tag X) #value.tag.symbol) (= (vm.store G I X) 0))))
+
 (define constant {(handle state) --> usize --> usize --> (slice u8) --> boolean}
   VM G I B ->
     (let Name (name VM B)
@@ -195,25 +199,20 @@
          (constant VM (group.base G) 4 (bytes "*porters*"))
          (constant VM (group.base G) 5 (bytes "*os*"))
          (constant VM (group.base G) 6 (bytes "*version*"))
-         (do (group.isolate-> G (name VM (bytes "shen-jit.print-isolate")))
-             (group.receiver-> G (name VM (bytes "shen-jit.print-receiver")))
-             (group.sender-> G (name VM (bytes "shen-jit.print-sender")))
-             (group.given-> G (name VM (bytes "shen-jit.print-given")))
-             (group.end-> G (name VM (bytes "shen-jit.end-of-stream")))
-             (group.down-> G (name VM (bytes "down")))
-             (group.normal-> G (name VM (bytes "normal")))
-             (group.killed-> G (name VM (bytes "killed")))
-             (group.ended-> G (name VM (bytes "ended")))
-             (tags? (group.base G) #group.isolate))
+         (label VM (group.base G) #group.isolate (bytes "shen-jit.print-isolate"))
+         (label VM (group.base G) #group.receiver (bytes "shen-jit.print-receiver"))
+         (label VM (group.base G) #group.sender (bytes "shen-jit.print-sender"))
+         (label VM (group.base G) #group.given (bytes "shen-jit.print-given"))
+         (label VM (group.base G) #group.end (bytes "shen-jit.end-of-stream"))
+         (label VM (group.base G) #group.down (bytes "down"))
+         (label VM (group.base G) #group.normal (bytes "normal"))
+         (label VM (group.base G) #group.killed (bytes "killed"))
+         (label VM (group.base G) #group.ended (bytes "ended"))
          (storage.ensure VM #space.published
                          (symbols.capacity (shr (storage.used VM #space.symbols) 2) 1024))
          \\ Reindex even a partially successful promotion on OOM.
          (let Done (publish-all VM 0)
            (and (symbols.rebuild VM) Done (index VM)))))
-
-(define tags? {usize --> usize --> boolean}
-  _ #group.constants -> true
-  G I -> (and (= (value.tag (vm.load G I)) #value.tag.symbol) (tags? G (wrap+ I 1))))
 
 (define record {(handle state) --> usize}
   VM -> (let P (actor.make (allocate VM #actor.words))
@@ -454,7 +453,7 @@
         (let End (bit-and (wrap+ Index #globals-step) (wrap- (usize.of 0) #globals-step))
              _ (lock B)
              Ok (and (storage.ensure B #space.globals End)
-                     (commit (actor.next (actor.make (tag B #group.first))) End))
+                     (commit (actor.next (actor.make (group.first (group.make (group-of B))))) End))
           (do (when Ok (do (storage.fill (storage.base B #space.globals) Index End #vm.cleared)
                            (state.globals-end-> B End)))
               (unlock B 0)
@@ -569,7 +568,7 @@
       (cases (= Op #isolate.self)
                (resource VM (tag VM #group.isolate) (actor.index P) (actor.generation P))
              (= Op #isolate.since)
-               (do (when (value.fix? A) (since (state.base VM) (tag VM #group.first) (shr A 2)))
+               (do (when (value.fix? A) (since (state.base VM) (group.first (group.make (group-of VM))) (shr A 2)))
                    (shl (tag VM #group.spawned) 2))
              (= Op #isolate.kill)
                (do (when (valid? A (tag VM #group.isolate))

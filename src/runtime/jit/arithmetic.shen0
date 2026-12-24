@@ -375,6 +375,13 @@
          (do (lower.here E Yes)
              (> (defer E P Slow Branch) 0))))
 
+\\ A constant that machine code can hold: a fixnum. Any other gives
+\\ the header tag, which no value has.
+(define word {(handle build) --> usize --> usize --> usize}
+  E P I ->
+    (let V (vm.load (lower.constant E (bit-and (vm.load P I) 2147483647)) 0)
+      (if (value.fix? V) V #value.tag.header)))
+
 \\ A single constant fixnum can be compared in place. Only an
 \\ object (potentially a boxed float) needs the cold helper.
 (define index {(handle build) --> usize --> usize}
@@ -383,11 +390,11 @@
          B (shr (vm.load P 5) 31)
          I (if (= A 1) (usize.of 4) 5)
       (if (and (= (wrap+ A B) 1)
-               (value.fix? (vm.load (lower.constant E (bit-and (vm.load P I) 2147483647)) 0))) I 0)))
+               (value.fix? (word E P I))) I 0)))
 
 (define literal {(handle build) --> usize --> usize --> boolean}
   E P I ->
-    (let V (vm.load (lower.constant E (bit-and (vm.load P I) 2147483647)) 0)
+    (let V (word E P I)
          Branch (branch E P)
          X (vm.load P (wrap- 9 I))
          Known (and (= Branch 0) (= (allocate.get E X) #allocate.fact-fixnum))

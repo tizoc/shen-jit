@@ -1,5 +1,5 @@
 (namespace pointer
-  (export base buffer byte invoke live? make make-pointer memory memory? move pointer read-only?
+  (export address base buffer byte invoke live? make make-pointer memory memory? move pointer read-only?
           size text)
   (import api binary data heap (inventory prim) io message objects primitives runtime
           (storage state space) (value vm type)))
@@ -12,12 +12,16 @@
 (define memory? {usize --> boolean}
   X -> (or (data.buffer? X) (primitives.is? X #type.pointer)))
 
+\\ The address in C that a pointer object holds.
+(define address {usize --> usize}
+  X -> (vm.load (value.ptr X) #value.pointer.address))
+
 (define base {usize --> usize}
   X -> (if (primitives.is? X #type.pointer) (data.get X #value.pointer.address)
            (wrap+ (value.ptr X) 8)))
 
 (define size {usize --> usize}
-  X -> (if (primitives.is? X #type.pointer) (data.get X #value.pointer.length) (data.size X)))
+  X -> (if (primitives.is? X #type.pointer) (vm.load (value.ptr X) #value.pointer.length) (data.size X)))
 
 (define read-only? {usize --> boolean}
   X -> (or (primitives.is? X #type.string) (data.shared? X)
@@ -114,7 +118,7 @@
                (message.message VM Prefix B (bytes " is not a valid offset"))
              (not (natural? N))
                (message.message VM Prefix N (bytes " is not a valid length"))
-             true (buffer VM #type.bytes (wrap+ (base A) (shr B 2)) (shr N 2)))))
+             true (buffer VM #type.bytes (wrap+ (address A) (shr B 2)) (shr N 2)))))
 
 (define invoke {(handle state) --> usize --> usize --> usize --> usize}
   VM Id A B ->
@@ -128,15 +132,15 @@
            (= Id #prim.pointer-kind) (data.get A #value.pointer.kind)
            (= Id #prim.pointer-owner) (data.get A #value.pointer.owner)
            (= Id #prim.pointer-address)
-             (let Address (base A)
+             (let Address (address A)
                   Fix (shl Address 2)
                (if (= Address (usize.bits-i64 (value.fixval Fix))) Fix
                    (message.message VM (bytes "shen-jit.pointer-address: ") A (bytes " is out of range"))))
            (= Id #prim.pointer-kill)
              (do (vm.store (value.ptr A) #value.pointer.address 0)
                  (vm.store (value.ptr A) #value.pointer.length 0) A)
-           (= (base A) 0) (invalid VM Id)
-           (= Id #prim.pointer-string) (api.text VM (base A))
+           (= (address A) 0) (invalid VM Id)
+           (= Id #prim.pointer-string) (api.text VM (address A))
            (= Id #prim.pointer-bytes) (byte-data VM A B (primitives.arg VM 2))
            (and (= Id #prim.pointer-sized) (not (natural? B)))
              (message.message VM (bytes "shen-jit.pointer-sized: ") B (bytes " is not a valid length"))
@@ -195,5 +199,5 @@
     (let N (name B (message.text B P (bytes "#<pointer ") 0)
                  (data.get (data.get A #value.pointer.kind) #value.sym.name) 0)
          K (message.text B N (bytes " 0x") 0)
-         End (hex-digit B K (base A))
+         End (hex-digit B K (address A))
       (message.text B End (bytes ">") 0)))

@@ -6,6 +6,28 @@ Cheney semispace copying with inline bump allocation and no write barrier; a gue
 maps; an image is the live heap after a collection, with relative pointers. Ratios are new time over old. "Kernel suite"
 is the Shen kernel's own test suite, which mostly loads and typechecks code, and "`tak`" is Prolog `tak`.
 
+## Reading values from their roots (2026-12-24)
+
+Found while checking which words in `src/runtime` hold values across a call
+that may collect. None of these is known to have failed, but each relied on
+something that its source did not say:
+
+- Helpers for errors, shifts, calls and inline guards took a value from a
+  register and used it after code that may collect. They now read their
+  arguments from the roots.
+- An error stayed set after an isolate had printed it, after a function run
+  at its end had raised one, and after the embedded runtime had returned it
+  as a status. It is now cleared at each.
+- `isolates` checks each name as it is made. It checked them all at the
+  end, after nine calls that could each fail. `stage` checks `shen.fail!`
+  before keeping it.
+- An address in C is read by `pointer.address`, apart from `pointer.base`,
+  which may also give an address inside an object.
+
+The macOS runtime keeps its size. With primitive helpers forced, 5 million
+vector reads and additions take 0.76 s instead of 0.83 s (Apple M3 Max).
+Compiled list and string loops are unchanged.
+
 ## Finding words held across a collection (2026-12-23)
 
 A probe over the Shen/0 compiler's checked code flagged each local word

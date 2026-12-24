@@ -207,6 +207,7 @@
             (let Slot (storage.base VM #space.roots)
                  _ (vm.store Slot 0 (state.dead VM))
                  _ (call VM Run (objects.global VM (bytes "shen-jit.*guards-dead*")))
+                 _ (state.exception-> VM #vm.nil)
               (do (when (= (vm.load Slot 0) (state.dead VM)) (state.dead-> VM #vm.nil))
                   (vm.store Slot 0 #vm.nil)
                   (round VM Run)))
@@ -216,6 +217,7 @@
   VM ->
     (let Ending (proc VM (bytes "shen-jit.isolate-ending"))
          _ (when (= (value.tag Ending) #tag.proc) (runtime.call VM Ending 0))
+         _ (state.exception-> VM #vm.nil)
          Run (proc VM (bytes "shen-jit.run-at-end"))
       (if (and (= (value.tag Run) #tag.proc)
                (= (value.tag (objects.global VM (bytes "shen-jit.*guards-dead*"))) #tag.pair)
@@ -248,8 +250,10 @@
                       (do (if (primitives.is? Trace #type.string) (report.show Trace) 0)
                           (closed.error (bytes "c#10;"))))
                     (if NL 0 (closed.error (bytes "c#10;"))))
+                (state.exception-> VM #vm.nil)
                 Reason))
           (do (closed.error (bytes "shen-jit: isolate failedc#10;"))
+              (state.exception-> VM #vm.nil)
               (isolates.tag VM #group.ended)))))
 
 (define run {(handle state) --> i32}

@@ -507,7 +507,8 @@
                 (or (= Entry #vm.nil) (not (= (value.tag (primitives.arg VM 2)) #tag.pair))
                     (not (= (value.tag (vm.load (value.ptr (primitives.arg VM 2)) 1)) #tag.pair))))
              (runtime.error VM (bytes "save-closed: it takes an entry point, and the functions to keep and to dispatch to"))
-           (and (not (= Entry #vm.nil)) (not (entry? (primitives.function VM Entry))))
+           (and (not (= Entry #vm.nil))
+                (or (not (= (value.tag Entry) #tag.symbol)) (not (entry? (primitives.function VM Entry)))))
              (message.message VM (bytes "") Entry (bytes " is not a function of no arguments"))
            true
              (let Out (if (names VM Path) (create VM) 0)

@@ -267,7 +267,7 @@
              (= Id #prim.bytes-string)
                (if (and (value.fix? C) (range? A B (shr C 2)))
                    (if (primitives.is? A #type.pointer)
-                       (pointer.buffer VM #type.string (wrap+ (pointer.base A) I) (shr C 2))
+                       (pointer.buffer VM #type.string (wrap+ (pointer.address A) I) (shr C 2))
                        (substring VM #type.string I (shr C 2)))
                    (message.message VM (bytes "shen-jit.bytes->string: ")
                                     B (bytes " is not a valid range")))

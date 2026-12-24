@@ -21,28 +21,24 @@
 (define fits? {usize --> boolean}
   X -> (< (wrap+ X (shl 1 61)) (shl 1 62)))
 
-(define result {usize --> usize --> usize}
-  Out X ->
-    (cases (= X #value.vm.cleared) #status.exception
-           (not (value.fix? X)) #status.result-type
-           true (do (vm.store Out 0 (usize.bits-i64 (value.fixval X))) (usize.of 0))))
-
 (define call {(handle state) --> usize --> (slice u8) --> usize --> usize --> usize --> usize --> usize --> usize}
   VM Out Name N A B C D ->
     (let F (primitives.function VM (objects.lookup VM Name))
          Args (stack-bytes 32)
          P (vm.range.address (vm.input-range (read-only Args) 0 32))
       (if (= (value.tag F) #tag.proc)
-          (do (vm.store P 0 (shl A 2)) (vm.store P 1 (shl B 2))
-              (vm.store P 2 (shl C 2)) (vm.store P 3 (shl D 2))
-              (result Out (foreign.call VM F N P)))
+          (let _ (do (vm.store P 0 (shl A 2)) (vm.store P 1 (shl B 2))
+                     (vm.store P 2 (shl C 2)) (vm.store P 3 (shl D 2)))
+               X (foreign.call VM F N P)
+            (cases (= X #value.vm.cleared) #status.exception
+                   (not (value.fix? X)) #status.result-type
+                   true (do (vm.store Out 0 (usize.bits-i64 (value.fixval X))) (usize.of 0))))
           #status.image-error)))
 
 (define invoke {usize --> usize --> (slice u8) --> usize --> usize --> usize --> usize --> usize --> usize}
   Base Out Name N A B C D ->
     (if (and (> Out 0) (fits? A) (fits? B) (fits? C) (fits? D))
-        (let SV (embed.enter Base)
-          (if (= SV 0) #status.busy
-              (let Status (call (state.make Base) Out Name N A B C D)
-                (do (embed.leave SV) Status))))
+        (if (= (embed.enter Base) 0) #status.busy
+            (let Status (call (state.make Base) Out Name N A B C D)
+              (do (embed.finish (state.make Base)) Status)))
         #status.invalid))

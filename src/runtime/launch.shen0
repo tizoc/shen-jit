@@ -111,8 +111,10 @@
 (define trace {(handle state) --> i32}
   VM ->
     (let Text (trace.text VM #vm.nil)
-      (if (and (primitives.is? Text #type.string) (> (data.size Text) 0))
-          (do (stderr (bytes "c#10;")) (print Text)) 0)))
+      (cases (= Text #vm.cleared) 1
+             (and (primitives.is? Text #type.string) (> (data.size Text) 0))
+               (do (stderr (bytes "c#10;")) (print Text))
+             true 0)))
 
 (define print {usize --> i32}
   X -> (let B (stack-bytes 256)

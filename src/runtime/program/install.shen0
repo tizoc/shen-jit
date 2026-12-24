@@ -393,7 +393,7 @@
     (let K (vm.load (wrap- (decode.next P) 8) 0)
       (and (< K N)
            (let Label (vm.load End K)
-                Address (value.ptr Label)
+                Address (shl (shr Label 3) 3)
                 Kind (if Catch (usize.of 1) 2)
              (and (> Address 0)
                   (or (not (= (vm.load P 0) #op.again))

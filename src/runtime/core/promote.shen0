@@ -234,6 +234,7 @@
     (let Code (vm.load (value.ptr Root) #value.clo.code)
          Borrow (and (> Reused 0) (not (= Reused Code)))
          _ (storage.publish VM #space.share 0)
+         _ (storage.publish VM #space.mapping 0)
          _ (plan.vm-> P (state.base VM))
          _ (plan.borrowed-> P (if Borrow Code 0))
       (if (and (or (= Reused 0)

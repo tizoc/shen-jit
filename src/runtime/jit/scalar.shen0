@@ -854,7 +854,7 @@
              (or (not (value.fix? Index)) (and Units (>= I (shr (pointer.size X) 3)))
                  (> P (pointer.size X)) (> N (wrap- (pointer.size X) P)))
                (if (tagged? Op)
-                   (message.message VM (bytes "bytes: ") I (bytes " is not a valid index"))
+                   (message.message VM (bytes "bytes: ") (primitives.arg VM 1) (bytes " is not a valid index"))
                    (bad-index VM I Units))
              ReadOnly
                (message.message VM (bytes "bytes: ") X (bytes " is read only"))
@@ -921,18 +921,18 @@
         (runtime.error VM (bytes "expected foreign function"))))
 
 (define helper {(handle state) --> usize --> usize --> usize --> usize}
-  VM #runtime.helper.not-number X _ -> (message.message VM (bytes "") X (bytes " is not a number"))
-  VM #runtime.helper.not-integer X _ -> (message.message VM (bytes "") X (bytes " is not an integer"))
+  VM #runtime.helper.not-number _ _ -> (message.message VM (bytes "") (primitives.arg VM 0) (bytes " is not a number"))
+  VM #runtime.helper.not-integer _ _ -> (message.message VM (bytes "") (primitives.arg VM 0) (bytes " is not an integer"))
   VM #runtime.helper.too-big X _ -> (signed-error VM X (bytes "the word ")
                                                   (bytes " does not fit in an integer"))
   VM #runtime.helper.overflow _ _ -> (runtime.error VM (bytes "integer overflow"))
   VM #runtime.helper.divide _ _ -> (runtime.error VM (bytes "division by zero"))
-  VM #runtime.helper.shift X _ ->
-    (message.message VM (bytes "bit operation: ") X (bytes " is not a valid shift"))
+  VM #runtime.helper.shift _ _ ->
+    (message.message VM (bytes "bit operation: ") (primitives.arg VM 0) (bytes " is not a valid shift"))
   VM #runtime.helper.fit X _ -> (message.message VM (bytes "shen-jit.bswap32: ") (shl X 2)
                                                  (bytes " does not fit in 32 bits"))
-  VM #runtime.helper.double F N -> (resolve VM F N)
-  VM Id X I -> (memory VM (wrap- Id #runtime.helper.raw-memory) X I))
+  VM #runtime.helper.double _ N -> (resolve VM (primitives.arg VM 0) N)
+  VM Id _ I -> (memory VM (wrap- Id #runtime.helper.raw-memory) (primitives.arg VM 0) I))
 
 (define emit {(handle build) --> usize --> usize --> boolean}
   E P Op ->

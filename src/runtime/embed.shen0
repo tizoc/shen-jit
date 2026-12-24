@@ -1,7 +1,7 @@
 \\ The embedding API owns the same mappings as storage.with, but keeps
 \\ them across calls until the last host entry has returned.
 (namespace embed
-  (export get-api open close enter leave status)
+  (export get-api open close enter leave finish status)
   (import api entries foreign heap image io isolates launch objects paths primitives
           runtime settings (storage state space) threads (value vm tag)))
 
@@ -84,7 +84,8 @@
                      (state.trace-> VM #vm.nil)
                      (runtime.window VM)
                      (if (if-builder (and (modules VM (config.modules C)) (launch.settings VM)) true)
-                         #status.ok #status.memory)))))
+                         #status.ok
+                         (do (state.exception-> VM #vm.nil) #status.memory))))))
 
 (define dispose {(handle state) --> i32}
   VM ->
@@ -140,11 +141,15 @@
   SV ->
     (let VM (state.make (owner 0))
       (if (and (= (pre.get session entered) 1) (= SV (state.api-address VM)))
-          (do (storage.publish VM #space.locals 0)
-              (state.exception-> VM #vm.nil)
-              (pre.put session entered 0)
-              (usize.of #status.ok))
+          (finish VM)
           #status.invalid)))
+
+(define finish {(handle state) --> usize}
+  VM ->
+    (do (storage.publish VM #space.locals 0)
+        (state.exception-> VM #vm.nil)
+        (pre.put session entered 0)
+        (usize.of #status.ok)))
 
 (define source {usize --> usize --> (slice u8) --> usize}
   SV Text Name ->

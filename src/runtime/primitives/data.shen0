@@ -10,7 +10,7 @@
   X I -> (vm.load (value.ptr X) I))
 
 (define size {usize --> usize}
-  X -> (value.size (get X 0)))
+  X -> (value.size (vm.load (value.ptr X) 0)))
 
 (define shared? {usize --> boolean}
   X -> (> (bit-and (get X 0) #value.vm-shared) 0))

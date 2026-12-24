@@ -501,8 +501,8 @@
   VM F ->
     (let Shared (> (isolates.group-of VM) 0)
          _ (when Shared (storage.program-lock VM))
-         Known (data.get F #value.foreign.address)
-      (if (> Known 0) (if Shared (storage.unlock VM Known) Known)
+         Known (vm.load (value.ptr F) #value.foreign.address)
+      (if (> Known 0) (do (when Shared (storage.unlock VM 0)) Known)
           (let D (desc.make (descriptor F))
                H (library VM (desc.files D))
                \\ A missing optional version must not change the error a

@@ -184,12 +184,12 @@
     (jump-table Id
       #runtime.helper.equality-limit -> (runtime.error VM (bytes "=: cyclic or oversized term"))
       #runtime.helper.push -> (runtime.push VM A B)
-      #runtime.helper.boolean -> (message.message VM (bytes "") A (bytes " is not a boolean"))
+      #runtime.helper.boolean -> (message.message VM (bytes "") (arg VM 0) (bytes " is not a boolean"))
       #runtime.helper.bad-call -> (if (and (= A #vm.cleared) (> B 0))
                                       (message.message VM (bytes "undefined function ")
                                                        (bit-or (storage.symbol-at VM B)
                                                                #tag.symbol) (bytes ""))
-                                      (message.message VM (bytes "") A (bytes " is not a function")))
+                                      (message.message VM (bytes "") (arg VM 0) (bytes " is not a function")))
       #runtime.helper.resolve -> (resolve VM A)
       #runtime.helper.stack ->
         (cases (interrupt.take? VM) (runtime.error VM (bytes "interrupted"))
@@ -197,8 +197,8 @@
                true (runtime.error VM (bytes "stack overflow")))
       #runtime.helper.interrupt ->
         (if (interrupt.take? VM) (runtime.error VM (bytes "interrupted")) #vm.nil)
-      #runtime.helper.inline-guard -> (bool (and (inlined? VM A B)
-                                                 (= (track.find VM (function VM A) 0) 0)))
+      #runtime.helper.inline-guard -> (bool (and (inlined? VM (arg VM 0) (arg VM 1))
+                                                 (= (track.find VM (function VM (arg VM 0)) 0) 0)))
       _ -> (scalar.helper VM Id A B)))
 
 (define primitive {usize --> usize --> usize}
@@ -212,7 +212,7 @@
          B (arg VM 1)
       (if (>= Id #runtime.helper.push) (helper VM Id A B)
           (let _ (state.nargs-> VM (bit-and (shr Request #runtime.request-bits) #runtime.request-mask))
-               Result (invoke VM Id A B)
+               Result (invoke VM Id (arg VM 0) (arg VM 1))
             (do (state.nargs-> VM 0) Result)))))
 
 \\ An explicit trim is a guest primitive boundary. No loader or graph
