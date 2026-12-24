@@ -959,3 +959,31 @@ Skipping the unmapping of the heap at exit saved 0.1 ms of CPU at startup and
 0.6 to 1.3 ms after a load, but no wall time, as the kernel then does the same work.
 Skipping `runtime.close` as well would also have stopped the destructors of
 loaded C libraries on Linux, where the launcher leaves through `exit_group`.
+
+**Captures counted in one pass.** The loader read a function's instructions
+again for each nested closure, to find how many captures it can rely on. It
+now reads them once. THORN takes 0 to 2% less, and library loads the same.
+
+With all three, loading takes 1.15 to 1.16 times 0.21's time, startup 1.22,
+THORN 1.06 to 1.10, the kernel suite 1.16 and the contract examples 1.08 to
+1.13. In samples of a `datalog` load, 14 ms over 0.21's 88:
+
+| Part | 0.21 | Shen/0 |
+| --- | ---: | ---: |
+| Compiled Shen | 53.2 | 57.3 |
+| Compiling to machine code | 12.2 | 15.1 |
+| Equality and shared stubs | 6.9 | 6.3 |
+| Primitives, symbols and values | 4.3 | 12.1 |
+| Installing code | 2.0 | 3.1 |
+| Dictionaries | 2.6 | 1.5 |
+| Collecting | 2.8 | 2.9 |
+| Kernel and C library | 4.0 | 3.3 |
+| Image | 0.2 | 0.6 |
+
+What is left has no single cause. Interning symbols takes 2.5 ms, and outside
+the compiler no other runtime function reaches 0.6. The runtime makes many
+small calls that a C compiler inlines, each with its frame. Allowing larger
+leaves without a frame, and decoding with the opcode already read, did not
+measurably help. No change
+after the merge caused this: every version since 20 December was slower than
+0.21 here, and later ones less so.
