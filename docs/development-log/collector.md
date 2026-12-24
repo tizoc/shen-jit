@@ -2431,6 +2431,77 @@ before and after, and 1,094 / 1,060 ms through the primitive's helper.
 Numbering 100,000 new globals took 23.1 / 23.0 ms. The macOS runtime kept
 its size.
 
+## Dead slots of suspended calls (2026-12-24, M3 Max)
+
+A user reported that a non-tail recursion over a string took quadratic
+memory. Each suspended frame kept its suffix, which it never read again,
+since the collector scans the whole stack. Copying 97,000 characters
+peaked at 7.7 GB. Both runtimes now clear such slots before a collection
+(design.md, where it describes the stack scan), and it finishes
+with a 4 MB heap limit.
+
+The baseline below is the build before this change, with the runs in
+alternation.
+
+- **Rejected: the mask in the site table.** The walk then needs the
+  program lock. Eight isolates that each allocate under 2,000 frames took
+  15 times as long, and 25% longer with shallow stacks. The mask now
+  sits in a word before the return address, which needs no lock.
+- **Rejected: one liveness walk per slot and call,** with the JIT's
+  `dead?`. The kernel suite took 4% longer, loading THORN 9% and THORN's
+  `set` 11 to 13%. Discarding the masks cost the same, so all of it was
+  the analysis. Over the kernel, port and lowerer it took 5.6 steps per
+  instruction.
+- **Kept: one backward pass per function.** The kernel suite, stage 1 and
+  THORN are within about 1%, and the 65 benchmark rows over 2 ms did not
+  move. A build that compared each mask with an exact walk found no
+  difference in 46 suites. The C runtime has the same pass, and is level
+  to 2% slower on the kernel suite and THORN.
+- **The cost of deep stacks.** Each collection walks every suspended
+  frame. A loop that only allocates takes 2% longer under 2,000 frames
+  and 32% under 100,000. In eight isolates it takes 11% longer under 100
+  frames and 75% under 2,000 (25% in the C runtime). Clearing only when
+  the heap is about to grow was not tried.
+  Stepping from frame to frame by address, as the C runtime does, and not
+  by index then took 6% off the loop under 100,000 frames and 9% off the
+  eight isolates under 2,000.
+
+A count over the kernel, port and lowerer found about 65% of the slots
+it checked dead. Code with float, word or vector registers clears
+nothing. Nor does a call that `shen-jit.apply` makes, as its mask is
+always empty: a recursion through it over 20,000 characters still runs
+out of memory with a 64 MB heap limit.
+
+At first code with a handler cleared nothing either, as 155 of the 4,294
+calls counted are in such code. A recursion through `trap-error` then
+kept its values as before, and its handlers could catch the resulting
+out-of-memory error: over 20,000 characters with a 64 MB heap limit, a
+sum came out as 3,271. Now each call also keeps what the later handlers
+of its function read, and the sum is right with a 4 MB limit. With 1 GB
+it peaks at 38 MB, down from 318 MB.
+
+One set of slots serves all of a function's handlers. In the C runtime
+over the kernel suite it missed 92 of 36,467 dead slots, against an
+exact walk that follows the active handlers. No mask was wrong there or
+in the 23 suites of a Shen/0 build with the same check. The kernel
+suite, stage 1 and THORN take the same time as before.
+
+The Shen/0 pass at first took `jump-unless-entry` as reading every slot,
+so a call before a dynamic call with several arguments cleared nothing.
+The exact walk did the same and could not show it. A right fold over
+20,000 characters peaked at 316 MB, against 37 MB in the C runtime and
+in both now. With the walk corrected, 23 suites and THORN found no wrong
+mask, and times did not change.
+
+**Not done: reading a string's head early.** The kernel puts `(hdstr S)`
+where a pattern's `X` is used. If that is after the recursion, as in
+`(let R (fold F Xs) (F X R))`, each frame still needs its string and
+memory is quadratic. The lowerer could read the head before the call, at
+the cost of a slot and of reads on paths that never use it. No program
+that needs it is known. `(F X (fold F Xs))` reads it first, and so does
+naming it in a `let`, which [performance.md](../performance.md#data)
+now advises. Lists share their tails and stay linear.
+
 ## Out-of-memory errors lost at the limit (2026-12-24, Apple M3 Max, macOS arm64)
 
 A large allocation refused at `SHEN_JIT_MAX_HEAP` collected with a request

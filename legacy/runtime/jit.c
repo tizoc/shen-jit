@@ -659,6 +659,8 @@ typedef struct {
 
 typedef struct {
     const uint32_t *insn;
+    uint64_t live; /* for dead_slots: the slots live here */
+    bool catches;  /* and whether a handler starts here */
     struct sljit_label *native;
     bool seen;
     SlotCache cache;
@@ -740,6 +742,7 @@ typedef struct {
     /* Scratch buffers shared by dead_after's walks of this code. */
     size_t *todo;
     unsigned char *seen;
+    uint64_t *dead; /* see dead_slots */
     /* The handlers pushed by this code that are active here, innermost
        last: each one's label, with NONE for one that reads the exception. */
     uint32_t *handlers;
@@ -1909,6 +1912,21 @@ static void load_callee(Emit *e, CallSite site)
     check_proc(e, site.target);
 }
 
+/* A return label, after a word nothing runs, as the code before it has jumped: the caller's window
+   and its dead slots, for clear_frames. It is 4-byte aligned, so it scans as a fixnum. */
+static struct sljit_label *return_label(struct sljit_compiler *c, uint64_t call)
+{
+    sljit_emit_aligned_label(c, SLJIT_LABEL_ALIGN_8, NULL);
+#if defined(__x86_64__) || defined(_M_X64)
+    sljit_emit_op_custom(c, &call, sizeof call);
+#else
+    uint32_t half[2] = {(uint32_t)call, (uint32_t)(call >> 32)};
+    sljit_emit_op_custom(c, &half[0], sizeof half[0]);
+    sljit_emit_op_custom(c, &half[1], sizeof half[1]);
+#endif
+    return sljit_emit_label(c);
+}
+
 static void emit_call(Emit *e, uint32_t dst, CallSite site)
 {
     struct sljit_compiler *c = e->c;
@@ -1930,8 +1948,9 @@ static void emit_call(Emit *e, uint32_t dst, CallSite site)
         sljit_emit_op1(c, SLJIT_MOV, CACHE, SLOT(2));
     sljit_emit_op1(c, SLJIT_MOV, R2, IMM(n));
     sljit_emit_ijump(c, SLJIT_JUMP, ENTRY_OF(SLJIT_R1));
-    /* Return labels are 4-byte aligned, so they scan as fixnums. */
-    struct sljit_label *back = sljit_emit_aligned_label(c, SLJIT_LABEL_ALIGN_4, NULL);
+    /* The word has room for slots 2 to 49. */
+    uint64_t dead = e->dead ? e->dead[e->next] >> 2 : 0;
+    struct sljit_label *back = return_label(c, a <= UINT16_MAX ? dead << 16 | a : 0);
     sljit_set_label(ret, back);
     record_site(e, back, a, inline_chain(e));
     sljit_emit_op2(c, SLJIT_SUB, FP, 0, FP, 0, IMM(a * sizeof(V)));
@@ -3811,6 +3830,70 @@ static bool dead_after(Emit *e, size_t after, uint32_t target, uint32_t s)
     return dead;
 }
 
+static uint64_t slot_bit(uint32_t s)
+{
+    return s < 64 ? UINT64_C(1) << s : 0;
+}
+
+/* The slots each suspended call leaves dead, by the offset of the instruction after it, in one pass
+   from the last instruction, as jumps go forward. Bit s is slot s. An error in a call can reach a
+   handler of this code, whose label is later, so every earlier call keeps what the handler reads.
+   Loops go back, so code with one clears nothing. */
+static uint64_t *dead_slots(Emit *e)
+{
+    const uint32_t *w = e->words;
+    size_t count = 0;
+    bool calls = false;
+    uint64_t caught = 0; /* what the handlers read */
+    for (size_t i = 0; i < e->nwords; i += insn_length(w + i)) {
+        if (w[i] >= OP_LOOP)
+            return NULL;
+        if (w[i] == OP_PUSH_HANDLER) {
+            Label *l = &e->at_label[w[i + 1]];
+            l->catches = true;
+            if (l->insn < w + i)
+                caught = UINT64_MAX;
+        }
+        calls |= is_call(w[i]) && op_info[w[i]].flow != FLOW_STOP;
+        e->todo[count++] = i;
+    }
+    uint64_t *dead = calls ? malloc((e->nwords + 1) * sizeof *dead) : NULL;
+    uint64_t live = UINT64_MAX;
+    while (dead && count) {
+        const uint32_t *p = w + e->todo[--count];
+        const OpInfo *info = &op_info[*p];
+        if (!(info->flow & FLOW_NEXT))
+            live = 0;
+        if (info->flow & FLOW_JUMP) {
+            const Label *l = &e->at_label[p[info->fixed]];
+            live |= l->insn > p ? l->live : UINT64_MAX;
+        }
+        if (*p == OP_LABEL) {
+            Label *l = &e->at_label[p[1]];
+            l->live = live;
+            if (l->catches)
+                caught |= live;
+        }
+        if (info->roles[0] == 'd')
+            live &= ~slot_bit(p[1]);
+        if (is_call(*p)) {
+            CallSite site = call_at(p);
+            if (info->flow != FLOW_STOP)
+                dead[p + insn_length(p) - w] = ~(live | caught) & (slot_bit(site.window) - 1);
+            for (uint32_t i = site.kind == 'n' ? 0 : 1; i <= site.count; i++)
+                live |= slot_bit(site.window + 1 + i);
+        } else if (counted_operands(*p)) {
+            for (uint32_t i = 0; i < p[3]; i++)
+                live |= slot_bit(p[4 + i]);
+        } else {
+            for (size_t i = 0; info->roles[i]; i++)
+                if (info->roles[i] == 's' || info->roles[i] == 'o')
+                    live |= slot_bit(p[1 + i]);
+        }
+    }
+    return dead;
+}
+
 static void go_back(Emit *e, const Slow *s)
 {
     if (s->exit) { /* an exit test's true: its return, emitted before this */
@@ -4336,6 +4419,7 @@ static void *compile_code(VM *vm, V code, bool wrapper)
 
     e.words = words;
     e.nwords = nwords;
+    e.dead = dead_slots(&e);
     e.next = 0;
     /* Not past a branch: the first branch of a loop usually leads to its
        exit, and what that reads does not count. */
@@ -4608,6 +4692,7 @@ done:
     free(e.at_label);
     free(e.handlers);
     free(e.seen);
+    free(e.dead);
     free(e.todo);
     free(marks);
     return native;
@@ -4699,7 +4784,7 @@ Jit *jit_create(void)
     sljit_set_label(no_arguments, sljit_emit_label(c));
     struct sljit_jump *exit_addr = sljit_emit_op_addr(c, SLJIT_MOV_ADDR, SLOT(0));
     sljit_emit_ijump(c, SLJIT_JUMP, ENTRY_OF(SLJIT_R1));
-    sljit_set_label(exit_addr, sljit_emit_aligned_label(c, SLJIT_LABEL_ALIGN_4, NULL));
+    sljit_set_label(exit_addr, return_label(c, 0));
     sljit_emit_op1(c, SLJIT_MOV, VMF(hp), HP);
     sljit_emit_return(c, SLJIT_MOV, R0);
     struct sljit_label *error_exit = sljit_emit_label(c);

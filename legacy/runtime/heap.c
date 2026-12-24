@@ -912,8 +912,27 @@ static V *clear_above_top(const VM *vm, V *stack, size_t words, V *fp, V *top, V
     return mark > top ? mark : top;
 }
 
+/* Clear what suspended callers never read again, or a recursion keeps alive every value its frames
+   once held. The word before each return address gives the caller's window and dead slots
+   (return_label in jit.c). The adapter's has no window, and older frames stay as they are. */
+static void clear_frames(VM *vm)
+{
+    for (V *fp = vm->fp; fp > vm->stack;) {
+        uint64_t call;
+        memcpy(&call, (const char *)(uintptr_t)fp[0] - sizeof call, sizeof call);
+        if (!(call & UINT16_MAX))
+            break;
+        fp -= call & UINT16_MAX;
+        V *slot = fp + 2;
+        for (uint64_t dead = call >> 16; dead; dead >>= 1, slot++)
+            if (dead & 1)
+                *slot = V_CLEARED;
+    }
+}
+
 static LargeLive collect_into(VM *vm, uint64_t *to)
 {
+    clear_frames(vm);
     uint64_t *from = vm->space < vm->area ? vm->space : vm->area;
     uint64_t *from_end = vm->space < vm->area ? vm->hp : vm->live_end;
     Copy c = {from, (size_t)(from_end - from), to, vm, NULL};

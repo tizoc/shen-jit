@@ -117,6 +117,8 @@ stack and movable roots. Reload movable values after returning. Native
 code may embed the address of a permanent object or a stable root slot.
 The value inside a root slot can move. [The collector](core/heap.shen0)
 copies live data into survivor space and tracks large blocks separately.
+It first clears the slots that suspended calls never read again, which
+[the JIT](jit/liveness.shen0) records before each return address.
 
 Isolates collect their private heaps independently. The program lock
 protects compilation and shared publication. A separate lock guards

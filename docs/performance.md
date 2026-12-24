@@ -183,6 +183,10 @@ that the caller made once (`-m buffer`):
   several of one struct's fields tests it once ([Managed structs](structs.md)).
 - **Bytes in buffers.** A string is copied whole by `cn` and `@s`; bytes kept in a [buffer](buffers.md) are read
   and written where they are, and a builder appends to storage that doubles as it fills.
+- **A string's first character, named before recursing.** In `(@s X Xs) -> (let R (f Xs) (g X R))`, `X` is read
+  from the whole string after `(f Xs)` returns, so every suspended call keeps its own copy of the rest of the
+  string. On a long string that takes memory quadratic in its length. Write `(let C X R (f Xs) (g C R))`, or
+  `(g X (f Xs))`, which reads it first. Lists share their tails and don't need this.
 - **Numbers in arrays.** In untyped code each float is a 16-byte object. [`floats`](floats.md) keeps doubles
   unboxed, 8 bytes each, and [`words`](words.md) 64-bit words, though untyped code that reads one gets a new
   float or word.

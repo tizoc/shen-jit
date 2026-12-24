@@ -48,7 +48,7 @@
           (emit.load E #r.r1 #r.fp 8)
           (emit.load E #r.r1 #r.r1 (wrap- (shl #value.proc.entry 3) #tag.proc))
           (emit.jump E #r.r1)
-          (emit.bind E Exit (emit.aligned E))
+          (emit.bind E Exit (lower.point E 0 0))
           (write E #state.hp #r.hp)
           (emit.return E #r.r0))))
 

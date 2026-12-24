@@ -1,0 +1,115 @@
+(namespace liveness
+  (export dead run)
+  (import (decode build) heap (inventory op) (value code)))
+
+\\ Which slots each suspended call leaves dead, for the collector. One
+\\ pass over the instructions, last first, as every jump goes forward.
+\\ Bit I of a set is slot I. Slots from the limit on are never cleared.
+\\ The decoder's work list holds the powers of two up to the limit.
+(define powers {usize --> usize --> usize --> i32}
+  _ 0 _ -> 0
+  P N X -> (do (vm.store P 0 X) (powers (wrap+ P 8) (wrap- N 1) (shl X 1))))
+
+(define bit {usize --> usize --> usize --> usize}
+  T N I -> (if (< I N) (vm.load T I) 0))
+
+(define below {usize --> usize --> usize --> usize}
+  T N I -> (wrap- (bit T N I) 1))
+
+(define without {usize --> usize --> usize}
+  Set Bits -> (bit-and Set (bit-xor Bits (wrap- 0 1))))
+
+(define operands {usize --> usize --> usize --> usize --> usize --> usize}
+  _ _ _ 0 Set -> Set
+  T N P Count Set ->
+    (operands T N (wrap+ P 8) (wrap- Count 1) (bit-or Set (bit T N (vm.load P 0)))))
+
+\\ Until code generation starts, the fifth word of a label's record
+\\ holds the slots live there. Anything but a later label needs all.
+(define target {(handle build) --> usize --> usize --> usize}
+  E P K ->
+    (let L (decode.label E K)
+      (if (and (< L (build.fixes E)) (> (vm.load L 0) P)
+               (= (vm.load (vm.load L 0) 0) #op.label))
+          (vm.load L 4) (wrap- 0 1))))
+
+\\ An argument window starts two slots after its base. A dynamic call
+\\ also reads the callee in the slot before.
+(define window {usize --> usize --> usize --> usize --> boolean --> usize}
+  T N A Count Value ->
+    (bit-xor (below T N (wrap+ A Count 2)) (below T N (wrap+ A (if Value 1 2)))))
+
+(define call {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize}
+  E T N P Op Set ->
+    (let Tail (>= Op #op.tail-call)
+         A (vm.load P (if Tail 1 2))
+         Args (window T N A (vm.load (wrap- (decode.next P) 8) 0)
+                      (or (= Op #op.call-value) (= Op #op.tail-call-value)))
+      (if Tail Args
+          (let After (without Set (bit T N (vm.load P 1)))
+               M (wrap- (build.masks E) 16)
+               Slots (bit-and (below T N A) (wrap- (shl (vm.load T (wrap- N 1)) 1) 1))
+            (do (vm.store M 0 P)
+                (vm.store M 1 (shr (without Slots (bit-or After (build.handlers E))) 2))
+                (build.masks-> E M)
+                (bit-or After Args))))))
+
+\\ The slots live before an instruction, given those live after it.
+(define before {(handle build) --> usize --> usize --> usize --> usize --> usize}
+  E T N P Set ->
+    (let Op (vm.load P 0)
+      (cases (<= Op #op.prim)
+               (let Rest (without Set (bit T N (vm.load P 1)))
+                 (cases (= Op #op.move) (bit-or Rest (bit T N (vm.load P 2)))
+                        (< Op #op.closure) Rest
+                        true (operands T N (heap.after P 4) (vm.load P 3) Rest)))
+             (and (>= Op #op.call) (<= Op #op.tail-call-value)) (call E T N P Op Set)
+             (= Op #op.label)
+               (let L (decode.label E (vm.load P 1))
+                 (do (when (> (vm.load L 3) 0) (vm.store L 4 Set))
+                     (when (= (vm.load L 5) 1) (build.handlers-> E (bit-or (build.handlers E) Set)))
+                     Set))
+             (= Op #op.jump) (target E P (vm.load P 1))
+             (= Op #op.jump-if-false)
+               (bit-or (bit-or Set (target E P (vm.load P 2))) (bit T N (vm.load P 1)))
+             (= Op #op.jump-unless-entry)
+               (bit-or (bit-or Set (target E P (vm.load P 3))) (bit T N (vm.load P 1)))
+             (= Op #op.return) (bit T N (vm.load P 1))
+             (= Op #op.push-handler) (bit-or Set (target E P (vm.load P 1)))
+             (= Op #op.exception) (without Set (bit T N (vm.load P 1)))
+             (or (= Op #op.pop-handler) (= Op #op.inline)) Set
+             true (wrap- 0 1))))
+
+(define starts {usize --> usize --> usize --> usize}
+  End End Out -> Out
+  P End Out -> (do (vm.store Out 0 P) (starts (decode.next P) End (wrap+ Out 8))))
+
+(define back {(handle build) --> usize --> usize --> usize --> usize --> i32}
+  E T N P Set ->
+    (if (= P (build.fixes E)) 0
+        (back E T N (wrap- P 8) (before E T N (vm.load (wrap- P 8) 0) Set))))
+
+\\ An error in a call can reach a handler of this body, whose label is
+\\ later. The pass collects in handlers what those read, so an earlier
+\\ call keeps it, protected or not. The register allocator has its own
+\\ view of a typed body. That clears nothing, nor does one without calls.
+(define run {(handle build) --> usize --> boolean}
+  E Top ->
+    (let N (heap.minimum (decode.field E #code.frame) 64)
+         T (heap.after (build.base E) #build.words)
+         M (wrap- Top 16)
+      (do (vm.store M 0 (wrap- 0 1))
+          (build.masks-> E M)
+          (when (and (> (build.caller E) 0) (= (build.raw E) 0) (> N 2))
+            (do (powers T N 1)
+                (back E T N (starts (decode.words E) (build.end E) (build.fixes E)) (wrap- 0 1))))
+          true)))
+
+\\ Code generation visits the calls in order. Bit I is slot I + 2.
+(define dead {(handle build) --> usize --> usize}
+  E P ->
+    (let M (build.masks E)
+         Key (vm.load M 0)
+      (cases (< Key P) (do (build.masks-> E (wrap+ M 16)) (dead E P))
+             (= Key P) (vm.load M 1)
+             true 0)))

@@ -14,7 +14,7 @@
 (files "program/install" "primitives/io" "ffi/api" "ffi/pointer" "ffi/foreign")
 (files "diagnostics/trace" "program/save" "program/closed" "program/closed-flow"
        "diagnostics/stats" "concurrency/isolates" "concurrency/worker" "concurrency/channels")
-(files "jit/decode" "jit/scalar" "jit/allocate" "jit/strings" "jit/arithmetic"
+(files "jit/decode" "jit/scalar" "jit/allocate" "jit/strings" "jit/arithmetic" "jit/liveness"
        "jit/lower" "jit/jit")
 (input "entry")
 (files "launch")

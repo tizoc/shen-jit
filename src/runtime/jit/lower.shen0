@@ -1,9 +1,9 @@
 (namespace lower
   (export arg args arity? constant continue flush forget helper here indirect literal load op
-          operand quiet register reload reload-slots request self? slow slow-prims? source spill
+          operand point quiet register reload reload-slots request self? slow slow-prims? source spill
           store store-operand throw victim vm)
   (import allocate arithmetic bindings (decode build) dict (emit r machine) encoder heap
-          interrupt (inventory op prim) isolates jit objects patch primitives runtime scalar
+          interrupt (inventory op prim) isolates jit liveness objects patch primitives runtime scalar
           sites (storage state space) text (value type tag code sym clo exc) xxhash))
 
 \\ Each slot lives in the guest frame. Even a permanent body reads
@@ -239,13 +239,21 @@
 (define enter {(handle build) --> usize}
   E -> (encoder.op E #machine.jump-memory #r.r1 (wrap- (shl #value.proc.entry 3) #tag.proc) 0))
 
-(define returning {(handle build) --> usize --> usize --> usize}
-  E Window D ->
+\\ Nothing runs the word before a return address: the call has jumped.
+\\ It gives the collector the caller's window and dead slots.
+(define point {(handle build) --> usize --> usize --> usize}
+  E Window Mask ->
+    (do (emit.align E 8)
+        (encoder.op E #machine.raw (if (> Window 65535) 0 (bit-or Window (shl Mask 16))) 8 0)
+        (emit.label E)))
+
+(define returning {(handle build) --> usize --> usize --> usize --> usize}
+  E Window D Mask ->
     (let Delta (shl Window 3)
          Ret (encoder.op E #machine.store-label #r.fp Delta 0)
       (do (emit.offset E #r.fp #r.fp Delta)
           (enter E)
-          (let Label (emit.aligned E)
+          (let Label (point E Window Mask)
             \\ An apply window starts just beyond the caller frame. Like
             \\ jit_call_nested, this bounds the trace at the dynamic call.
             (do (sites.record E Label (if (= Window (decode.field E #code.frame)) 0 Window) 0)
@@ -680,7 +688,7 @@
                        (let Empty (emit.eq-imm E #r.r2 0)
                          (do (emit.load E #r.cache #r.fp (shl (wrap+ (decode.field E #code.frame) 2) 3))
                              (here E Empty)))
-                       (returning E (decode.field E #code.frame) D))
+                       (returning E (decode.field E #code.frame) D 0))
                    (store E D #r.r0))
                true))))
 
@@ -769,7 +777,9 @@
                        (usize.of 1) (check-call E Op F))
                    (emit.imm E #r.r2 N)
                    (emit.store E #r.fp (if Tail 8 (shl (wrap+ A 1) 3)) #r.r1)
-                   (if Tail (enter E) (returning E A (vm.load P 1)))
+                   (if Tail (enter E)
+                       (returning E A (vm.load P 1)
+                         (liveness.dead E P)))
                    true)))))
 
 (define captures {usize --> usize --> usize --> usize --> boolean}

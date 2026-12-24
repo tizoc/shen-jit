@@ -37,6 +37,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A deep recursion no longer keeps values that its suspended calls never read
+  again. Walking a string with `(@s X Xs)` patterns took memory quadratic in
+  its length.
 - Saving an executable now reports an allocation failure while preparing
   the entry point as out of memory and leaves the destination intact.
 - Startup, saving an executable and a closed build now stop if memory runs

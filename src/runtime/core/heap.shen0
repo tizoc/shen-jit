@@ -689,6 +689,24 @@
           (state.limit-hp-> VM (after HP (if Fits Window Room)))
           Fits)))
 
+(define clear-slots {usize --> usize --> i32}
+  _ 0 -> 0
+  P Mask -> (do (when (= (bit-and Mask 1) 1) (vm.store P 0 #vm.cleared))
+                (clear-slots (wrap+ P 8) (shr Mask 1))))
+
+\\ Clear what suspended callers never read again, or a recursion keeps
+\\ alive every value its frames once held. Each return address follows
+\\ its caller's window and dead slots. The adapter's has no window.
+(define clear-frames {usize --> usize --> i32}
+  Stack Stack -> 0
+  Stack Frame ->
+    (let Call (vm.load (wrap- (vm.load Frame 0) 8) 0)
+         Window (bit-and Call 65535)
+         Caller (wrap- Frame (shl Window 3))
+      (if (= Window 0) 0
+          (do (clear-slots (after Caller 2) (shr Call 16))
+              (clear-frames Stack Caller)))))
+
 \\ Only the builder scans program roots, updates ownership and retires
 \\ native code. A worker borrows permanent ranges and has no such slots.
 (define run-gc {(handle state) --> usize --> boolean}
@@ -704,7 +722,9 @@
 (define collect-private {(handle state) --> usize --> boolean}
   VM Need ->
     (and (symbols.prepare VM)
-         (do (evacuate VM)
+         (do (clear-frames (storage.base VM #space.stack)
+                           (storage.address VM #space.stack (state.fp VM)))
+             (evacuate VM)
              (reset VM Need))))
 
 (define adopted-words {usize --> usize --> usize}

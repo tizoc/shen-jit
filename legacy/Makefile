@@ -9,6 +9,7 @@ $(REF):
 test-legacy: legacy test-legacy-runtime test-legacy-jit $(REF)/test_ops $(REF)/test_kl $(BUILD)/kl/ops.sbc
 	cd $(BUILD) && ./legacy/test_ops kl/ops.sbc
 	cd $(BUILD) && ./legacy/test_kl stage0 ../tests/kl/eval-cases.kl
+	$(call FRAME_TESTS,$(REF)/c-shen-jit)
 
 # Also run runtime_input here to compare with headers omitted from the archive.
 .PHONY: test-legacy-shen0

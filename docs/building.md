@@ -225,11 +225,12 @@ make test-core test-libs
 | Target | What it does |
 | --- | --- |
 | `make test-shen0` | Standalone compiler, executable formats, FFI and runtime probes on dynamic Linux or macOS with Python 3 and a C compiler |
-| `make test-core` | `test`, `check-lowerer`, `check-generated`, `test-kernel`, `test-stlib`, `test-thorn`, `test-native`, `test-ffi`, `test-overrides`, `test-structs`, `test-isolates`, `test-modules`, `test-type-errors`, `test-closed` and `test-typed` |
+| `make test-core` | `test`, `check-lowerer`, `check-generated`, `test-kernel`, `test-stlib`, `test-thorn`, `test-native`, `test-ffi`, `test-overrides`, `test-structs`, `test-frames`, `test-isolates`, `test-modules`, `test-type-errors`, `test-closed` and `test-typed` |
 | `make test-libs` | `test-buffer`, `test-bytes`, `test-layout`, `test-hyperloglog`, `test-json`, `test-io`, `test-net-udp`, `test-net-tcp`, `test-net-interface`, `test-net-clients`, `test-net-ipv6`, `test-net-multicast`, `test-fs`, `test-process`, `test-tree-sitter`, `test-http`, `test-datalog`, `test-curl`, `test-namespaces`, `test-parallel`, `test-shen-git`, `test-fault-proxy`, `test-bignum`, `test-smt`, `test-prop`, `test-egraph`, `test-regex`, `test-codec` and `test-markdown` |
 | `make test` | The launcher JIT, opcode and KLambda checks |
 | `make test-jit`, `make test-ops` | Exercise calls, loops, handlers and opcode cases through the launcher |
 | `make test-kl` | Run the KLambda cases through the launcher. Only the C harness tests saving without a running executable. The CLI tests cover saving from a launcher. |
+| `make test-frames` | What suspended calls keep alive: deep recursion in a small heap, handlers, branches, closures and isolates, and the same with a collection at every allocation |
 | `make test-isolates` | Isolates: what one starts with, spawning, channels, monitors, kill, sharing, what crosses, types and namespace clients, and the same with a collection at every allocation in `make test-isolates-stress` |
 | `make test-type-errors` | [Type error locations](type-errors.md): 50 failures at their places, the message left as it is, and the hook set only while a checked file loads; what the REPL and the launcher print is in `tests/cli.sh` |
 | `make test-modules` | Modules: names, the path, requirements in order and loaded once, type checking per source, features, sources that raise, refused descriptors and typed modules; `-m` and `build` are in `tests/cli.sh`, which `make test-kernel` runs |

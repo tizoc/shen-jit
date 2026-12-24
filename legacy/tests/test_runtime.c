@@ -646,14 +646,17 @@ static void test_stack_growth(void)
 {
     VM *vm = vm_create(1024, 64);
     V *s = slots(vm, 40);
+    /* A frame starts with its return address, after a word that gives no caller's window. */
+    static const uint64_t call[2] = {0};
+    V expected[40];
     for (int i = 0; i < 40; i++)
-        s[i] = fix(i);
+        s[i] = expected[i] = i == 30 ? (V)(uintptr_t)(call + 1) : fix(i);
     vm->fp = vm->stack + 30;
     CHECK(vm_stack_grow(vm, 200));
     CHECK(vm->stack_words >= 200);
     CHECK(vm->fp == vm->stack + 30);
     for (int i = 0; i < 40; i++)
-        CHECK(vm->stack[i] == fix(i));
+        CHECK(vm->stack[i] == expected[i]);
     for (size_t i = 40; i < vm->stack_words; i++)
         CHECK(vm->stack[i] == fix(0));
     CHECK(vm->stack == s);

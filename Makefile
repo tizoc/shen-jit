@@ -810,7 +810,7 @@ test-kernel-stress: test-isolates-stress test-stage1-stress
 
 # What a change to the runtime, the JIT, the lowerer or the port must pass (about 20 s).
 test-core: test check-lowerer check-generated test-kernel test-stlib test-thorn \
-  test-native test-ffi test-overrides test-structs test-isolates test-modules test-type-errors test-closed test-typed
+  test-native test-ffi test-overrides test-structs test-frames test-isolates test-modules test-type-errors test-closed test-typed
 
 # Standalone compiler and runtime probes use a native, shared-capable host.
 .PHONY: test-shen0
@@ -859,6 +859,13 @@ test-typed: $(BUILD)/shen-jit
 	$(BUILD)/shen-jit eval -m prop -m numbers -m buffer -m word -m floats -m words -l tests/lower_prop.shen < /dev/null | $(FFI_RESULT)
 
 .PHONY: test-typed
+
+# What suspended calls keep alive, and the same with a collection at every allocation.
+.PHONY: test-frames
+FRAME_TESTS = SHEN_JIT_MAX_HEAP=32M $(1) eval -e '(set *fr.n* 15000)' -l tests/frames.shen | $(FFI_RESULT) && \
+  SHEN_JIT_MAX_HEAP=32M SHEN_JIT_GC_STRESS=1 $(1) eval -e '(set *fr.n* 300)' -l tests/frames.shen | $(FFI_RESULT)
+test-frames: $(BUILD)/shen-jit
+	$(call FRAME_TESTS,$(BUILD)/shen-jit)
 
 # Isolates (src/runtime/concurrency/), and the same with a collection at every allocation.
 test-isolates: $(BUILD)/shen-jit

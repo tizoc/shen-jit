@@ -925,6 +925,20 @@ The stack is scanned linearly, from its base to the published top, which three r
   It keeps the mark covering suspended frames plus room for leaf calls that skip the limit check.
 - **Return addresses scan as fixnums.** Return labels are aligned to 4 bytes, so their low bits match the zero tag.
 
+A suspended caller's slots below the call window can hold values it never reads again. Scanned as roots, they would let
+a recursion keep every value its frames once held, such as each suffix of a string it walks. So a collection first
+clears them. It walks the suspended frames from the innermost, using a word just before each return address: the window
+in its low 16 bits and, above them, a bit for each of slots 2 to 49 that is dead after the call. The code before that
+word has jumped, so nothing runs it, and the walk needs neither the program lock nor the table of sites. The adapter's
+return address follows a zero word, which ends the walk, so frames below a call from C stay as they are.
+
+The JIT finds the dead slots (`src/runtime/jit/liveness.shen0`) in one pass over the instructions, from last to first,
+with the live slots in one word. The lowerer's jumps only go forward, so a label's set is ready before any jump to it. A
+jump that goes back, which only code written by hand has, takes every slot as live. An error in a call can reach a
+handler of the same function, whose label comes after the code it protects. So the pass also collects what the handlers
+it has gone past read, and every earlier call keeps those slots, protected or not. If a handler's label comes first,
+the function clears nothing. Nor does code with float, word or vector registers, nor a call that `shen-jit.apply` makes.
+
 Under `SHEN_JIT_GC_STRESS` the collector also overwrites where objects were, and new objects go past those words for as long as they
 fit, so that a stale pointer fails at once. `SHEN_JIT_SLOW_PRIMS` sends primitive operations to C for
 `make test-differential`. The JIT still fuses `shen-jit.inlined?` guards with
