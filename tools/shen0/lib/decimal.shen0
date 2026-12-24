@@ -1,78 +1,123 @@
 (namespace sys.decimal
-  (export linux.decimal linux.format))
+  (export linux.decimal linux.decimal-in linux.format linux.format-in))
 
-\\ Exact decimal arithmetic in a private mapping. 256 little-endian
-\\ words in most-significant-limb order, base 10^9, units at byte 288.
-\\ The following words hold individual digits for scanning and printing.
-(define twice {usize --> usize --> usize --> i32}
-  _ 0 _ -> 0
-  A I C ->
-    (let P (wrap+ A (wrap- I 8))
-         X (wrap+ (shl (sys.word P) 1) C)
-         _ (sys.save P (rem X 1000000000))
-      (twice A (wrap- I 8) (quot X 1000000000))))
+\\ Exact decimal arithmetic. A number is up to 256 words in base 10^9,
+\\ most significant first, with its units at byte 288. Only the words
+\\ from Lo up to Hi count, and the word at Lo is not zero. The rest are
+\\ never read, so a workspace can be used again without clearing it.
+(define first {usize --> usize --> usize}
+  Lo Hi -> (if (and (< Lo Hi) (= (sys.word Lo) 0)) (first (wrap+ Lo 8) Hi) Lo))
 
-(define half {usize --> usize --> usize --> i32}
-  _ 2048 _ -> 0
-  A I C ->
-    (let P (wrap+ A I)
-         X (wrap+ (sys.word P) C)
-         _ (sys.save P (shr X 1))
-      (half A (wrap+ I 8) (wrap* (bit-and X 1) 1000000000))))
+(define left {usize --> usize --> usize}
+  X K -> (usize.bits-word.t (word.shl (word.bits-usize X) (i32.truncate-usize K))))
+
+(define right {usize --> usize --> usize}
+  X K -> (usize.bits-word.t (word.shr (word.bits-usize X) (i32.truncate-usize K))))
+
+\\ Multiply the words from Lo up to P by 2^K, K <= 32. Returns the new Lo.
+(define double {usize --> usize --> usize --> usize --> usize}
+  Lo P K C ->
+    (let Q (wrap- P 8)
+      (cond ((> P Lo)
+               (let X (wrap+ (left (sys.word Q) K) C)
+                    _ (sys.save Q (rem X 1000000000))
+                 (double Lo Q K (quot X 1000000000))))
+            ((= C 0) Lo)
+            (true (do (sys.save Q (rem C 1000000000))
+                      (double Q Q K (quot C 1000000000)))))))
+
+\\ Divide by 2^K, K <= 32. Each new word holds nine more halvings.
+(define halve {usize --> usize --> usize --> usize --> usize --> i32}
+  P Hi End K R ->
+    (if (= P End) 0
+        (let X (wrap+ (if (< P Hi) (sys.word P) (usize.of 0)) (wrap* R 1000000000))
+             _ (sys.save P (right X K))
+          (halve (wrap+ P 8) Hi End K (bit-and X (wrap- (left 1 K) 1))))))
+
+(define longer {usize --> usize --> usize}
+  Hi K -> (wrap+ Hi (shl (quot (wrap+ K 8) 9) 3)))
+
+(define smaller {usize --> usize --> usize}
+  A B -> (if (< A B) A B))
+
+(define units {usize --> usize --> usize}
+  U Lo -> (if (= Lo U) (sys.word U) (usize.of 0)))
+
+(define below {usize --> usize --> usize --> usize}
+  U Lo Hi -> (if (= Lo U) (first (wrap+ U 8) Hi) Lo))
+
+\\ Append N more bits, then compare twice the remainder to 1.
+\\ A rounded carry can flow directly into the exponent, even at infinity.
+(define extract {usize --> usize --> usize --> usize --> usize --> usize}
+  U Lo Hi Bits N ->
+    (let V (wrap+ Bits (units U Lo))
+         Rest (below U Lo Hi)
+      (if (= N 0)
+          (let Twice (double Rest Hi 1 0)
+            (if (and (= Twice U) (or (= (bit-and V 1) 1) (< (below U Twice Hi) Hi)))
+                (wrap+ V 1)
+                V))
+          (extract U (double Rest Hi 26 0) Hi (shl V 26) (wrap- N 26)))))
+
+(define log2 {usize --> usize}
+  X -> (if (< X 2) 0 (wrap+ 1 (log2 (shr X 1)))))
+
+\\ Scale to at least 1 and less than 2, or stop at the least exponent.
+\\ Doubling can go past 2, and halving then takes back the excess.
+(define normalize {usize --> usize --> usize --> usize --> usize}
+  U Lo Hi E ->
+    (cond ((>= E 2047) (usize.of-halves 2146435072 0))
+          ((or (> Lo U) (= (units U Lo) 1))
+             (if (or (= Lo U) (= E 1))
+                 (wrap+ (shl (wrap- E 1) 52) (extract U Lo Hi 0 52))
+                 (let K (smaller 32 (wrap- E 1))
+                   (normalize U (double Lo Hi K 0) Hi (wrap- E K)))))
+          (true
+             (let K (if (= Lo U) (log2 (sys.word U)) (usize.of 27))
+                  End (longer Hi K)
+                  _ (halve Lo Hi End K 0)
+               (normalize U (first Lo End) End (wrap+ E K))))))
 
 (define nonzero {usize --> usize --> boolean}
   _ 0 -> false
   P N -> (if (= (sys.word P) 0) (nonzero (wrap+ P 8) (wrap- N 8)) true))
 
-\\ After extracting the significand, compare twice the remainder to 1.
-\\ A rounded carry can flow directly into the exponent, even at infinity.
-(define extract {usize --> usize --> usize --> usize}
-  A 0 Bits ->
-    (let G (sys.word (wrap+ A 288))
-      (cond ((= G 0) Bits)
-            ((or (= (bit-and Bits 1) 1) (nonzero (wrap+ A 296) 1752)) (wrap+ Bits 1))
-            (true Bits)))
-  A N Bits ->
-    (let P (wrap+ A 288)
-         Next (wrap+ (shl Bits 1) (sys.word P))
-         _ (sys.save P 0)
-         _ (twice A 2048 0)
-      (extract A (wrap- N 1) Next)))
-
-(define normalize {usize --> usize --> usize}
-  _ 2047 -> (usize.of-halves 2146435072 0)
-  A E ->
-    (let V (sys.word (wrap+ A 288))
-      (cond ((or (>= V 2) (nonzero A 288))
-               (do (half A 0 0) (normalize A (wrap+ E 1))))
-            ((and (= V 0) (> E 1))
-               (do (twice A 2048 0) (normalize A (wrap- E 1))))
-            (true (wrap+ (shl (wrap- E 1) 52) (extract A 53 0))))))
+(define zeros {usize --> usize --> usize}
+  P End -> (if (< P End) (do (sys.save P 0) (zeros (wrap+ P 8) End)) P))
 
 (define group {usize --> usize --> usize --> usize}
   _ 0 X -> X
   D N X -> (group (wrap+ D 8) (wrap- N 1)
              (wrap+ (wrap* X 10) (sys.word D))))
 
-(define pack {usize --> usize --> usize --> i32}
-  _ _ 0 -> 0
-  A D N -> (do (sys.save A (group D 9 0))
-               (pack (wrap+ A 8) (wrap+ D 72) (wrap- N 1))))
+\\ Pack N digits, then nine to a word. Returns the end of the words.
+(define pack {usize --> usize --> usize --> usize --> usize}
+  A D End N ->
+    (if (< D End)
+        (do (sys.save A (group D N 0))
+            (pack (wrap+ A 8) (wrap+ D (shl N 3)) End 9))
+        A))
 
 \\ Every binary64 rounding boundary is an integer of at most 54 bits
 \\ times a power of two, down to 2^-1075. Its decimal expansion needs
 \\ at most 17 + ceil(1075 log10(5)) = 769 significant digits.
 \\ Keep 800 and one sticky digit. The 1971 fractional places cover
 \\ even 801 digits followed by 1024 exact halvings for values >= 1.
-(define convert {usize --> i64 --> usize}
-  A E ->
+\\ The digits start at byte 2048 of the workspace. E is the place of the
+\\ first. Zeros after the last fill its word.
+(define convert {usize --> usize --> i64 --> usize}
+  A N E ->
     (cond ((> E 308) (usize.of-halves 2146435072 0))
           ((< E -324) 0)
           (true
              (let Offset (usize.bits-i64 (wrap- 332 E))
-                  D (wrap- (wrap+ A 8192) (shl Offset 3))
-                  _ (pack A D 256)
-               (normalize A 1023)))))
+                  D (wrap+ A 2048)
+                  End (wrap+ D (shl (smaller N 801) 3))
+                  _ (zeros End (wrap+ End 64))
+                  Lo (wrap+ A (shl (quot Offset 9) 3))
+                  U (wrap+ A 288)
+                  Hi (zeros (pack Lo D End (wrap- 9 (rem Offset 9))) (wrap+ U 8))
+               (normalize U (first Lo Hi) Hi 1023)))))
 
 (define char {(slice u8) --> usize --> i64}
   B I -> (if (< I (length B)) (i64.from-u8 (at B I)) -1))
@@ -114,9 +159,9 @@
 (define keep {usize --> usize --> i64 --> i32}
   A N X ->
     (cond ((< N 800)
-             (sys.save (wrap+ (wrap+ A 8192) (shl N 3)) (usize.bits-i64 (wrap- X 48))))
+             (sys.save (wrap+ (wrap+ A 2048) (shl N 3)) (usize.bits-i64 (wrap- X 48))))
           ((= X 48) 0)
-          (true (sys.save (wrap+ A 14592) 1))))
+          (true (sys.save (wrap+ A 8448) 1))))
 
 \\ N counts significant digits. E tracks the first digit's place.
 (define scan
@@ -135,31 +180,28 @@
                  (cond ((if Seen (= K (i64.of-halves 2147483648 0)) true)
                           (usize.of-halves 4294967295 4294967295))
                        ((= N 0) 0)
-                       (true (convert A (wrap+ E K)))))))))
+                       (true (convert A N (wrap+ E K)))))))))
+
+\\ A is a workspace of 12288 writable bytes, whatever they hold.
+(define linux.decimal-in {usize --> (slice u8) --> i64 --> (result.t (i32 * u64))}
+  A B Extra ->
+    (let X (char B 0)
+      (if (or (> Extra (i64.of-halves 536870911 4294967295))
+              (< Extra (i64.of-halves 3758096384 0)))
+          (err 1)
+          (let _ (sys.save (wrap+ A 8448) 0)
+               V (scan A B (if (negative? X) 1 0) 0 (wrap- Extra 1) false false)
+            (if (= V (usize.of-halves 4294967295 4294967295))
+                (err 1)
+                (ok (u64.bits-usize (if (= X 45) (bit-or V (usize.shl 1 63)) V))))))))
 
 (define linux.decimal {(slice u8) --> i64 --> (result.t (i32 * u64))}
   B Extra ->
-    (let R (sys.mmap 0 28672 3 34 -1 0)
+    (let R (sys.mmap 0 12288 3 34 -1 0)
       (if (< R 0)
           (err 110)
-          (let X (char B 0)
-            (if (or (> Extra (i64.of-halves 536870911 4294967295))
-                    (< Extra (i64.of-halves 3758096384 0)))
-                (do (sys.munmap (usize.bits-i64 R) 28672) (err 1))
-                (let V (scan (usize.bits-i64 R) B (if (negative? X) 1 0) 0
-                         (wrap- Extra 1) false false)
-                  (if (= (sys.munmap (usize.bits-i64 R) 28672) 0)
-                      (if (= V (usize.of-halves 4294967295 4294967295))
-                          (err 1)
-                          (ok (u64.bits-usize (if (= X 45) (bit-or V (usize.shl 1 63)) V))))
-                      (err 113))))))))
-
-\\ Expand M * 2^E exactly. At most 1074 halvings, or 971 doublings.
-(define scale {usize --> i32 --> i32}
-  _ 0 -> 0
-  A E -> (if (> E 0)
-             (do (twice A 2048 0) (scale A (wrap- E 1)))
-             (do (half A 0 0) (scale A (wrap+ E 1)))))
+          (let V (linux.decimal-in (usize.bits-i64 R) B Extra)
+            (if (= (sys.munmap (usize.bits-i64 R) 12288) 0) V (err 113))))))
 
 (define digits {usize --> usize --> usize --> i32}
   _ _ 0 -> 0
@@ -241,27 +283,51 @@
   (:ok X) V -> (= (usize.bits-u64 X) V)
   (:err _) _ -> false)
 
-(define precision {usize --> usize --> usize --> usize --> usize --> usize}
-  A P V I N ->
-    (let D (wrap+ A 8192)
-         M (rounded (wrap+ D (shl I 3)) N (wrap+ D 18432))
-         E (wrap- 332 (i32.truncate-usize I))
-         End (candidate P (wrap+ A 2048) M E N)
+\\ D holds the first 27 digits and one that is not zero if a later one
+\\ is not. I is the first that is not zero, and E its place.
+(define precision {usize --> usize --> usize --> usize --> i32 --> usize --> usize}
+  A P V I E N ->
+    (let D (wrap+ A 2048)
+         M (rounded (wrap+ D (shl I 3)) N (wrap+ D 224))
+         End (candidate P (wrap+ A 2304) M E N)
       (if (= N 17)
           End
           (let Text (read-only (sys.span P (wrap- End P)))
-            (if (matches (linux.decimal Text 0) V)
+            (if (matches (linux.decimal-in (wrap+ A 2560) Text 0) V)
                 End
-                (precision A P V I (wrap+ N 1)))))))
+                (precision A P V I E (wrap+ N 1)))))))
 
-(define finite {usize --> usize --> usize --> usize --> usize --> usize}
+(define shortest {usize --> usize --> usize --> usize --> usize --> usize}
+  A P V Lo Hi ->
+    (let D (wrap+ A 2048)
+         Rest (wrap+ Lo 24)
+         _ (zeros Hi Rest)
+         _ (unpack Lo D 3)
+         _ (sys.save (wrap+ D 216) (if (< (first Rest Hi) Hi) (usize.of 1) (usize.of 0)))
+         I (leading D 0)
+         Place (wrap+ (wrap* 9 (shr (wrap- Lo A) 3)) I)
+      (precision A P V I (wrap- 332 (i32.truncate-usize Place)) 15)))
+
+\\ Expand M * 2^E exactly. At most 1074 halvings, or 971 doublings.
+(define finite {usize --> usize --> usize --> usize --> usize --> i32 --> usize}
+  A P V Lo Hi E ->
+    (cond ((= E 0) (shortest A P V Lo Hi))
+          ((> E 0)
+             (let K (smaller 32 (usize.from-u32 (u32.bits-i32 E)))
+               (finite A P V (double Lo Hi K 0) Hi (wrap- E (i32.truncate-usize K)))))
+          (true
+             (let K (smaller 27 (usize.from-u32 (u32.bits-i32 (wrap- 0 E))))
+                  End (longer Hi K)
+                  _ (halve Lo Hi End K 0)
+               (finite A P V (first Lo End) End (wrap+ E (i32.truncate-usize K)))))))
+
+(define expand {usize --> usize --> usize --> usize --> usize --> usize}
   A P V M E ->
-    (let D (wrap+ A 8192)
+    (let Lo (wrap+ A 280)
+         Hi (wrap+ A 296)
          _ (sys.save (wrap+ A 288) (rem M 1000000000))
-         _ (sys.save (wrap+ A 280) (quot M 1000000000))
-         _ (scale A (wrap- (i32.truncate-usize E) 1075))
-         _ (unpack A D 256)
-      (precision A P V (leading D 0) 15)))
+         _ (sys.save Lo (quot M 1000000000))
+      (finite A P V (first Lo Hi) Hi (wrap- (i32.truncate-usize E) 1075))))
 
 (define spell {usize --> (slice u8) --> usize --> usize}
   P S I -> (if (< I (length S))
@@ -281,18 +347,21 @@
                        (spell Q (bytes "inf.0") 0))
                    (spell P (bytes "+nan.0") 0)))
             ((= V 0) (spell Q (bytes "0.0") 0))
-            ((= E 0) (finite A Q V M 1))
-            (true (finite A Q V (wrap+ M (usize.shl 1 52)) E)))))
+            ((= E 0) (expand A Q V M 1))
+            (true (expand A Q V (wrap+ M (usize.shl 1 52)) E)))))
+
+\\ A is a workspace of 12288 writable bytes, whatever they hold.
+(define linux.format-in {usize --> u64 --> (span u8) --> i32}
+  A X B ->
+    (if (< (length (read-only B)) 32)
+        -1
+        (let P (sys.address (read-only B))
+          (i32.truncate-usize (wrap- (format A P (usize.bits-u64 X)) P)))))
 
 (define linux.format {u64 --> (span u8) --> i32}
   X B ->
-    (if (< (length (read-only B)) 32)
-        -1
-        (let R (sys.mmap 0 28672 3 34 -1 0)
-          (if (< R 0)
-              -110
-              (let P (sys.address (read-only B))
-                   End (format (usize.bits-i64 R) P (usize.bits-u64 X))
-                (if (= (sys.munmap (usize.bits-i64 R) 28672) 0)
-                    (i32.truncate-usize (wrap- End P))
-                    -113))))))
+    (let R (sys.mmap 0 12288 3 34 -1 0)
+      (if (< R 0)
+          -110
+          (let N (linux.format-in (usize.bits-i64 R) X B)
+            (if (= (sys.munmap (usize.bits-i64 R) 12288) 0) N -113)))))

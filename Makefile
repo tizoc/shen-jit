@@ -836,6 +836,7 @@ test-shen0: check-values $(BUILD)/shen-jit $(FFI_TEST_LIB)
 	python3 -B tests/shen0/runtime/publication.py
 	python3 -B tests/shen0/runtime/profile.py
 	python3 -B tests/shen0/runtime/save_errors.py
+	python3 -B tests/shen0/runtime/floats.py
 ifeq ($(shell uname -s),Linux)
 	python3 -B tests/shen0/runtime/static_services.py
 endif

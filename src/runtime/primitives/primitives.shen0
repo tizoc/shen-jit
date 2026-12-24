@@ -238,6 +238,7 @@
          \\ Keep the DLL name and its UTF-16 copy together across trim.
          (storage.resize VM #space.convert 1536)
          (storage.resize VM #space.share 0)
+         (storage.resize VM #space.digits 0)
          (storage.resize VM #space.mapping 0)))
 
 (define capacity {usize --> usize --> usize}

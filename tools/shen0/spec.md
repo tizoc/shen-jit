@@ -828,7 +828,9 @@ write or creation is never rolled back.
 
 The [decimal service](lib/decimal.shen0) is available on every
 target. All of them keep the `linux.decimal` and `linux.format`
-names and use the same integer conversion code.
+names and use the same integer conversion code. Each maps 12 KB for the
+call. `linux.decimal-in` and `linux.format-in` take the address of that
+much writable memory first, whatever it holds, and map nothing.
 
 The optional [buffer-in service](lib/arena.shen0) includes
 `buffer`. Call `(buffer.read A H Fd Limit)` on an empty writable buffer.
