@@ -1586,6 +1586,8 @@ evaluated it gives that one closure, which a collection does not move. One that 
 "Code written by hand may close over one nested code with captures and without: then both are made each time."
 (value ec-mixed (let I (cons (cons closure (cons 3 (cons 0 ()))) (cons (cons closure (cons 4 (cons 0 (cons 2 ())))) (cons (cons prim (cons 5 (cons cons (cons 3 (cons 4 ()))))) (cons (cons return (cons 5 ())) ())))) (let N (cons code (cons ec-inner (cons 1 (cons 3 (cons () (cons (cons (cons return (cons 2 ())) ()) (cons () ()))))))) (shen-jit.install (cons defun (cons ec-mixed (cons (cons code (cons ec-mixed (cons 1 (cons 6 (cons () (cons I (cons (cons N ()) ()))))))) ())))))))
 (value (1 2 false) (let P (ec-mixed 0) (cons ((hd P) 1) (cons ((tl P) 2) (cons (= (hd P) (hd (ec-mixed 0))) ())))))
+(value ec-mixed-last (let I (cons (cons closure (cons 3 (cons 0 (cons 2 ())))) (cons (cons closure (cons 4 (cons 0 ()))) (cons (cons prim (cons 5 (cons cons (cons 3 (cons 4 ()))))) (cons (cons return (cons 5 ())) ())))) (let N (cons code (cons ec-inner-last (cons 1 (cons 3 (cons () (cons (cons (cons return (cons 2 ())) ()) (cons () ()))))))) (shen-jit.install (cons defun (cons ec-mixed-last (cons (cons code (cons ec-mixed-last (cons 1 (cons 6 (cons () (cons I (cons (cons N ()) ()))))))) ())))))))
+(value (1 2 false) (let P (ec-mixed-last 0) (cons ((hd P) 1) (cons ((tl P) 2) (cons (= (tl P) (tl (ec-mixed-last 0))) ())))))
 
 "A loop that calls nothing keeps the base and length of a buffer it is given. Each access must still
 find what the plain one does: at either end, at another width, after a collection moved the buffer

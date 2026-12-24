@@ -522,6 +522,9 @@
       (and (not (= Base #storage.failed))
            (do (loader.base-> L Base)
                (copy (storage.constant VM Base) (nth (vm.load (loader.roots L) 0) 4))
+               (storage.fill (storage.constant VM (wrap+ Base (loader.constants L)))
+                             0 (loader.children L) (shl 8192 2))
+               (when (> (loader.children L) 0) (uses L (nth (vm.load (loader.roots L) 0) 5)))
                true))))
 
 (define inline {value --> value}
@@ -589,17 +592,23 @@
 
 \\ Check every capture index against the shortest environment used by
 \\ the parent. An exclusively empty child can share one procedure.
-(define uses {value --> usize --> usize --> usize --> usize}
-  #vm.nil _ Low High -> (if (= High 0) 0 (wrap+ Low 1))
-  List K Low High ->
-    (let I (vm.load (value.ptr List) 0)
-         Rest (vm.load (value.ptr List) 1)
-         Arg (if (and (pair? I) (pair? (tail I))) (tail (tail I)) #vm.nil)
-      (if (and (pair? Arg) (= (number (head Arg)) K)
-               (objects.name? (head I) (bytes "closure")))
-          (let N (get-length (tail Arg) 0)
-            (uses Rest K (heap.minimum Low N) (if (> N High) N High)))
-          (uses Rest K Low High))))
+\\ Until a child is built, its slot holds twice the shortest length,
+\\ plus one if any environment has captures.
+(define uses {(ref loader) --> value --> i32}
+  _ #vm.nil -> 0
+  L List ->
+    (let VM (state.make (loader.vm L))
+         I (head List)
+         Rest (if (and (pair? I) (= (keyword VM (head I) #opcode) #op.closure)) (tail I) #vm.nil)
+         Args (if (pair? Rest) (tail Rest) #vm.nil)
+         K (if (pair? Args) (number (head Args)) #storage.failed)
+      (do (when (< K (loader.children L))
+            (let N (get-length (tail Args) 0)
+                 Slot (storage.constant VM (wrap+ (loader.base L) (loader.constants L) K))
+                 Old (shr (vm.load Slot 0) 2)
+                 Any (if (> N 0) 1 (bit-and Old 1))
+              (vm.store Slot 0 (shl (bit-or Any (shl (heap.minimum N (shr Old 1)) 1)) 2))))
+          (uses L (tail List)))))
 
 (define children {(ref loader) --> usize --> usize --> boolean}
   L I Depth ->
@@ -607,14 +616,15 @@
         (let VM (state.make (loader.vm L))
              Roots (loader.roots L)
              List (vm.load Roots 1)
-             Uses (uses (nth (vm.load Roots 0) 5) I 4096 0)
              Slot (storage.constant VM (wrap+ (loader.base L) (loader.constants L) I))
+             Uses (shr (vm.load Slot 0) 2)
+             Any (bit-and Uses 1)
              Child (vm.load (value.ptr List) 0)
              _ (vm.store Roots 1 (vm.load (value.ptr List) 1))
-             Code (build VM Child (if (= Uses 0) 0 (wrap- Uses 1)) (wrap+ Depth 1))
+             Code (build VM Child (if (= Any 0) 0 (shr Uses 1)) (wrap+ Depth 1))
           (and (not (= Code #vm.cleared))
                (do (vm.store Slot 0 Code)
-                   (when (= Uses 0) (vm.store Slot 0 (closure VM Slot)))
+                   (when (= Any 0) (vm.store Slot 0 (closure VM Slot)))
                    (not (= (vm.load Slot 0) #vm.cleared)))
                (children L (wrap+ I 1) Depth)))))
 
