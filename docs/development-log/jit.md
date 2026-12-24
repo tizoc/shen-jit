@@ -1309,3 +1309,23 @@ walks, locking and retention for active frames, plus maintaining the mark
 when definitions reuse native code. Dropping just the entry check for
 tail calls still let the named countdown stop on Ctrl-C but left a closure
 tail-calling its argument running when passed itself. Added that case.
+
+## Float arithmetic against the C runtime (2026-12-24, Apple M3 Max)
+
+Boxed float loops took 2 to 3 times 0.21's time and the numeric programs
+1.2 to 2.3 times. No gate timed them. The bundled suite did not show it.
+Compared the machine code of the hot loops of both. Four causes, each
+with its own change. Times are the best of 3 to 5 alternating runs, in ms:
+0.21, before, after.
+
+**Floats went through integer registers.** A load from memory to a float
+register took an integer load and a move between register files, and a
+store the reverse. In a chain of operations each adds cycles to every
+step. Added a store beside the direct load that calls to C used.
+
+| | 0.21 | before | after |
+| --- | ---: | ---: | ---: |
+| 10M steps of `(+ (* X 0.999) 0.25)` | 33 | 101 | 33-38 |
+| 10M steps of `(+ X 1)`, X a float | 13 | 46 | 18 |
+| boxed mandelbrot | 80 | 108 | 85 |
+| boxed spectral | 125 | 161 | 128 |

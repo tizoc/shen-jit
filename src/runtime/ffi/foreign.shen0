@@ -647,7 +647,7 @@
     (if (and (= (usize.of #outgoing.sysv) 1) (= I 4))
         (floats E 5)
         (let F (if (and (= (usize.of #outgoing.sysv) 1) (> I 4)) (wrap- I 1) I)
-          (do (encoder.op E #machine.load-float F #r.fp (wrap+ 48 (shl I 3)))
+          (do (encoder.op E #machine.load-float (wrap+ (shl F 3) 3) #r.fp (wrap+ 48 (shl I 3)))
               (floats E (wrap+ I 1))))))
 
 \\ Linux x86-64. The three registers used as internal
