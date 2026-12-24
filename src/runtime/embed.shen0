@@ -31,10 +31,15 @@
 
 \\ Check an image from the host. The library's own needs no checks.
 (define external {(handle state) --> (slice u8) --> usize}
-  VM B -> (usize.from-u32 (u32.bits-i32 (image.decode VM 0 B))))
+  VM B -> (decoded (image.decode VM 0 B)))
 
 (define bundled {(handle state) --> (slice u8) --> usize}
-  VM B -> (usize.from-u32 (u32.bits-i32 (image.decode VM 1 B))))
+  VM B -> (decoded (image.decode VM 1 B)))
+
+(define decoded {i32 --> usize}
+  0 -> #status.ok
+  2 -> #status.memory
+  _ -> #status.image-error)
 
 (define restore {(handle state) --> (handle config) --> usize}
   VM C -> (if (= (config.image C) 0)
@@ -73,20 +78,24 @@
   VM C ->
     (do (state.maximum-> VM (state.reserved VM))
         (state.stack-max-> VM (storage.bound VM #space.stack))
-        (cases (not (and (storage.ensure VM #space.paths 1537) (settings.heap VM))) #status.memory
-               (not (= (restore VM C) 0)) #status.image-error
-               true
-                 \\ Without this library's directory, only files beside it go unfound.
-                 (let _ (stack-limit VM)
-                      _ (paths.home VM (threads.library-path VM (ffi.callback (fn open))))
-                   (do (state.raw-fp-> VM (storage.base VM #space.stack))
-                       (state.exception-> VM #vm.nil)
-                       (state.fail-> VM (objects.lookup VM (bytes "shen.fail!")))
-                       (state.trace-> VM #vm.nil)
-                       (runtime.window VM)
-                       (if (if-builder (and (modules VM (config.modules C)) (launch.settings VM)) true)
-                           #status.ok
-                           (do (state.exception-> VM #vm.nil) #status.memory)))))))
+        (if (and (storage.ensure VM #space.paths 1537) (settings.heap VM))
+            (let Status (restore VM C)
+              (if (= Status #status.ok) (ready VM C) Status))
+            #status.memory)))
+
+\\ Without this library's directory, only files beside it go unfound.
+(define ready {(handle state) --> (handle config) --> usize}
+  VM C ->
+    (let _ (stack-limit VM)
+         _ (paths.home VM (threads.library-path VM (ffi.callback (fn open))))
+      (do (state.raw-fp-> VM (storage.base VM #space.stack))
+          (state.exception-> VM #vm.nil)
+          (state.fail-> VM (objects.lookup VM (bytes "shen.fail!")))
+          (state.trace-> VM #vm.nil)
+          (runtime.window VM)
+          (if (if-builder (and (modules VM (config.modules C)) (launch.settings VM)) true)
+              #status.ok
+              (do (state.exception-> VM #vm.nil) #status.memory)))))
 
 (define dispose {(handle state) --> i32}
   VM ->

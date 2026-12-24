@@ -103,7 +103,7 @@ int main(int argc, char **argv)
     use_stack(6 << 20);
 #endif
     cfg.max_heap_words = 1;
-    assert(shen_open(&api, &cfg, &rt) != SHEN_OK && !rt);
+    assert(shen_open(&api, &cfg, &rt) == SHEN_NO_MEMORY && !rt);
     cfg.max_heap_words = 1048576;
     FILE *f = fopen(argv[1], "rb");
     assert(f && !fseek(f, 0, SEEK_END));

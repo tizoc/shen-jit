@@ -451,27 +451,28 @@
            (objects S Index (saved.moving S) Heap #owner.owned)
            (objects S Index Objects Program #owner.program)
            (cells? VM 0)
-           (constants? VM 0)
-           (symbols.rebuild VM)
-           (do (storage.holes VM) true))))
+           (constants? VM 0))))
 
 \\ One zero-filled byte per word in the builder's as yet unused
 \\ snapshot reservation. The terminal writer can reuse it afterwards.
+\\ Like decode, return 0, 1 for a bad image or 2 without memory.
 (define metadata {(ref saved) --> usize --> usize --> (slice u8) --> i32}
   S First At B ->
     (let VM (state.make (saved.vm S))
          N (shr (wrap+ 63 (wrap- (saved.roots S) (saved.program S))) 6)
       (do (saved.table-end-> S (wrap+ At (wrap- (saved.end S) (saved.roots S))))
-          (if (and (storage.ensure VM #space.snapshot N)
-                   (restore B B S (storage.base VM #space.snapshot) First At)) 0 1))))
+          (cases (not (storage.ensure VM #space.snapshot N)) 2
+                 (not (restore B B S (storage.base VM #space.snapshot) First At)) 1
+                 (not (symbols.rebuild VM)) 2
+                 true (do (storage.holes VM) 0)))))
 
 (define decode {(handle state) --> i32 --> (slice u8) --> i32}
   VM Trusted B ->
     (let S (stack-record saved)
          _ (saved.vm-> S (state.base VM))
          _ (saved.trusted-> S Trusted)
-      (if (and (header? B S) (reserve B S))
-          (do (copy B (saved.program S) (saved.heap S) (storage.base VM #space.objects))
-              (copy B (saved.heap S) (saved.roots S) (saved.moving S))
-              (metadata S (saved.symbols S) (saved.roots S) B))
-          1)))
+      (cases (not (header? B S)) 1
+             (not (reserve B S)) 2
+             true (do (copy B (saved.program S) (saved.heap S) (storage.base VM #space.objects))
+                      (copy B (saved.heap S) (saved.roots S) (saved.moving S))
+                      (metadata S (saved.symbols S) (saved.roots S) B)))))
