@@ -350,16 +350,24 @@
                 (one VM #stdio.fflush (vm.load File #stream.handle)))
               (flush-files VM (wrap+ I 1))))))
 
-\\ Keep the program lock until _exit. The winning VM can collect
+\\ exit runs what C libraries registered with atexit, and their
+\\ destructors. On Linux it needs a function for those that the loader
+\\ gives to C's startup code, which this has not, so close them first.
+\\ It also flushes every stream, and would wait for one that another
+\\ isolate is reading, so a program with isolates calls _exit.
+\\ Keep the program lock until then. The winning VM can collect
 \\ and read shared program statistics without racing publication.
 (define exit {(handle state) --> usize --> fixed}
   VM Status ->
-    (let Exit (paths.lib VM (bytes "_exitc#0;"))
-      (do (when (> (isolates.group-of VM) 0) (storage.program-lock VM))
+    (let Shared (> (isolates.group-of VM) 0)
+         Exit (if Shared (paths.lib VM (bytes "_exitc#0;")) (service VM #stdio.exit))
+      (do (when Shared (storage.program-lock VM))
           (stats.roots VM)
           (one VM #stdio.fflush (state.stdout VM))
           (one VM #stdio.fflush (state.stderr VM))
           (flush-files VM 0)
+          (unless (or Shared (= (usize.of #outgoing.apple) 1) (= (usize.of #outgoing.windows) 1))
+            (foreign.close VM))
           (ffi.call Exit Status 0 0 0 0 0))))
 
 (namespace interrupt
