@@ -70,20 +70,11 @@
          Starts (emit-functions C Bodies Counts)
       (append Starts (entries C (code.targets C) []))))
 
-\\ Intern register saves and C entries separately from ordinary bodies.
+\\ Intern C entries separately from ordinary bodies.
 \\ A known function has one stable C entry even when its address
 \\ occurs in multiple expressions. Its private entry stays unchanged.
 (define entries
   _ [] Seen -> (reverse Seen)
-  C [[call [r-save Saved Bind] _] | Rest] Seen ->
-    (let Key [r-save Saved Bind]
-      (if (cons? (assoc Key Seen))
-          (entries C Rest Seen)
-          (let At (position C)
-               _ (map (/. R (emit C [r-save R])) Saved)
-               _ (map (/. Op (emit C Op)) Bind)
-               _ (emit C leaf-return)
-            (entries C Rest [[Key At] | Seen]))))
   C [[pointer [c-entry F N] _] | Rest] Seen ->
     (let Key [c-entry F N]
       (if (cons? (assoc Key Seen))
@@ -157,7 +148,7 @@
   _ _ _ _ -> false)
 
 \\ Count static call sites after expansion. Keep the register
-\\ saves and restores local for frequently called functions.
+\\ restores local for frequently called functions.
 (define calls
   Counts F -> (let Hit (shen-jit.dict-find Counts F) (if (cons? Hit) (tl Hit) 0)))
 

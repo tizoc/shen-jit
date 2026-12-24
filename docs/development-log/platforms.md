@@ -927,3 +927,19 @@ to 1.16.
 conversions, over random bits, subnormals, powers of two and ten, points
 halfway between floats and numerals of 1,200 digits. A longer run took
 446,147 numerals. macOS and Linux on both processors gave the same text.
+
+## Loading and startup against 0.21 (2026-12-24, Apple M3 Max)
+
+With floats fixed, Shen/0 still took 1.19 to 1.22 times 0.21's CPU time to
+load `datalog`, `http` or `smt`, 1.07 to 1.14 on THORN and 1.36 to start. A
+library preloaded into each process sampled its main thread every 50 µs from
+the first instruction. Times below are CPU medians as ratios to 0.21, each
+change alone against the same base.
+
+**Register saves inline.** A function with fewer than ten static callers
+called a shared routine to save its registers, on every entry. The routine
+was 5% of THORN's profile, under a name that hid what it was. Every function
+now saves its own, and restores stay shared. Loading `datalog` went from 1.21
+to 1.15 and `smt` from 1.22 to 1.16, and startup from 1.36 to 1.31, for 10 KB
+more code in the runtime. Restoring inline too added another 13 KB and loaded
+no faster.

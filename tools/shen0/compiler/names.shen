@@ -141,7 +141,7 @@
 (shen.x.namespace shen0
   (use shen0.machine => machine)
   (use shen-jit)
-  (externals [r-save c-entry main macos sys.restorer])
+  (externals [c-entry main macos sys.restorer])
   (export name-functions library-names descending)
 
 \\ Walk backwards through the start table. The synthetic restorer is
@@ -151,7 +151,6 @@
   Starts -> (reverse Starts))
 
 (define spelling
-  [r-save | _] -> "sys.save-registers"
   [c-entry F _] -> (cn (spelling F) ".c-entry")
   F -> (str F) where (symbol? F)
   F -> F where (string? F)
