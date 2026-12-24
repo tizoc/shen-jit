@@ -1,5 +1,5 @@
 (namespace allocate
-  (export after bump clear fact-fixnum get handles? header mask-miss miss prim slow type)
+  (export after bump clear fact-fixnum get handles? header mask-miss miss prim short slow type)
   (import arithmetic (decode build) (emit r machine) encoder heap (inventory op prim) jit
           lower (storage state) (value vm tag)))
 
@@ -233,6 +233,12 @@
 
 \\ Subtract the shortest valid header. A short vector sets the sign
 \\ bit. Low bits reject the wrong type and, on writes, shared storage.
+(define short {(handle build) --> usize --> usize --> usize --> usize}
+  E R Need Low ->
+    (do (emit.load E #r.r1 R (wrap- 0 #tag.object))
+        (emit.offset E #r.r1 #r.r1 (wrap- 0 (value.header #value.type.vector Need)))
+        (encoder.op E #machine.bits-set #r.r1 (bit-or (shl (usize.of 1) 63) Low) 0)))
+
 (define fixed {(handle build) --> usize --> boolean --> usize --> usize --> boolean}
   E P Write Index Need ->
     (let X (vm.load P 4)
@@ -245,10 +251,7 @@
               (and (>= N Need) (or (not Write) (> Private 0))))
           (> (field E P R Write Offset) 0)
           (let Other (mask-miss E R 7 #tag.object)
-               _ (emit.load E #r.r1 R (wrap- 0 #tag.object))
-               _ (emit.offset E #r.r1 #r.r1 (wrap- 0 (value.header #value.type.vector Need)))
-               Mask (bit-or (shl (usize.of 1) 63) (if Write 255 127))
-               Miss (encoder.op E #machine.bits-set #r.r1 Mask 0)
+               Miss (short E R Need (if Write 255 127))
             (do (set E X (bit-or (if (> N Need) N Need) (if Write #fact-private Private)))
                 (field E P R Write Offset)
                 (> (decode.queue E #decode.slow.primitive P Other Miss 0 0 0) 0))))))
@@ -300,9 +303,9 @@
           (lower.here E Done)
           (arithmetic.finish (build.base E) P Dest))))
 
-(define header {(handle build) --> usize --> usize}
-  E Type ->
-    (do (emit.load E #r.r3 #r.r0 (wrap- 0 #tag.object))
+(define header {(handle build) --> usize --> usize --> usize}
+  E R Type ->
+    (do (emit.load E #r.r3 R (wrap- 0 #tag.object))
         (emit.and-bits E #r.r1 #r.r3 127)
         (emit.ne-imm E #r.r1 (value.header Type 0))))
 
@@ -352,7 +355,7 @@
          _ (lower.operand E #r.r0 (vm.load P 4))
          Other (miss E 7 #tag.object)
          Vector (or (= Id #prim.taggedp) (= Id #prim.vectorp))
-         Wrong (header E (type Id))
+         Wrong (header E #r.r0 (type Id))
          _ (if Vector (vector-test E P) (emit.imm E #r.r0 #vm.true))
          Done (emit.branch E)
       (do (lower.here E Other)

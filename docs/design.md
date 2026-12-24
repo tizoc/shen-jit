@@ -595,8 +595,7 @@ tagged indices. For word indices a store checks write permission first.
   runs out of clauses. The JIT skips a jump or return immediately after either raise.
   At a label just after a raise, only branches into the label
   contribute facts about cached slots, pairs and vector lengths. The liveness walk checks the operands
-  and stops on that path. A local quiet handler for `simple-error` still gets a direct jump. When the JIT calls
-  C to raise, it jumps straight to the unwinder afterwards.
+  and stops on that path. Both raise through a shared stub, which [Exceptions](#exceptions) describes.
 - **Tests branch directly.** The same predicate emitter can store a Boolean or branch on
   false when the jump is its last use. In a loop, equality with an identity or fixnum constant
   can instead branch on true to an out-of-line return, leaving the loop body straight ahead.
@@ -703,6 +702,11 @@ by a status check, and `setjmp` and `longjmp` are not used.
 The kernel raises in ordinary control flow, so this stays cheap. A handler that never reads its exception is quiet, and
 an error raised while it is innermost builds no exception at all. Under a quiet handler of the same code, a primitive that would
 raise jumps to it directly, popping the record.
+
+A primitive known to fail goes to a shared stub that tries the innermost handler before calling the runtime. The stub
+resumes at a quiet handler at once. For `simple-error` and an index out of bounds it also builds the exception for any
+other handler, if there is room for it and nobody wants a trace. A `value` with nothing in it and a `cond` with no true
+clause need the runtime's message, so there only a quiet handler is resumed directly.
 
 An uncaught error keeps a backtrace when no handler that might catch it is active. The launcher also needs the walk to
 reach `eval-kl`, so that an error of the reader or the checker prints none; a saved program's entry, which `main` calls

@@ -1,7 +1,7 @@
 (namespace stubs
   (export close open)
   (import api arithmetic data (decode build) (emit r machine) encoder foreign jit lower machine
-          primitives runtime scalar (storage state) (value vm type tag)))
+          (inventory prim) primitives runtime scalar (storage state) (value vm type tag)))
 
 \\ All guest bodies and shared stubs run in the adapter's frame.
 \\ Preserve raw FP and HP across the callback boundary. The helpers
@@ -253,21 +253,26 @@
           (emit.jump E #r.cache)
           Entry)))
 
+\\ Probe for a handler, keeping the request in R5 for the primitive.
+(define thrower {(handle build) --> usize --> usize --> usize}
+  E Prim Id ->
+    (let Entry (emit.label E)
+      (do (emit.mov E #r.r5 #r.r1)
+          (lower.throw E Id)
+          (emit.mov E #r.r1 #r.r5)
+          (emit.bind E (emit.branch E) Prim)
+          Entry)))
+
 (define publish {(handle state) --> (handle build) --> boolean}
   VM E ->
     (let _ (adapter E)
          Failed (failure E)
          Unwind (unwind E Failed)
-         \\ A failed address check always raises. Share the handler
-         \\ probe and retain the request in R5 for the full helper.
-         Bounds (emit.label E)
-         _ (emit.mov E #r.r5 #r.r1)
-         _ (lower.throw E 0 true)
-         _ (emit.mov E #r.r1 #r.r5)
-         ToPrim (emit.branch E)
          Append (append E)
          Prim (helper E Unwind (ffi.callback (fn primitives.primitive)))
-         _ (emit.bind E ToPrim Prim)
+         Bounds (thrower E Prim #prim.get-address)
+         Raise (thrower E Prim #prim.simple-error)
+         Quiet (thrower E Prim #prim.value)
          Alloc (helper E Unwind (ffi.callback (fn runtime.alloc)))
          Words (words E Unwind)
          Equal (equal E)
@@ -284,6 +289,8 @@
                (state.native-bytes-> VM (emit.size E))
                (state.unwind-> VM (emit.resolve E Unwind))
                (state.bounds-> VM (emit.resolve E Bounds))
+               (state.raise-> VM (emit.resolve E Raise))
+               (state.quiet-> VM (emit.resolve E Quiet))
                (state.append-stub-> VM (emit.resolve E Append))
                (state.primitive-> VM (emit.resolve E Prim))
                (state.alloc-> VM (emit.resolve E Alloc))

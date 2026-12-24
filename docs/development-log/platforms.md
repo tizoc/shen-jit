@@ -987,3 +987,40 @@ leaves without a frame, and decoding with the opcode already read, did not
 measurably help. No change
 after the merge caused this: every version since 20 December was slower than
 0.21 here, and later ones less so.
+
+## Machine code against 0.21 (2026-12-24, Apple M3 Max)
+
+Loading `datalog`, `http` and `smt` compiled the same 2,536 functions as 0.21
+into 3% more ARM64 instructions, 696 thousand against 676. Disassembling all of
+them in both runtimes and counting by kind showed two causes, and a third in
+tuple patterns.
+
+- Every `simple-error` held the whole search for a handler, some 60
+  instructions, at 273 sites. So did each failing `value` and each `cond` with
+  no true clause, in a shorter form, at 506 sites. They now go through stubs
+  shared with failed bounds checks. Raising is as fast as before.
+- Masks with the sign bit and the lowest ones, which check a vector's type and
+  length at once, took three instructions to build. ARM64 encodes them in one.
+- A tag test, as `tuple?` in a pattern, copied its operand and checked the
+  type and the length apart. It now makes the check that fixed reads make.
+
+The same load now makes 666 thousand instructions. Matching a tuple of twelve
+went from 1.12 to 0.94 times 0.21's time. Medians of 12 loads, as CPU time
+against 0.21:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Startup | 1.24 | 1.21 |
+| `datalog` | 1.14 | 1.13 |
+| `http` | 1.15 | 1.13 |
+| `smt` | 1.14 | 1.14 |
+
+In samples of a `datalog` load, compiled Shen now takes 61.1 ms against 62.0.
+What is left is in the runtime: 1.8 ms more in compiling, 1.3 in installing
+code, 0.9 in collecting, and most of the rest in primitives and symbols, where
+only looking a symbol up in its table reaches 1.7 ms, with the same algorithm
+as C's.
+
+Matching strings with `@s` stays at 1.06. Its test for an empty string becomes
+a boolean that is then tested, in both runtimes, since the lowerer does not
+thread a jump through a constant. That was left, as only these patterns do it.

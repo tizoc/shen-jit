@@ -1,6 +1,6 @@
 (namespace lower
-  (export arg args arity? constant continue flush forget helper here indirect literal load op
-          operand point quiet register reload reload-slots request self? slow slow-prims? source spill
+  (export arg args arity? constant continue failing flush forget helper here indirect literal load op
+          operand point register reload reload-slots request self? slow slow-prims? source spill
           store store-operand throw victim vm)
   (import allocate arithmetic bindings (decode build) dict (emit r machine) encoder heap
           interrupt (inventory op prim) isolates jit liveness objects patch primitives runtime scalar
@@ -285,11 +285,27 @@
           (store E (vm.load P 1) #r.r0)
           true)))
 
-(define quiet {(handle build) --> usize}
-  E -> (throw E 0 false))
+\\ The stub for a primitive that is known to fail. Each looks for a
+\\ handler that needs no more than the exception, and otherwise goes
+\\ on to the full primitive.
+(define failing {usize --> usize}
+  Id -> (cases (= Id #prim.simple-error) (usize.of #state.raise)
+               (or (= Id #prim.value) (= Id #prim.raise-cond)) #state.quiet
+               (or (= Id #prim.get-address) (= Id #prim.set-address)) #state.bounds
+               true #state.primitive))
 
-(define throw {(handle build) --> usize --> boolean --> usize}
-  E P Bounds ->
+(define fail {(handle build) --> usize --> boolean}
+  E P ->
+    (let Id (vm.load P 2)
+         N (vm.load P 3)
+      (and (args (build.base E) P 0 N)
+           (do (request E (failing Id) Id N)
+               (store E (vm.load P 1) #r.r0)
+               true))))
+
+\\ Only these stubs contain this probe, with the arguments in state.args.
+(define throw {(handle build) --> usize --> usize}
+  E Id ->
     (let Used (wrap+ (usize.of #state.bases) #space.handlers #space.count)
          _ (vm E #r.r1 Used)
          Empty (emit.eq-imm E #r.r1 0)
@@ -303,7 +319,7 @@
       (do (set E #state.exception #value.vm.nil)
           (catch E Used)
           (here E Loud)
-          (if (or Bounds (> P 0)) (observed E P Used) (usize.of 0))
+          (if (= Id #prim.value) (usize.of 0) (observed E (= Id #prim.get-address) Used))
           (here E Empty))))
 
 (define catch {(handle build) --> usize --> usize}
@@ -320,8 +336,8 @@
 
 \\ Match trace.caught? before allocating the exception. A trace,
 \\ collection or invalid message requires the full primitive path.
-(define observed {(handle build) --> usize --> usize --> usize}
-  E P Used ->
+(define observed {(handle build) --> boolean --> usize --> usize}
+  E Index Used ->
     \\ A null catch target returns through shen_call's adapter. The
     \\ regular unwinder handles this boundary instead of jumping to zero.
     (let _ (emit.load E #r.r4 #r.r2 8)
@@ -336,9 +352,8 @@
          Full (emit.above-limit E #r.r0 #state.limit-hp)
          \\ In the bounds stub a vector read has already failed. Only
          \\ its index can be at fault. The first miss installs the template.
-         Index (= P 0)
-         _ (if Index (vm E #r.r0 #state.args) (operand E #r.r0 (vm.load P 4)))
-         _ (if Index (emit.load E #r.r0 #r.r0 0) (usize.of 0))
+         _ (vm E #r.r0 #state.args)
+         _ (emit.load E #r.r0 #r.r0 0)
          _ (emit.and-bits E #r.r4 #r.r0 7)
          Other (emit.ne-imm E #r.r4 #tag.object)
          _ (emit.load E #r.r4 #r.r0 (wrap- 0 #tag.object))
@@ -640,7 +655,7 @@
              (= Prim #prim.float)
                (let _ (operand E #r.r0 (vm.load P 4))
                     Other (allocate.miss E 7 #tag.object)
-                    Bad (allocate.header E #type.float)
+                    Bad (allocate.header E #r.r0 #type.float)
                  (do (decode.queue E #decode.slow.primitive P Other Bad 0 0 0)
                      (store E (vm.load P 1) #r.r0)
                      true))
@@ -648,10 +663,8 @@
              (= Prim #prim.hash) (hash E P)
              (and (>= Prim #prim.bswap32) (<= Prim #prim.ctz)) (bits E P Prim)
              (= Prim #prim.quietp) (quiet-test E P)
-             (and (= Prim #prim.simple-error) (= (vm.load P 3) 1))
-               (do (throw E P false) (slow E P))
-             (= Prim #prim.raise-cond)
-               (do (quiet E) (slow E P))
+             (or (= Prim #prim.raise-cond)
+                 (and (= Prim #prim.simple-error) (= (vm.load P 3) 1))) (fail E P)
              (and (= Prim #prim.eq) (= (vm.load P 3) 2)
                   (or (> (arithmetic.identity E (vm.load P 4)) 0)
                       (> (arithmetic.identity E (vm.load P 5)) 0)))

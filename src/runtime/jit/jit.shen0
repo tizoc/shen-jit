@@ -200,14 +200,12 @@
                     true #tag.object)
       (allocate.mask-miss E R (if (= Id #prim.pvarp) 255 7) Tag)))
 
-\\ R3 holds the checked vector header. Exclude an empty vector
-\\ before loading slot zero. The tag operand can itself be a slot.
-(define tagged {(handle build) --> usize --> usize --> boolean}
-  E P K ->
-    (and (decode.fix E (allocate.header E #type.vector) K)
-         (do (emit.shift-right E #r.r3 #r.r3 8)
-             (decode.fix E (emit.eq-imm E #r.r3 0) K))
-         (let _ (emit.load E #r.r0 #r.r0 (wrap- 8 #tag.object))
+\\ Exclude an empty vector before loading slot zero. The tag operand
+\\ can itself be a slot.
+(define tagged {(handle build) --> usize --> usize --> usize --> boolean}
+  E P R K ->
+    (and (decode.fix E (allocate.short E R 1 127) K)
+         (let _ (emit.load E #r.r0 R (wrap- 8 #tag.object))
               X (vm.load P 5)
               Tag (arithmetic.identity E X)
               Miss (if (> Tag 0) (emit.ne-imm E #r.r0 Tag)
@@ -218,14 +216,12 @@
 \\ a fixed read of element zero. Only a boxed length needs the helper.
 (define vector {(handle build) --> usize --> usize --> usize --> boolean}
   E P R K ->
-    (let _ (emit.load E #r.r1 R (wrap- 0 #tag.object))
-         _ (emit.offset E #r.r1 #r.r1 (wrap- 0 (value.header #type.vector 1)))
-         Sign (shl (usize.of 1) 63)
-      (and (decode.fix E (encoder.op E #machine.bits-set #r.r1 (bit-or Sign 127) 0) K)
-           (let _ (emit.load E #r.r0 R (wrap- 8 #tag.object))
-                Boxed (allocate.miss E 3 0)
-             (and (decode.fix E (encoder.op E #machine.bits-set #r.r0 Sign 0) K)
-                  (> (decode.queue E #decode.slow.vector P Boxed 0 0 0 0) 0))))))
+    (and (decode.fix E (allocate.short E R 1 127) K)
+         (let _ (emit.load E #r.r0 R (wrap- 8 #tag.object))
+              Boxed (allocate.miss E 3 0)
+              Negative (encoder.op E #machine.bits-set #r.r0 (shl (usize.of 1) 63) 0)
+           (and (decode.fix E Negative K)
+                (> (decode.queue E #decode.slow.vector P Boxed 0 0 0 0) 0)))))
 
 \\ Leave a checked pair in CACHE for the following field. The first
 \\ field can go straight to a kept register with its usual frame home.
@@ -273,11 +269,9 @@
                        (cases (> Read 0)
                                 (do (first-field E R Read) true)
                               (= Id #prim.vectorp) (vector E P R K)
-                              (or (= Id #prim.pointerp) (= Id #prim.stringp)
-                                  (= Id #prim.absvectorp) (= Id #prim.taggedp))
-                                (do (if (= R #r.r0) (usize.of 0) (emit.mov E #r.r0 R))
-                                    (if (= Id #prim.taggedp) (tagged E P K)
-                                        (decode.fix E (allocate.header E (allocate.type Id)) K)))
+                              (= Id #prim.taggedp) (tagged E P R K)
+                              (or (= Id #prim.pointerp) (= Id #prim.stringp) (= Id #prim.absvectorp))
+                                (decode.fix E (allocate.header E R (allocate.type Id)) K)
                               true true)))))
 
 \\ hd and tl often occur together. Carry the successful check for
