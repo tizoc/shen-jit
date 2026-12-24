@@ -200,6 +200,7 @@
 (define homes {(handle build) --> boolean}
   E -> (let X86 (= (usize.of #outgoing.sysv) 1)
             _ (assign E)
+            Loop (or (> (build.homes E) 0) (= (build.tail E) 2))
             Saved (if X86 (usize.of 2) 6)
             Borrow (and (> (build.homes E) 0) (= (build.caller E) 0)
                         (> (build.integers E) (registers 0)))
@@ -230,7 +231,7 @@
              (build.ranges-> E 0)
              (build.refresh-> E 0)
              (build.resume-> E 0)
-             (if (and Resident (> (build.raw E) 0))
+             (if (and Resident (or Loop (> (build.raw E) 0)))
                  (do (storage.fill (build.fixes E) 0 #jit.leaf 0)
                      (choose E (decode.words E) true 0)
                      (yield E)) (usize.of 0))
@@ -563,15 +564,30 @@
 (define checked-store? {usize --> boolean}
   Op -> (and (>= Op #op.fix-store8) (<= Op #op.fix-store-s32)))
 
-(define combine {usize --> usize --> usize}
-  Mode Op ->
+(define combine {usize --> usize --> boolean --> usize}
+  Mode New Store ->
     (let Old (bit-and Mode #limit.mask)
-         New (units Op)
       (if (or (and (= Old #limit.index) (> New #limit.index))
               (and (> Old #limit.index) (= New #limit.index)))
           #limit.written
           (wrap+ (if (or (< Old #limit.index) (< New Old)) New Old)
-                 (if (or (>= Mode #limit.store) (store? Op)) #limit.store 0)))))
+                 (if (or (>= Mode #limit.store) Store) #limit.store 0)))))
+
+\\ A primitive's tagged index counts too, into a parameter that nothing
+\\ has written so far.
+(define tagged-use {(handle build) --> usize --> usize --> usize}
+  E P N ->
+    (let Id (vm.load P 2)
+         Write (or (= Id #prim.set-u8) (= Id #prim.set-u16) (= Id #prim.set-u32) (= Id #prim.set-f64))
+         Read (or (= Id #prim.u8) (= Id #prim.u16) (= Id #prim.u32) (= Id #prim.s32) (= Id #prim.f64))
+         Slot (if (or Read Write) (vm.load P 4) 0)
+         T (build.fixes E)
+      (if (or (< Slot 2) (>= Slot (wrap+ 2 (decode.field E #code.arity)))) N
+          (let Mode (vm.load T Slot)
+            (if (= Mode #limit.written) N
+                (do (vm.store T Slot (combine Mode (wrap+ #limit.offset (binary.width Id)) Write))
+                    (if (>= Mode #limit.index) N
+                        (do (vm.store T (wrap+ #jit.leaf N) Slot) (wrap+ N 1)))))))))
 
 \\ Reuse the rank scratch as a table by frame slot and a list of first
 \\ accesses. A later write disqualifies the whole slot before selection.
@@ -600,10 +616,11 @@
                                     (and (not Arg)
                                          (or (= Mode #limit.unused) (= (build.refresh E) 0))))
                                   (do (vm.store T Slot #limit.written) N)
-                                true (do (vm.store T Slot (combine Mode Op))
+                                true (do (vm.store T Slot (combine Mode (units Op) (store? Op)))
                                          (if (< Mode #limit.index)
                                              (do (vm.store T (wrap+ #jit.leaf N) Slot) (wrap+ N 1)) N)))) N)
-          (choose E (decode.next P) Straight Count))))
+          (choose E (decode.next P) Straight
+                  (if (= Op #op.prim) (tagged-use E P Count) Count)))))
 
 (define select {(handle build) --> usize --> usize --> usize}
   E I N ->
@@ -814,6 +831,13 @@
 
 \\ The first comparison proves the offset is below the byte length.
 \\ A wider access can then add the width difference without wrapping.
+(define wider {(handle build) --> usize --> usize --> usize --> usize --> usize}
+  E I Units R Bound ->
+    (let Extra (wrap- Units (bit-and (vm.load (build.modes-address E) I) #limit.mask))
+      (if (= Extra 0) 0
+          (do (emit.offset E #r.r3 R Extra)
+              (encoder.op E #machine.ge #r.r3 Bound 0)))))
+
 (define cached {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize --> usize}
   E P Op D A B I ->
     (let Store (store? Op)
@@ -821,10 +845,7 @@
          J (wrap* I 3)
          Bound (saved E (if Store (wrap+ J 2) J) #r.r2)
          Slow (encoder.op E #machine.ge R Bound 0)
-         Extra (wrap- (units Op) (bit-and (vm.load (build.modes-address E) I) #limit.mask))
-         Wide (if (= Extra 0) (usize.of 0)
-                  (do (emit.offset E #r.r3 R Extra)
-                      (encoder.op E #machine.ge #r.r3 Bound 0)))
+         Wide (wider E I (units Op) R Bound)
          Offset (if (scaled? Op) (do (emit.shift-left E #r.r1 R 3) (usize.of #r.r1)) R)
          Base (saved E (wrap+ J 1) #r.r0)
          _ (emit.add E #r.r0 Base Offset)
@@ -1075,29 +1096,29 @@
                                (do (cold.fifth-> Helper (emit.branch E)) true)))
                       true false)))))
 
-(define finish {(handle build) --> usize --> usize --> usize --> usize --> usize --> boolean}
-  E P A B C D ->
-    (and (> (decode.queue E #slow.primitive P A B C D 0) 0)
+(define finish {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize --> boolean}
+  E P A B C D F ->
+    (and (> (decode.queue E #slow.primitive P A B C D F) 0)
          (do (lower.store E (vm.load P 1) #r.r0) true)))
 
-(define read-field {(handle build) --> usize --> usize}
-  E #prim.f64 ->
+(define read-field {(handle build) --> usize --> usize --> usize}
+  E #prim.f64 At ->
     (let _ (emit.offset E #r.r3 #r.hp 16)
          Full (emit.above-limit E #r.r3 #state.limit-hp)
-      (do (emit.load E #r.r1 #r.r0 0)
+      (do (emit.load E #r.r1 #r.r0 At)
           (encoder.op E #machine.store-imm #r.hp 0 (value.header #type.float 0))
           (emit.store E #r.hp 8 #r.r1)
           (emit.offset E #r.r0 #r.hp #tag.object)
           (emit.mov E #r.hp #r.r3)
           Full))
-  E Id ->
-    (do (encoder.op E (read-op Id) #r.r1 #r.r0 0)
+  E Id At ->
+    (do (encoder.op E (read-op Id) #r.r1 #r.r0 At)
         (emit.shift-left E #r.r0 #r.r1 2)
         (if (= Id #prim.s64)
             (do (emit.ashr E #r.r2 #r.r0 2) (emit.ne E #r.r2 #r.r1)) 0)))
 
-(define write-field {(handle build) --> usize --> usize --> usize --> usize --> boolean}
-  E P Id Fraction Outside ->
+(define write-field {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize --> boolean}
+  E P Id At Fraction Outside Wide ->
     (let Float (= Id #prim.set-f64)
          N (binary.width Id)
          _ (lower.operand E #r.r2 (vm.load P 6))
@@ -1111,24 +1132,44 @@
                    (do (encoder.op E #machine.load-byte #r.r3 #r.r2 (wrap- 0 #tag.object))
                        (emit.ne-imm E #r.r3 (value.header #type.float 0))) (usize.of 0))
       (do (if Float (emit.load E #r.r2 #r.r2 (wrap- 8 #tag.object)) (emit.ashr E #r.r2 #r.r2 2))
-          (encoder.op E (write-op Id) #r.r0 0 #r.r2)
+          (encoder.op E (write-op Id) #r.r0 At #r.r2)
           (lower.operand E #r.r0 (vm.load P 4))
-          (finish E P Fraction Outside Invalid Wrong))))
+          (finish E P Fraction Outside Invalid Wrong Wide))))
 
 \\ A tagged index shifted down by two leaves room to add the width.
 (define tagged-access {(handle build) --> usize --> usize --> boolean --> boolean}
   E P Id Write ->
+    (let I (if (= Id #prim.bytes-length) (build.ranges E) (find E (vm.load P 4) 0))
+      (if (< I (build.ranges E)) (tagged-cached E P Id Write I) (tagged-checked E P Id Write))))
+
+(define tagged-cached {(handle build) --> usize --> usize --> boolean --> usize --> boolean}
+  E P Id Write I ->
+    (let _ (lower.operand E #r.r1 (vm.load P 5))
+         Fraction (encoder.op E #machine.bits-set #r.r1 3 0)
+         _ (emit.shift-right E #r.r1 #r.r1 2)
+         J (wrap* I 3)
+         Bound (saved E (if Write (wrap+ J 2) J) #r.r2)
+         Outside (encoder.op E #machine.ge #r.r1 Bound 0)
+         Wide (wider E I (wrap+ #limit.offset (binary.width Id)) #r.r1 Bound)
+         Base (saved E (wrap+ J 1) #r.r0)
+         _ (emit.add E #r.r0 Base #r.r1)
+         At (wrap- (usize.of 8) #tag.object)
+      (if Write (write-field E P Id At Fraction Outside Wide)
+          (finish E P Fraction Outside (read-field E Id At) Wide 0))))
+
+(define tagged-checked {(handle build) --> usize --> usize --> boolean --> boolean}
+  E P Id Write ->
     (and (tagged-base E (vm.load P 4) Write)
          (if (= Id #prim.bytes-length)
-             (do (emit.shift-left E #r.r0 #r.r2 2) (finish E P 0 0 0 0))
+             (do (emit.shift-left E #r.r0 #r.r2 2) (finish E P 0 0 0 0 0))
              (let _ (lower.operand E #r.r1 (vm.load P 5))
                   Fraction (encoder.op E #machine.bits-set #r.r1 3 0)
                   _ (emit.shift-right E #r.r1 #r.r1 2)
                   _ (emit.offset E #r.r3 #r.r1 (binary.width Id))
                   Outside (emit.gt E #r.r3 #r.r2)
                   _ (emit.add E #r.r0 #r.r0 #r.r1)
-               (if Write (write-field E P Id Fraction Outside)
-                   (finish E P Fraction Outside (read-field E Id) 0))))))
+               (if Write (write-field E P Id 0 Fraction Outside 0)
+                   (finish E P Fraction Outside (read-field E Id 0) 0 0))))))
 
 (define tagged-read {(handle build) --> usize --> boolean}
   E P -> (tagged-access E P (vm.load P 2) false))
@@ -1166,4 +1207,4 @@
                             (save E false)
                             (lower.reload E)
                             (lower.operand E #r.r0 (vm.load P 4))
-                            (finish E P Bad Short Fraction Outside)))))))))
+                            (finish E P Bad Short Fraction Outside 0)))))))))

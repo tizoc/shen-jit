@@ -1346,3 +1346,20 @@ division test compares with zero in one instruction.
 
 What is left of heat is one instruction per access: C addresses memory by
 base and index, and this code adds them first.
+
+**Boxed loops checked the buffer at every access.** The C runtime works out
+the base and lengths of a buffer once for a loop, also for the primitives
+with tagged indices. Here only raw operations did so, and `u8` or `f64` in
+an ordinary loop tested the type, read the header and looked for a pointer
+each time. Such a loop now shares the bounds of the raw one, with the same
+refresh after any call that may collect or end a pointer.
+
+| | 0.21 | before | after |
+| --- | ---: | ---: | ---: |
+| boxed matmul | 320 | 381 | 314 |
+| boxed heat | 526 | 649 | 527 |
+
+New cases loop over buffers at both ends, at mixed widths, after a
+collection, after a pointer dies and with exchanged arguments. Leaving out
+the refresh, the wider check, the write limit or the test for a changed
+argument each fails them.
