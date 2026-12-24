@@ -60,7 +60,7 @@ PLANTS = [
      "read before a collection"),
     ("arguments for C that have moved", "ffi/foreign",
      "(if (args (state.base VM) (foreign.desc.base D) 0 N 0 0)",
-     "(if (do (args (state.base VM) (foreign.desc.base D) 0 N 0 0) true)",
+     "(if (let _ (args (state.base VM) (foreign.desc.base D) 0 N 0 0) true)",
      "gives C work memory with values that have moved"),
     # Stored where the collector does not look.
     ("a value in a queue outside the heap", "concurrency/channels",

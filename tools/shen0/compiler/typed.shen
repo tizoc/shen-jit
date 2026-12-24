@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (externals [handle sys.layout define-table jump-table mutable arena arena-record arena-words stack-record ref at bytes closed defstruct err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
-              i64 i8 inc into let-constant main ok pre.array pre.bind pre.destination pre.failure pre.get
+              i64 i8 inc into let-constant let-ok main ok pre.array pre.bind pre.destination pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.record pre.sequence-into pre.success put-byte
               put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t returns-from sequence
               skip slice span stack-bytes stack-i32 u16 u32 u64 u8 usize usize.inc word.t
@@ -32,7 +32,7 @@
                (not (= F main))
                (not (operator? F))
                (= [] (assoc F (value *ops*)))
-               (not (element? F [ffi.callback fn if let jump-table hex let-constant cases cond and or type do]))
+               (not (element? F [ffi.callback fn if let let-ok jump-table hex let-constant cases cond and or type do]))
                (not (element? F (value *builtins*))))
   main [--> i32] _ [] -> 0
   F Type _ _ -> (error "unsupported signature for ~A: ~S" F Type))
@@ -229,6 +229,7 @@
    pre.ok? [[result.t [(protect E) * (protect A)]] --> boolean]
    pre.success [[result.t [(protect E) * (protect A)]] --> (protect A)]
    pre.failure [[result.t [(protect E) * (protect A)]] --> (protect E)]
+   pre.discard [(protect A) --> [(protect B) --> (protect B)]]
    bytes [string --> [slice u8]]
    stack-bytes [number --> [span u8]]
    stack-i32 [number --> [span i32]]

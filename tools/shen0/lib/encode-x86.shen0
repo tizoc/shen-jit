@@ -29,8 +29,8 @@
             (err 1)
             (if (usize.> (usize.wrap+ N 4) (usize.wrap- (length (read-only B)) I))
                 (err 1)
-                (do (branch-le B I N Prefix)
-                    (branch-le B (usize.wrap+ I N) 4 Word))))))
+                (let _ (branch-le B I N Prefix)
+                  (branch-le B (usize.wrap+ I N) 4 Word))))))
 
 (define x-wide {(span u8) --> usize --> i64 --> i64 --> (result.t (i32 * usize))}
   B I Hi Lo -> (x-tail B I 6 (x-three 72 184 Lo) Hi))

@@ -12,10 +12,10 @@
   B I Load Skip ->
     (if (= (usize.bit-and I 3) 0)
         (if (arm-room B I 16)
-            (do (branch-le B I 4 Load)
-                (branch-le B (usize.wrap+ I 4) 4 3943235615)
-                (branch-le B (usize.wrap+ I 8) 4 Skip)
-                (branch-le B (usize.wrap+ I 12) 4 3558866944))
+            (let _ (branch-le B I 4 Load)
+                 _ (branch-le B (usize.wrap+ I 4) 4 3943235615)
+                 _ (branch-le B (usize.wrap+ I 8) 4 Skip)
+              (branch-le B (usize.wrap+ I 12) 4 3558866944))
             (err 1))
         (err 3)))
 
@@ -38,8 +38,8 @@
 (define arm-store-indexed {(span u8) --> usize --> (result.t (i32 * usize))}
   B I ->
     (if (arm-room B I 8)
-        (do (branch-le B I 4 4165011426)
-            (branch-le B (usize.wrap+ I 4) 4 3089266720))
+        (let _ (branch-le B I 4 4165011426)
+          (branch-le B (usize.wrap+ I 4) 4 3089266720))
         (err 1)))
 
 (define arm-keep-left {(span u8) --> usize --> (result.t (i32 * usize))}

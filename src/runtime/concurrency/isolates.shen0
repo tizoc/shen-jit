@@ -415,12 +415,13 @@
                             (sym.cell-> (sym.make P) (bit-or (sym.cell (sym.make P))
                                                              (shl (objects.kind Name N) 56)))
                             (if (publish B (sym.make P))
-                                (do (if Grow (do (symbols.rebuild B) (index B) (i32.of 0))
+                                \\ Growing cannot fail: P is zero without room for both tables.
+                                (do (if Grow (let _ (symbols.rebuild B) _ (index B) (i32.of 0))
                                         (insert B Cap Hash X))
                                     (state.published-count-> B Count)
                                     (state.unindexed-> B 0)
                                     X)
-                                (do (storage.free-symbol B (sym.make P)) #vm.cleared))))
+                                (let _ (storage.free-symbol B (sym.make P)) #vm.cleared))))
       (do (storage.unlock VM 0)
           (if (= Value #vm.cleared) (objects.oom VM) Value))))
 

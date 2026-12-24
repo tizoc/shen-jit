@@ -177,7 +177,7 @@
 (define operand {(handle build) --> usize --> usize --> usize}
   E R X -> (if (= (shr X 31) 0)
                (load E R X)
-               (do (literal E R (bit-and X 2147483647)) (usize.of 1))))
+               (let _ (literal E R (bit-and X 2147483647)) (usize.of 1))))
 
 \\ Use the register in place for a read-only operand.
 (define source {(handle build) --> usize --> usize --> usize}
@@ -808,10 +808,10 @@
             (do (vm E #r.r1 #state.compile-stub)
                 (here E Compiled)
                 (emit.store E #r.r0 (shl #value.proc.entry 3) #r.r1)
-                (captures (build.base E) P 0 N)
-                (emit.offset E #r.r0 #r.r0 #tag.proc)
-                (store E D #r.r0)
-                true)))))
+                (let _ (captures (build.base E) P 0 N)
+                  (do (emit.offset E #r.r0 #r.r0 #tag.proc)
+                      (store E D #r.r0)
+                      true)))))))
 
 \\ A handler occupies two words. The low bit of the saved frame
 \\ index suppresses traces. Only commitment needs a helper call.
@@ -883,8 +883,8 @@
                                 (= (register E S) #r.cache))
                              (do (store E D #r.cache) true)
                            true (do (load E #r.r0 S) (store E D #r.r0) true)))
-      #op.const -> (do (literal E #r.r0 (vm.load P 2))
-                       (store E (vm.load P 1) #r.r0) true)
+      #op.const -> (let _ (literal E #r.r0 (vm.load P 2))
+                     (do (store E (vm.load P 1) #r.r0) true))
       #op.capture -> (do (load E #r.r0 1)
                          (emit.load E #r.r0 #r.r0 (wrap- (shl (wrap+ #clo.caps (vm.load P 2)) 3) #tag.proc))
                          (store E (vm.load P 1) #r.r0) true)

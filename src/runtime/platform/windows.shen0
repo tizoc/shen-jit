@@ -219,12 +219,12 @@
   VM ->
     (if (= (storage.state.listening VM) 0) 0
         (let G (state 0)
-          (do (win.handler (ffi.callback (fn notify)) 0)
-              (lock G)
-              (gate.owner-> G 0)
-              (unlock G 0)
-              (win.close-thread (gate.thread G))
-              (usize.of 0)))))
+          (let _ (win.handler (ffi.callback (fn notify)) 0)
+            (do (lock G)
+                (gate.owner-> G 0)
+                (unlock G 0)
+                (win.close-thread (gate.thread G))
+                (usize.of 0))))))
 
 \\ Only cancel the builder's blocking read. Return 4097 to retry
 \\ through the shared interrupt and isolate checks.

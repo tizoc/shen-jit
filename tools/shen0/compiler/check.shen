@@ -5,7 +5,7 @@
               address array array-view at at-i32 at-usize binary bor branch bxor byte-array bytes construct
               convert eq err fetch ffi ffi.callback first fl* fl+ fl- fl/ fl< fl> float fn-i32 functions halves i32 i64
               inc indirect install into invert known le linux literal local lt main ok pair pre.bind
-              pre.failure pre.get pre.invoke pre.ok? pre.put pre.sequence-into pre.success
+              pre.discard pre.failure pre.get pre.invoke pre.ok? pre.put pre.sequence-into pre.success
               read-le16 read-le32 read-le64 load-le quot read-only readable rem result.t rotl rotr scratch second seq
               sequence shl shr size skip sle slice slt span stack-bytes stack-i32 store sys sys.boot sys.interrupt
               sys.restorer sys.sample sys.worker tag tagged u32 u8 usize usize.inc variant wide word word.t write write-bytes])
@@ -89,7 +89,7 @@
 (define evidence
   X -> literal where (shen-jit.fixnum? X)
   [if _ X Y] -> (stronger (evidence X) (evidence Y))
-  [do _ X] -> (evidence X)
+  [Op _ X] -> (evidence X) where (element? Op [do pre.discard])
   [let _ _ X] -> (evidence X)
   [F X Y] -> (stronger (evidence X) (evidence Y)) where (element? F (arithmetic))
   [F X _] -> (stronger word (evidence X)) where (element? F [rotl rotr])
@@ -257,6 +257,15 @@
   [_ [] byte-array At N] -> [[span u8] [array-view At N]]
   _ -> (error "expected a declared array"))
 
+\\ Failure is an ordinary value here, a result or a boolean flag.
+(define must-use?
+  boolean -> true
+  [result.t _] -> true
+  _ -> false)
+
+(define sequenced
+  [_ A] [T B] -> [T [seq A B]])
+
 (define expression
   [jump-table X [dispatch [] Lo Last Rows] Body] Want Env Ctx ->
     (let T (hd (variable X Env))
@@ -364,8 +373,11 @@
     where (and (element? Fd [1 2]) (string? S))
   [do A B] Want Env Ctx ->
     (let First (expr A [] Env Ctx)
-         Last (expr B Want Env Ctx)
-      [(hd Last) [seq (hd (tl First)) (hd (tl Last))]])
+         _ (if (must-use? (hd First))
+               (error "ignored result.t/boolean value in do; check it or bind _ in let")
+               skip)
+      (sequenced First (expr B Want Env Ctx)))
+  [pre.discard A B] Want Env Ctx -> (sequenced (expr A [] Env Ctx) (expr B Want Env Ctx))
   [let X Value Body] Want Env Ctx ->
     (let V (expr Value [] Env Ctx)
          R (expr Body Want [(binding X (hd V) (hd (tl V)) Env (checker.definitions Ctx)) | Env] Ctx)

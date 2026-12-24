@@ -288,7 +288,7 @@
                _ (sym.cell-> P (bit-or (sym.cell P) (shl (kind Name N) 56)))
             (if (> Count (shr Capacity 1))
                 (if (symbols.prepare VM) X
-                    (do (storage.free-symbol VM P) (runtime.raise VM #vm.nil)))
+                    (let _ (storage.free-symbol VM P) (runtime.raise VM #vm.nil)))
                 (do (symbols.insert (storage.base VM #space.private) (wrap- Capacity 1) Hash X)
                     (state.unindexed-> VM 0)
                     (state.private-count-> VM Count)

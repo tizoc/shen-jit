@@ -648,9 +648,9 @@
             (do (when (and (= Result #vm.cleared) (< (loader.base L) #storage.failed))
                   (storage.release VM (loader.base L) (wrap+ Count Children)))
                 Result))
-          (do (reject L (if (over? (nth Form 2) 255)
-                            #rejection.arity #rejection.malformed))
-              #vm.cleared))))
+          (let _ (reject L (if (over? (nth Form 2) 255)
+                               #rejection.arity #rejection.malformed))
+            #vm.cleared))))
 
 (define build {(handle state) --> value --> usize --> usize --> value}
   VM Form Captures Depth -> (rebuild VM Form Captures Depth 0))

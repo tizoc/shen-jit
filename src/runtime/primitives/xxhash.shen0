@@ -207,6 +207,7 @@
 
 \\ Eight accumulator lanes. Add the raw word to its neighbor and
 \\ the product of the keyed word's halves to its own lane.
+\\ The lanes fill the 64 bytes of A, so none of these stores can fail.
 (define stripe {(span u8) --> (slice u8) --> usize --> usize --> usize --> i32}
   _ _ _ _ 64 -> 0
   A B P K I ->
@@ -215,16 +216,16 @@
          J (bit-xor I 8)
          Left (wrap+ (read-le64 (read-only A) I) (wrap* (low Y) (shr Y 32)))
          Right (wrap+ (read-le64 (read-only A) J) X)
-      (do (branch-le A I 8 (i64.bits-usize Left))
-          (branch-le A J 8 (i64.bits-usize Right))
-          (stripe A B P K (wrap+ I 8)))))
+         _ (branch-le A I 8 (i64.bits-usize Left))
+         _ (branch-le A J 8 (i64.bits-usize Right))
+      (stripe A B P K (wrap+ I 8))))
 
 (define scramble {(span u8) --> usize --> i32}
   _ 64 -> 0
   A I -> (let X (read-le64 (read-only A) I)
               Y (bit-xor (bit-xor X (shr X 47)) (secret (wrap+ 128 I)))
-           (do (branch-le A I 8 (i64.bits-usize (wrap* Y #xx-prime32-1)))
-               (scramble A (wrap+ I 8)))))
+              _ (branch-le A I 8 (i64.bits-usize (wrap* Y #xx-prime32-1)))
+           (scramble A (wrap+ I 8))))
 
 \\ Scramble after each complete 1024-byte block. Always leave
 \\ the final stripe for the separate unaligned secret window.
@@ -242,15 +243,15 @@
 (define long {(slice u8) --> usize}
   B ->
     (let A (stack-bytes 64)
-      (do (branch-le A 0 8 (i64.of #xx-prime32-3))
-          (branch-le A 8 8 (i64.bits-usize (p1 1)))
-          (branch-le A 16 8 (i64.bits-usize (p2 1)))
-          (branch-le A 24 8 (i64.bits-usize (p3 1)))
-          (branch-le A 32 8 (i64.bits-usize (p4 1)))
-          (branch-le A 40 8 (i64.of #xx-prime32-2))
-          (branch-le A 48 8 (i64.bits-usize (p5 1)))
-          (branch-le A 56 8 (i64.of #xx-prime32-1))
-          (stripes A B 0 0)
+         _ (branch-le A 0 8 (i64.of #xx-prime32-3))
+         _ (branch-le A 8 8 (i64.bits-usize (p1 1)))
+         _ (branch-le A 16 8 (i64.bits-usize (p2 1)))
+         _ (branch-le A 24 8 (i64.bits-usize (p3 1)))
+         _ (branch-le A 32 8 (i64.bits-usize (p4 1)))
+         _ (branch-le A 40 8 (i64.of #xx-prime32-2))
+         _ (branch-le A 48 8 (i64.bits-usize (p5 1)))
+         _ (branch-le A 56 8 (i64.of #xx-prime32-1))
+      (do (stripes A B 0 0)
           (merge-lanes (read-only A) 0 (p1 (length B))))))
 
 (define hash3 {(slice u8) --> usize}

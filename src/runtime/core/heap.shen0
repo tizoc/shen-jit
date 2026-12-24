@@ -475,8 +475,8 @@
                     (do (sym.cell-> A (bit-xor Bits (bit-and Bits Mark)))
                         (scan VM (sym.base A) #sym.name #sym.hash)
                         (symbols.insert Base Mask (sym.hash A) X))
-                    (do (storage.free-symbol VM A)
-                        (state.private-count-> VM (wrap- (state.private-count VM) 1)))))))))
+                    (let _ (storage.free-symbol VM A)
+                      (state.private-count-> VM (wrap- (state.private-count VM) 1)))))))))
 
 (define sweep-symbols {(handle state) --> usize --> usize --> usize --> usize --> i32}
   VM Base Mask End I ->

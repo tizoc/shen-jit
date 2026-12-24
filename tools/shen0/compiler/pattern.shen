@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [handle base ... array u8 i64 word.t ref usize read-field write-field construct err first float i32 main make ok pre.bind pre.failure pre.get
+  (externals [handle base ... array u8 i64 word.t ref usize read-field write-field construct err first float i32 main make ok pre.bind pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.success result.t second usize.inc])
   (export scalar? field-width)
 
@@ -14,7 +14,7 @@
 
 (define valid-key?
   T K -> (and (name? K) (not (= K make)) (not (= "%" (pos (str K) 0)))
-              (not (element? (member T K) [pre.get pre.put pre.invoke pre.bind usize.inc pre.ok? pre.success pre.failure result.t]))
+              (not (element? (member T K) [pre.get pre.put pre.invoke pre.bind usize.inc pre.discard pre.ok? pre.success pre.failure result.t]))
               (= [] (assoc (member T K) (value *ops*)))))
 
 (define members

@@ -163,7 +163,9 @@ Shen data. The guest never reads them.
   A literal need not repeat its context. A machine width alone gives
   no information about ownership, signedness or permission to write.
 - `[bind X Kind Value Body]` binds X only in Body. `seq` evaluates both
-  children in order. `branch` evaluates its test and one arm. Only the
+  children in order. Both `do` and the private `pre.discard`, which
+  composition makes of `(let _ A B)`, become a `seq`. Only `do` rejects a
+  boolean or a result as its first child. `branch` evaluates its test and one arm. Only the
   body, last expression or selected arm can inherit tail position.
   `[scratch X [T N] Body]` scopes a zeroed writable span and prevents a
   self transfer across it. N counts elements throughout checking and in

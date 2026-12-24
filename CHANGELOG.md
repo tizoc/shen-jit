@@ -15,11 +15,14 @@ All notable changes to this project are documented in this file. The format is b
   C reference available in a checkout as `build/legacy/c-shen-jit`.
 - Source archives now use `make deps-seed` or an explicit `SHEN0_HOST`.
   The C runtime, SLJIT and xxHash sources remain in the checkout under `legacy/`.
+- In Shen/0, `do` rejects a `boolean` or `result.t` before its last expression, as it can
+  report a failure. Bind it to `_` in a `let` to ignore it.
 - `=` on cyclic or oversized terms now raises the catchable error
   `=: cyclic or oversized term` instead of terminating the process.
 
 ### Added
 
+- `let-ok` in Shen/0 binds the payloads of successful results and returns the first error.
 - Shen/0 executables and shared libraries name their functions, so that a debugger or a crash
   report shows which one trapped. `--strip` leaves the names out.
 - Export integer functions from a closed Shen program with `make closed-library`.

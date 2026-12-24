@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (externals [handle argument at binary branch err first forward ge i32 image into into-capacity known
-              literal local lt pair pre.failure pre.ok? pre.sequence-into pre.success put-byte
+              literal local lt pair pre.discard pre.failure pre.ok? pre.sequence-into pre.success put-byte
               result.t scratch separate sequence size skip slice span static tag u8 usize usize.<
               usize.inc variant wide])
 
@@ -30,6 +30,8 @@
     where (or (> (occurrences pre.ok? Form) 0)
               (> (occurrences pre.success Form) 0)
               (> (occurrences pre.failure Form) 0))
+  [Site Form] -> (error "~S: private discard requires (let _ Value Body)" (site Site))
+    where (> (occurrences pre.discard Form) 0)
   _ -> true)
 
 \\ Match a template against concrete types, with no representation coercions.

@@ -320,7 +320,15 @@ wakes one futex waiter on it.
 - `(let X A Y B Body)` evaluates A once, then B with X in scope, then
   Body with both bindings. Shadowing takes effect after the initializer.
   `(let _ A X B Body)` keeps A's effects without introducing a name.
-  `(do A B C)` evaluates in order and returns the last value.
+  `(do A B C)` evaluates in order and returns the last value. The
+  others must not be a `boolean` or a `result.t`, which often report a
+  failure. Check such a value, or drop it on purpose with `(let _ A B)`.
+- `(let-ok X A Y B Body)` evaluates A, which must be a `result.t`. If it
+  is `(ok V)`, X is bound to V and evaluation continues with B, as in
+  `let`. If it is `(err E)`, the whole expression is `(err E)` and neither
+  B nor Body runs. All initializers and Body must have results with the
+  same error type. Their success types can differ. `_` ignores the
+  payload of a success. See [passing errors on](#passing-errors-on).
 - `if` evaluates only the selected branch. `and` and `or` short-circuit
   left to right. `(not P)` negates a Boolean, equivalent to `(= P false)`.
   An explicit definition named `not` takes precedence.
@@ -461,6 +469,38 @@ of a stronger type.
   context. Match `(:ok X)` or `(:err E)` before reading the payload.
   Ordinary payloads are scalars or value records. The writable prefix
   result below has an additional lifetime contract.
+
+### Passing errors on
+
+`let-ok` runs steps that can fail, each with the payloads of those before
+it. This program normalizes and shifts bytes with two calls to `into`,
+using `normalize` from [byte construction](#byte-construction), and returns 42.
+
+```shen
+(define shift {u8 --> u8} X -> (wrap+ X 1))
+
+(define total {(slice u8) --> (result.t (i32 * i32))}
+  Input ->
+    (let Lines (stack-bytes 8)
+         Shifted (stack-bytes 8)
+      (let-ok Clean (into Lines (normalize Input))
+              Moved (into Shifted (map (fn shift) Clean))
+        (if (< 1 (length Moved)) (ok (i32.from-u8 (at Moved 1))) (err 7)))))
+
+(define main {i32 --> i32}
+  _ -> (let Input (stack-bytes 3 [13 10 41])
+         (value-of (total Input))))
+
+(define value-of {(result.t (i32 * i32)) --> i32}
+  (:ok N) -> N
+  (:err Code) -> Code)
+```
+
+A span in a payload keeps its borrow, so Clean and Moved cannot outlive
+`total`. `let-ok` needs a known result type, as `ok` and `err` do. A
+function's body has one, and `(type E (result.t (i32 * usize)))` gives one
+to an initializer. The body is in tail position. The compiler expands
+`let-ok` to a tag test and an ordinary `let`.
 
 ### Checked jump tables
 

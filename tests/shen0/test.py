@@ -14,6 +14,7 @@ import modules
 import x86
 import handles
 import contexts
+import control
 import flow
 import sequences
 import scratch
@@ -239,7 +240,8 @@ def private_forms(root):
     manifest.write_text('(pre.program app)\n(source app "main.shen" dep)\n(source dep "dep.shen")')
     (root / "main.shen").write_text("(define main {i32 --> i32} N -> N)")
     dep = root / "dep.shen"
-    for op, reason in [("pre.success", b"private result"), ("pre.sequence-into", b"private sequence")]:
+    for op, reason in [("pre.success", b"private result"), ("pre.sequence-into", b"private sequence"),
+                       ("pre.discard", b"private discard")]:
         form = f"(define forge {{i32 --> i32}} N -> ({op} N))"
         dep.write_text(form)
         for args in [("analyze.shen", "--program", "linux-arm64", manifest),
@@ -320,6 +322,7 @@ if __name__ == "__main__":
         x86.run()
         handles.run()
         contexts.run()
+        control.run()
         storage.run()
         records.run()
         region.run()

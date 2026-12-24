@@ -2,6 +2,38 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Passing errors on in Shen/0, and results that must be used (2026-12-24, Apple M3 Max)
+
+Chaining calls that return a `result.t` took a nested `match` or a helper
+per step, and `do` dropped a failed result or a false boolean without a
+word. `let-ok` now binds the payload of each success and returns the first
+error, and `do` rejects a boolean or a result before its last expression.
+`(let _ A B)` drops one on purpose.
+
+Composition expands `let-ok` to the existing tag test and a `let`, so the
+checker and the emitters have nothing new to know. `(let _ A B)` used to
+become `do`, which would have rejected it too. It now becomes a private
+form that gives the same code. The error type of every step must be the
+same: there is no conversion between them.
+
+The rule found 26 places in the runtime and the x86-64 encoder, and four
+in the ARM64 one. None was a bug. In most, an earlier check rules the
+failure out: the encoders test for room first, and promotion reserves room
+for every symbol before it rebuilds the table. The rest are on a path that
+already fails, or do optional work. They now use `let _`, with a comment
+where the reason is not plain. The encoder files also run in the host, as
+Shen, so they cannot use `let-ok`. One mistake planted for `check-values`
+dropped a boolean, and the compiler rejects it before that check runs.
+
+A checker error in code after a jump table used to stop the compiler with
+a partial function in its search for the source line, as the arms it
+generates have none. Such an error is now reported.
+
+All 20 runtime images, over four targets, are byte for byte as before.
+Compiling the runtime takes 0.954 s for macOS ARM64, from 0.948 s, and
+0.980 s for Linux x86-64, from 0.981 s: medians of 10 interleaved rounds,
+within their noise.
+
 ## Function names in Shen/0 shared libraries (2026-12-23)
 
 Shared libraries listed only their exports, so a macOS crash report gave

@@ -1,8 +1,8 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (use shen0.expansion => macros)
-  (externals [layout words jump-table bit-and bit-or bit-xor closed constant cycle enum hex into let-constant linux macos windows missing pre.program
-              pre.sequence-into put-byte shen.x.namespace shen0.machine skip source
+  (externals [layout words jump-table bit-and bit-or bit-xor closed constant cycle enum err hex into let-constant let-ok linux macos windows missing pre.discard
+              pre.failure pre.ok? pre.program pre.sequence-into pre.success put-byte shen.x.namespace shen0.machine skip source
               stack-bytes wrap* wrap+])
   (export shared-build basename read-source read-input hex-value source-profile)
 
@@ -52,7 +52,7 @@
 
 (define poly?
   [stack-bytes _ _] -> true
-  [Op | _] -> true where (element? Op [jump-table cases cond and or into hex let-constant])
+  [Op | _] -> true where (element? Op [jump-table cases cond and or into hex let-constant let-ok])
   [let X _ _] -> true where (= X (intern "_"))
   [let | Args] -> true where (not (= (length Args) 3))
   [Op | Args] -> true where (and (associative? Op) (not (= (length Args) 2)))
@@ -98,12 +98,31 @@
     (error "~S: stack-bytes requires a literal size in 0..256" (at-node Site Node))
   Op X V Body _ -> (join-syntax [Op X V Body] (nth 2 V)))
 
+\\ A successful payload is a local of its own. A failure is wrapped
+\\ again, since the two results can differ in their success type.
+(define ok-let
+  [X At] V Body ->
+    (let R (fresh-parameter [X (hd V) (hd Body)])
+         Part (/. Op (join-syntax [[Op At] [R At]] At))
+         Yes (if (= X (intern "_"))
+                 Body
+                 (join-syntax [[let At] [X At] (Part pre.success) Body] (nth 2 V)))
+         No (join-syntax [[err At] (Part pre.failure)] (nth 2 V))
+         Test (join-syntax [[if At] (Part pre.ok?) Yes No] (nth 2 V))
+      (join-syntax [[let At] [R At] V Test] (nth 2 V))))
+
 \\ An ignored binding sequences its initializer without adding a name,
-\\ a stack slot or a new lifetime to the environment.
+\\ a stack slot or a new lifetime to the environment. Unlike do, it
+\\ may drop a boolean or a result.
 (define nested
   [let X V Y W | More] Op Site -> (nested [let X V [let Y W | More]] Op Site)
+  [let-ok X V Y W | More] Op Site -> (nested [let-ok X V [let-ok Y W | More]] Op Site)
+  [let-ok [X At] V Body] Op Site ->
+    (ok-let [X At] V (nested Body Op Site))
+    where (or (variable? X) (= X (intern "_")))
+  [let-ok [_ At] _ _] _ Site -> (error "~S: expected a variable in let-ok" (at-node Site At))
   [let [X At] V Body] Op Site ->
-    (join-syntax [[do At] V (nested Body Op Site)] (nth 2 V))
+    (join-syntax [[pre.discard At] V (nested Body Op Site)] (nth 2 V))
     where (= X (intern "_"))
   [let [X At] V Body] Op Site ->
     (init-let Op [X At] V (nested Body Op Site) Site)
@@ -165,7 +184,7 @@
   X N [jump-table V | Rows] ->
     [jump-table (replace-constant X N V) | (constant-arms X N Rows)]
   X N [Op | Args] -> [Op | (constant-bindings X N Args)]
-    where (element? Op [let let-constant])
+    where (element? Op [let let-constant let-ok])
   X N E -> (map (/. A (replace-constant X N A)) E) where (cons? E)
   _ _ E -> E)
 
@@ -221,6 +240,11 @@
   [[let _] | Args] Node Site ->
     (error "~S: expected binding pairs and a body in let" (at-node Site Node))
     where (not (= (length Args) 3))
+  [[let-ok At] | Args] _ Site ->
+    (nested [let-ok | Args] [let-ok At] Site)
+    where (and (>= (length Args) 3) (= (shen-jit.bit-and (length Args) 1) 1))
+  [[let-ok _] | _] Node Site ->
+    (error "~S: expected binding pairs and a body in let-ok" (at-node Site Node))
   [[Op At] A B C | Rest] Node _ ->
     (left-fold Op At Node A [B C | Rest])
     where (element? Op [+ *])

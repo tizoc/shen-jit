@@ -249,11 +249,12 @@
                 #value.vm.cleared
                 (do (plan.base-> P Base)
                     (commit P 0)
-                    (if (> (state.published-count VM)
-                           (shr (storage.used VM #space.published) 1))
-                        (symbols.rebuild VM) true)
-                    (when Borrow
-                      (code.native-> (code.make (value.ptr (move P Code)))
-                                     (code.native (code.make (value.ptr Reused)))))
-                    (move P Root))))
+                    \\ This cannot fail: reserve made room for every symbol.
+                    (let _ (if (> (state.published-count VM)
+                                  (shr (storage.used VM #space.published) 1))
+                               (symbols.rebuild VM) true)
+                      (do (when Borrow
+                            (code.native-> (code.make (value.ptr (move P Code)))
+                                           (code.native (code.make (value.ptr Reused)))))
+                          (move P Root))))))
           #value.vm.cleared)))

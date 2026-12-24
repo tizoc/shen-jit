@@ -159,6 +159,22 @@ into a single byte loop writing directly into `Output` and returns an explicit
 `(result.t (i32 * (span u8)))` (Shen/0 has no exceptions or unwinding), where `Written` is a scoped
 span over just the initialized prefix.
 
+A function with several such steps can pass the first error on with `let-ok`, which binds what each
+success holds and returns the error of the first failure without running the rest:
+
+```shen
+(define total {(slice u8) --> (result.t (i32 * i32))}
+  Input ->
+    (let Lines (stack-bytes 8)
+         Shifted (stack-bytes 8)
+      (let-ok Clean (into Lines (normalize Input))
+              Moved (into Shifted (map (fn shift) Clean))
+        (if (< 1 (length Moved)) (ok (i32.from-u8 (at Moved 1))) (err 7)))))
+```
+
+`do` refuses to drop a result or a boolean, so a failure is not ignored by accident. Write
+`(let _ (try-it X) Body)` to ignore one on purpose.
+
 The alias checker also reasons about overlap. Because `normalize` consumes at least as many bytes as
 it writes, **in-place** transformation `(into Input (normalize Input))` compiles cleanly. By
 contrast, mapping a byte function in place with `(into Buf (map (fn upper) Buf))` is rejected at

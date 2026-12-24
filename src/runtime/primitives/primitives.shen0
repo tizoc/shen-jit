@@ -268,7 +268,7 @@
          Slot (wrap+ #state.bases To)
          Original (vm.load (state.base VM) Slot)
          Dest (if (= To #space.from) Fresh (wrap+ Fresh (wrap- Original Old)))
-      (cases (= Fresh 0) (do (heap.collect VM 0) false)
+      (cases (= Fresh 0) (let _ (heap.collect VM 0) false)
              true (do (vm.store (state.base VM) Slot Dest)
                       (if (heap.collect VM 0)
                           (let Window (wrap- (state.limit-hp VM) (state.hp VM))

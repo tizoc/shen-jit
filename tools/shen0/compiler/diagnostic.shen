@@ -13,9 +13,12 @@
 (define site
   [Path N A B | _] -> [Path N A B])
 
+\\ Code that a rewrite generated, such as the arms of a jump table, has
+\\ no reader node. An expression inside it is not found.
 (define find-node
   E Form Node -> Node where (shen-jit.same? E Form)
-  E Form [_ _ | Kids] -> (find-child E Form Kids))
+  E Form [_ _ | Kids] -> (find-child E Form Kids)
+  _ _ [] -> [])
 
 (define find-child
   E [X | Xs] [Node | Ns] ->

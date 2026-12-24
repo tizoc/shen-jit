@@ -72,9 +72,9 @@
          X (vm.load (state.raw-fp (state.make VM)) (wrap+ I 2))
       (if (= T #ctype.double)
           (if (numbers.number? X)
-              (do (put (state.make VM) (if (= (usize.of #outgoing.windows) 1) I (wrap+ #words Doubles))
-                       (usize.bits-float (numbers.value X)))
-                  (args VM D (wrap+ I 1) N Words (wrap+ Doubles 1)))
+              (let _ (put (state.make VM) (if (= (usize.of #outgoing.windows) 1) I (wrap+ #words Doubles))
+                          (usize.bits-float (numbers.value X)))
+                (args VM D (wrap+ I 1) N Words (wrap+ Doubles 1)))
               (reject (state.make VM) X (bytes " is not a number")))
           \\ A later string may move the conversion buffer. Resolve
           \\ string offsets only after all argument copies are complete.
