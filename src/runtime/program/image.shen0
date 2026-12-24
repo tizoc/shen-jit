@@ -158,15 +158,18 @@
 (define trusted? {(ref saved) --> boolean}
   S -> (= (saved.trusted S) 1))
 
-(define relocate {(ref saved) --> value --> value}
-  S X ->
-    (let VM (state.make (saved.vm S))
+\\ The bundled image has over a hundred thousand words. Keep the bases in
+\\ registers, and do as value.pointer? without a call or a branch: the low
+\\ bit of tags 1, 3, 5 and 6 differs from the conjunction of the other two.
+(define relocate {usize --> usize --> usize --> usize --> usize --> i32}
+  _ _ _ _ 0 -> 0
+  Moving Objects Symbols P N ->
+    (let X (vm.load P 0)
          Kind (shr X 61)
-         Offset (bit-and X #offset)
-      (cases (not (value.pointer? X)) X
-             (= Kind 0) (wrap+ (saved.moving S) Offset)
-             (= Kind 1) (wrap+ (storage.base VM #space.objects) Offset)
-             true (wrap+ (storage.base VM #space.symbols) Offset))))
+      (do (when (= (bit-and (bit-xor X (bit-and (shr X 1) (shr X 2))) 1) 1)
+            (vm.store P 0 (storage.promoted (wrap+ (bit-and X #offset)
+                                                   (cases (= Kind 0) Moving (= Kind 1) Objects true Symbols)))))
+          (relocate Moving Objects Symbols (heap.after P 1) (wrap- N 1)))))
 
 (define value {(ref saved) --> usize --> value --> value}
   S Index X ->
@@ -175,6 +178,12 @@
          Offset (bit-and X #offset)
          Tag (value.tag X)
       (cases (value.fix? X) X
+             (trusted? S)
+               (if (value.pointer? X)
+                   (wrap+ Offset (cases (= Kind 0) (saved.moving S)
+                                        (= Kind 1) (storage.base VM #space.objects)
+                                        true (storage.base VM #space.symbols)))
+                   X)
              (= Tag #value.tag.special)
                (if (or (<= X #vm.cleared) (= (bit-and X 255) #value.vm-pvar-tag)) X #value.tag.header)
              (= Kind 2)
@@ -312,13 +321,10 @@
 (define fields {(ref saved) --> usize --> value --> usize --> usize --> boolean}
   _ _ _ _ 0 -> true
   S Index Dest I N ->
-    (let Trusted (trusted? S)
-         X (vm.load Dest I)
-         V (if Trusted (relocate S X) (value S Index X))
-      (and (or Trusted
-               (and (not (= V #value.tag.header))
-                    (or (not (storage.permanent? (state.make (saved.vm S)) Dest))
-                        (fixed? (state.make (saved.vm S)) V))))
+    (let V (value S Index (vm.load Dest I))
+      (and (not (= V #value.tag.header))
+           (or (not (storage.permanent? (state.make (saved.vm S)) Dest))
+               (fixed? (state.make (saved.vm S)) V))
            (do (vm.store Dest I (storage.promoted V))
                (fields S Index Dest (wrap+ I 1) (wrap- N 1))))))
 
@@ -412,6 +418,19 @@
            (raw S Dest H Owner)
            (objects S Index (wrap+ Dest Size) (wrap- Left Size) Owner))))
 
+\\ The same for a trusted image. Only an object with a header has raw words.
+(define trusted {(ref saved) --> usize --> usize --> usize --> usize --> usize --> value --> boolean}
+  _ _ _ _ _ 0 _ -> true
+  S Moving Objects Symbols Dest Left Owner ->
+    (let H (vm.load Dest 0)
+      (if (value.header? H)
+          (let Size (shl (value.words H) 3)
+            (do (relocate Moving Objects Symbols (heap.after Dest (value.first H)) (value.count H))
+                (and (raw S Dest H Owner)
+                     (trusted S Moving Objects Symbols (wrap+ Dest Size) (wrap- Left Size) Owner))))
+          (do (relocate Moving Objects Symbols Dest 2)
+              (trusted S Moving Objects Symbols (wrap+ Dest 16) (wrap- Left 16) Owner)))))
+
 (define copy {(slice u8) --> usize --> usize --> usize --> i32}
   _ End End _ -> 0
   B I End Dest -> (do (vm.store Dest 0 (read-le64 B I))
@@ -444,13 +463,19 @@
          Objects (storage.base VM #space.objects)
          Program (wrap- (saved.heap S) (saved.program S))
          Heap (wrap- (saved.roots S) (saved.heap S))
-      (and (index Objects S Index (saved.program S) (saved.heap S))
-           (index (saved.moving S) S Index (saved.heap S) (saved.roots S))
+         Moving (saved.moving S)
+         Symbols (storage.base VM #space.symbols)
+      (and (or (trusted? S)
+               (and (index Objects S Index (saved.program S) (saved.heap S))
+                    (index Moving S Index (saved.heap S) (saved.roots S))))
            (symbols Names S Index First 1 0)
            (tables B S Index At)
-           (objects S Index (saved.moving S) Heap #owner.owned)
-           (objects S Index Objects Program #owner.program)
-           (cells? VM 0)
+           (if (trusted? S)
+               (and (trusted S Moving Objects Symbols Moving Heap #owner.owned)
+                    (trusted S Moving Objects Symbols Objects Program #owner.program))
+               (and (objects S Index Moving Heap #owner.owned)
+                    (objects S Index Objects Program #owner.program)
+                    (cells? VM 0)))
            (constants? VM 0))))
 
 \\ One zero-filled byte per word in the builder's as yet unused

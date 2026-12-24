@@ -943,3 +943,19 @@ now saves its own, and restores stay shared. Loading `datalog` went from 1.21
 to 1.15 and `smt` from 1.22 to 1.16, and startup from 1.36 to 1.31, for 10 KB
 more code in the runtime. Restoring inline too added another 13 KB and loaded
 no faster.
+
+**Relocating the bundled image in one loop.** Trusted images already skipped
+the checks, but each word still went through the code that makes them, and
+the loader still built the index of objects that only they read. They now
+have a loop of their own, with the three bases in registers and no branch on
+the tag. Startup went from 1.36 to 1.25 alone. This answers most of the
+millisecond left unexplained in "Trusting the bundled image at startup". The
+rest is thin: about 0.35 ms more in the image, 0.15 ms in compiling, and
+small runtime functions. `value.pointer?` itself without branches gained
+nothing measurable over this, and hid from `make check-values` that a word
+which fails the test holds no value.
+
+Skipping the unmapping of the heap at exit saved 0.1 ms of CPU at startup and
+0.6 to 1.3 ms after a load, but no wall time, as the kernel then does the same work.
+Skipping `runtime.close` as well would also have stopped the destructors of
+loaded C libraries on Linux, where the launcher leaves through `exit_group`.
