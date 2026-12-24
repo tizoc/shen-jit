@@ -883,13 +883,12 @@
     (let Negative (> (shr Bits 63) 0)
          Magnitude (if Negative (wrap- (usize.of 0) Bits) Bits)
          At (wrap+ (length Prefix) (if Negative 1 0) (numbers.digits Magnitude))
-         S (objects.new VM #type.string (wrap+ At (length Suffix)))
-      (if (= S #vm.cleared) S
-          (do (message.copy S 0 Prefix 0 (length Prefix))
-              (when Negative (objects.put S (length Prefix) 45))
-              (numbers.write S Magnitude (wrap- At 1))
-              (message.copy S At Suffix 0 (length Suffix))
-              (runtime.raise VM S)))))
+      (let-value S (objects.new VM #type.string (wrap+ At (length Suffix)))
+        (do (message.copy S 0 Prefix 0 (length Prefix))
+            (when Negative (objects.put S (length Prefix) 45))
+            (numbers.write S Magnitude (wrap- At 1))
+            (message.copy S At Suffix 0 (length Suffix))
+            (runtime.raise VM S)))))
 
 \\ Double calls are leaves. The helper resolves a foreign procedure's
 \\ address and returns through the same native frame as other helpers.

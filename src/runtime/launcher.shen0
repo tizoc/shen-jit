@@ -2,7 +2,7 @@
 (input "platform")
 (host-macros "src/runtime/syntax.shen"
   (if-embedded standalone) (if-builder builder) (if-static dynamic)
-  (when on-true) (unless on-false)
+  (when on-true) (unless on-false) (let-value bind-value)
   (with-lock lock) (with-write write) (with-roots roots)
   (define-emitter emitter) callbacks rex modrm)
 

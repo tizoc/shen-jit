@@ -236,15 +236,14 @@
 
 (define grow {(handle state) --> usize --> value}
   VM N ->
-    (let Fresh (objects.fresh VM #type.vector (shl N 1))
-      (if (= Fresh #vm.cleared) Fresh
-          (let D (primitives.arg VM 0)
-               P (wrap+ (value.ptr (data.get D #table.buckets)) 8)
-               Size (shl N 1)
-            (do (storage.fill (value.ptr Fresh) 1 (wrap+ Size 1) #vm.nil)
-                (rehash VM P (heap.after P N) #vm.nil (wrap+ (value.ptr Fresh) 8) (wrap- Size 1))
-                (table.buckets-> (table.make (value.ptr D)) Fresh)
-                (primitives.arg VM 2))))))
+    (let-value Fresh (objects.fresh VM #type.vector (shl N 1))
+      (let D (primitives.arg VM 0)
+           P (wrap+ (value.ptr (data.get D #table.buckets)) 8)
+           Size (shl N 1)
+        (do (storage.fill (value.ptr Fresh) 1 (wrap+ Size 1) #vm.nil)
+            (rehash VM P (heap.after P N) #vm.nil (wrap+ (value.ptr Fresh) 8) (wrap- Size 1))
+            (table.buckets-> (table.make (value.ptr D)) Fresh)
+            (primitives.arg VM 2)))))
 
 (define insert {(handle state) --> value --> usize --> value}
   VM B Slot ->

@@ -170,11 +170,10 @@
     (let Code (if (= Err 0) (usize.of 5) Err)
          Text (ffi.call (service VM #stdio.strerror) Code 0 0 0 0 0)
          N (heap.minimum (api.get-length VM Text) (wrap- 127 (length Prefix)))
-         Message (objects.new VM #type.string (wrap+ (length Prefix) N))
-      (if (= Message #vm.cleared) Message
-          (do (suffix Prefix Message 0 0)
-              (copy VM (wrap+ (value.ptr Message) 8 (length Prefix)) Text N)
-              (runtime.raise VM Message)))))
+      (let-value Message (objects.new VM #type.string (wrap+ (length Prefix) N))
+        (do (suffix Prefix Message 0 0)
+            (copy VM (wrap+ (value.ptr Message) 8 (length Prefix)) Text N)
+            (runtime.raise VM Message)))))
 
 (define read-unit {(handle state) --> value --> fixed}
   VM X ->

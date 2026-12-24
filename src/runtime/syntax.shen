@@ -1,7 +1,7 @@
 (shen.x.namespace shen0.syntax
-  (externals [storage.program-lock storage.unlock storage.publish #storage.space.roots
+  (externals [storage.program-lock storage.unlock storage.publish #storage.space.roots #value.vm.cleared
               pages.write wrap+ usize build handle encoder.op ffi.callback fn shl shr low])
-  (export standalone builder runner dynamic on-true on-false write lock roots emitter callbacks rex modrm)
+  (export standalone builder runner dynamic on-true on-false write lock roots bind-value emitter callbacks rex modrm)
 
 \\ Select the release role before checking and pruning the call graph.
 (define builder [_ Full _] -> Full)
@@ -42,6 +42,12 @@
            Body
            [storage.publish VM #storage.space.roots I])
     where (and (variable? VM) (variable? I)))
+
+\\ Bind each value in turn. The first cleared one, which means that an
+\\ error was raised, is the result, and the rest does not run.
+(define bind-value
+  [_ X V Body] -> [let X V [if [= X #value.vm.cleared] X Body]] where (variable? X)
+  [L X V | More] -> (bind-value [L X V [L | More]]))
 
 \\ Every direct emitter has a build handle followed by up to three
 \\ machine words. Keep the operand names and order visible at each site.
