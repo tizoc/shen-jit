@@ -1329,3 +1329,20 @@ step. Added a store beside the direct load that calls to C used.
 | 10M steps of `(+ X 1)`, X a float | 13 | 46 | 18 |
 | boxed mandelbrot | 80 | 108 | 85 |
 | boxed spectral | 125 | 161 | 128 |
+
+**Bounds waited on the stack.** A register loop on ARM64 kept a buffer's
+base and lengths only in the registers that its words left free. Red-black
+relaxation uses eleven words, so each access loaded both again, while
+saved registers held managed slots that the loop did not read. Bounds now
+take saved registers too, up to three from the managed slots. Checked
+arithmetic, conversions and moves use their operands in place, and the
+division test compares with zero in one instruction.
+
+| | 0.21 | before | after |
+| --- | ---: | ---: | ---: |
+| heat, float registers | 45 | 85 | 54 |
+| heat, typed | 45 | 86 | 55 |
+| spectral, typed | 11.6 | 15.5 | 12.8 |
+
+What is left of heat is one instruction per access: C addresses memory by
+base and index, and this code adds them first.

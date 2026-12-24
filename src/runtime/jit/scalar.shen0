@@ -232,8 +232,21 @@
              (build.resume-> E 0)
              (if (and Resident (> (build.raw E) 0))
                  (do (storage.fill (build.fixes E) 0 #jit.leaf 0)
-                     (choose E (decode.words E) true 0)) (usize.of 0))
+                     (choose E (decode.words E) true 0)
+                     (yield E)) (usize.of 0))
              true)))
+
+\\ A loop reads its buffers' bounds at every access, and its managed
+\\ slots seldom. Leave up to three saved registers for the bounds.
+(define yield {(handle build) --> usize}
+  E -> (let Homes (build.homes E)
+            Used (wrap+ (build.integers E) (wrap* 3 (build.ranges E)))
+            Short (if (> Used (registers 0)) (heap.minimum 3 (wrap- Used (registers 0))) 0)
+            Left (if (or (= (build.ranges E) 0) (= (usize.of #outgoing.sysv) 1)) Homes
+                     (heap.minimum Homes (wrap- 6 Short)))
+         (do (build.homes-> E Left)
+             (build.resident-> E Left)
+             Left)))
 
 \\ A floating operand is a frame offset with bit zero set for a register.
 (define float {(handle build) --> usize --> usize}
@@ -428,12 +441,17 @@
                         (encoder.op E (word-op Op) Out L Count)))
           (if Resident (usize.of 1) (result E D Out)))))
 
-(define fix {(handle build) --> usize --> usize --> usize}
-  E Op D ->
-    (let Overflow (if (= Op #op.fix-mul)
-                      (emit.mul-overflow E #r.r0 #r.r0 #r.r1)
-                      (do (if (= Op #op.fix-add) (emit.add E #r.r0 #r.r0 #r.r1)
-                              (encoder.op E #machine.sub #r.r0 #r.r0 #r.r1)) (usize.of 0)))
+(define fix {(handle build) --> usize --> usize --> usize --> usize --> usize}
+  E Op D A B ->
+    (let L (source E #r.r0 A)
+         Constant (and (>= B #words) (not (= Op #op.fix-mul)))
+         R (if Constant (immediate E B) (source E #r.r1 B))
+         Overflow (cases
+                    Constant (do (emit.offset E #r.r0 L (if (= Op #op.fix-add) R (wrap- 0 R)))
+                                 (usize.of 0))
+                    (= Op #op.fix-mul) (emit.mul-overflow E #r.r0 L R)
+                    true (do (encoder.op E (if (= Op #op.fix-add) #machine.add #machine.sub)
+                                         #r.r0 L R) (usize.of 0)))
       (do (emit.shift-left E #r.r1 #r.r0 2)
           (emit.ashr E #r.r2 #r.r1 2)
           (decode.queue E #slow.raise #runtime.helper.overflow Overflow (emit.ne E #r.r0 #r.r2) 0 0 0)
@@ -498,8 +516,7 @@
            (= Op #op.float-divide)
              (do (read E #r.r0 B)
                  (emit.shift-left E #r.r0 #r.r0 1)
-                 (emit.imm E #r.r1 0)
-                 (raise E (emit.eq E #r.r0 #r.r1) #runtime.helper.divide)
+                 (raise E (emit.eq-imm E #r.r0 0) #runtime.helper.divide)
                  (encoder.op E #machine.f-div (float E D) (float E A) (float E B)))
            true (encoder.op E (wrap+ #machine.f-move (wrap- Op #op.float-move))
                             (float E D) (float E A) (float E B))))
@@ -612,11 +629,19 @@
                (do (lower.here E Bytes) Wrong)))
 
 \\ On ARM a free scratch GPR can hold the bound across iterations.
-\\ Reserve a spill slot on calls, exactly as for a raw word.
+\\ Reserve a spill slot on calls, exactly as for a raw word. After
+\\ those take the free homes from the last one down. The first two
+\\ keep results where there are no managed homes.
 (define bound-reg {(handle build) --> usize --> usize}
-  E I -> (let J (wrap+ (build.integers E) I)
-           (if (and (= (usize.of #outgoing.sysv) 0) (< J (registers 0)))
-               (wrap+ #r.r5 J) 0)))
+  E I ->
+    (let Words (build.integers E) N (registers 0) J (wrap+ Words I)
+         \\ Extra words borrow homes only when none is managed.
+         Used (if (> Words N) (wrap- Words N) (build.homes E))
+         K (if (> Words N) I (wrap- J N))
+      (cases (= (usize.of #outgoing.sysv) 1) 0
+             (< J N) (wrap+ #r.r5 J)
+             (< (wrap+ K (if (< Used 2) 2 Used)) 6) (wrap- #r.home5 K)
+             true 0)))
 
 (define limit-at {usize --> usize}
   I -> (wrap+ #limit-base (shl I 3)))
@@ -628,7 +653,7 @@
     (let Reg (bound-reg E J)
       (if (= Reg 0) (encoder.op E #machine.local-write (limit-at J) R 0)
           (let N (wrap+ (wrap- Reg #r.r5) 1)
-            (do (when (> N (build.spill E)) (build.spill-> E N))
+            (do (when (and (< Reg #r.home0) (> N (build.spill E))) (build.spill-> E N))
                 (emit.mov E Reg R))))))
 
 (define limit {(handle build) --> usize --> usize --> usize}
@@ -978,8 +1003,7 @@
       #op.float-box -> (float-box E D A)
       K -> (floating E K D A B) where (or (in-range K #op.float-move #op.float-div)
                                           (= K #op.float-divide))
-      #op.float-from-word -> (do (word E #r.r0 A)
-                                 (encoder.op E #machine.f-integer (float E D) #r.r0 0))
+      #op.float-from-word -> (encoder.op E #machine.f-integer (float E D) (source E #r.r0 A) 0)
       #op.word-from-float -> (do (encoder.op E #machine.integer-f #r.r0 (float E A) 0)
                                  (result E D #r.r0))
       #op.fix-from-float -> (convert E D A)
@@ -987,9 +1011,10 @@
       #op.word-box -> (do (word E #r.r0 A)
                           (range E #runtime.helper.too-big)
                           (lower.store E D #r.r1))
-      #op.word-move -> (do (word E #r.r0 A) (result E D #r.r0))
+      #op.word-move -> (let R (if (< D (build.integers E)) (gpr D) #r.r0)
+                         (do (word E R A) (if (= R #r.r0) (result E D R) 1)))
       K -> (binary E K D A B) where (in-range K #op.word-add #op.word-rotr)
-      K -> (do (word E #r.r0 A) (word E #r.r1 B) (fix E K D))
+      K -> (fix E K D A B)
            where (in-range K #op.fix-add #op.fix-mul)
       K -> (do (word E #r.r0 A) (word E #r.r1 B) (shift E K D))
            where (one-of K #op.fix-shl #op.fix-sar)
