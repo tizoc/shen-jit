@@ -16,7 +16,7 @@
   published private area from to large roots natives guards
   compiler handlers arguments bodies equals io sites api convert paths
   share mapping snapshot output pending files
-  boxes locals libraries tracks closed nodes props report origins shared-index buffer borrowed count)
+  boxes locals libraries tracks closed nodes props report origins shared-index buffer borrowed digits count)
 (layout box words api value state next index words)
 (enum owner root owned reached program free)
 \\ Bit three marks a restored root that cannot move. Its owner remains

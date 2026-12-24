@@ -26,6 +26,10 @@
     (do (objects.put X I (wrap+ 48 (rem N 10)))
         (if (< N 10) 0 (write X (quot N 10) (wrap- I 1)))))
 
+\\ Conversions work in memory of the VM's own. They call nothing else.
+(define workspace? {(handle state) --> boolean}
+  VM -> (storage.ensure VM #storage.space.digits 1536))
+
 (define str {(handle state) --> value --> value}
   VM X ->
     (if (value.fix? X)
@@ -36,10 +40,12 @@
             (do (when Negative (objects.put Text 0 45))
                 (write Text N (wrap- K 1))
                 Text)))
-        (let B (stack-bytes 32)
-             N (linux.format (u64.bits-usize (vm.load (value.ptr X) #value.float.value)) B)
-          (if (> N 0) (objects.prefix VM (read-only B) (usize.from-u32 (u32.bits-i32 N)))
-              (runtime.raise VM #value.vm.nil)))))
+        (if (workspace? VM)
+            (let B (stack-bytes 32)
+                 N (linux.format-in (storage.base VM #storage.space.digits)
+                                    (u64.bits-usize (vm.load (value.ptr X) #value.float.value)) B)
+              (objects.prefix VM (read-only B) (usize.from-u32 (u32.bits-i32 N))))
+            (objects.oom VM))))
 
 \\ Borrow the rooted string only for conversion. The callback returns
 \\ the bits directly. This NaN payload cannot be a decimal numeral.
@@ -53,18 +59,29 @@
 (define parse {i64 --> (slice u8) --> usize}
   E B -> (converted (linux.decimal B E)))
 
+\\ Where to work, and the exponent to add.
+(defstruct scaling (work : usize) (power : i64))
+(value scaling)
+
+(define parse-in {scaling --> (slice u8) --> usize}
+  S B -> (converted (linux.decimal-in (scaling.work S) B (scaling.power S))))
+
 (define upper? {value --> usize --> usize --> boolean}
   X I N -> (and (< I N) (or (= (objects.byte X I) 69) (upper? X (wrap+ I 1) N))))
 
 (define decimal {(handle state) --> value --> value --> value}
   VM X Y ->
-    (if (and (primitives.is? X #type.string) (value.fix? Y))
+    (cases
+      (not (and (primitives.is? X #type.string) (value.fix? Y)))
+        (message.message VM (bytes "shen-jit.decimal: ") X (bytes " is not a string and an exponent"))
+      (not (workspace? VM)) (objects.oom VM)
+      true
         (let N (data.size X)
              Bits (vm.with-input (vm.range.make (wrap+ (value.ptr X) 8) N)
-                                 (parse (if (upper? X 0 N) (i64.of 0) (value.fixval Y))))
+                                 (parse-in (scaling.make (storage.base VM #storage.space.digits)
+                                                         (if (upper? X 0 N) (i64.of 0) (value.fixval Y)))))
           (if (= Bits (invalid 0)) (fallback VM X N (value.fixval Y))
-              (box VM (float.bits-usize Bits))))
-        (message.message VM (bytes "shen-jit.decimal: ") X (bytes " is not a string and an exponent"))))
+              (box VM (float.bits-usize Bits))))))
 
 \\ The reader supplies well-formed numerals. Direct calls from the
 \\ kernel can also pass a nonnumeric atom. Like strtod, consume the
@@ -122,7 +139,7 @@
                      true
                        (let Extra (extra X End N E)
                             B (vm.range.make (wrap+ (value.ptr X) 8 Start) (wrap- End Start))
-                            V (vm.with-input B (parse Extra))
+                            V (vm.with-input B (parse-in (scaling.make (storage.base VM #storage.space.digits) Extra)))
                          (if (= V (invalid 0)) (usize.of 0) V)))
       (box VM (float.bits-usize Bits))))
 

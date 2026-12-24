@@ -907,3 +907,23 @@ compiled code was 865 ms against 887, and in the runtime's own functions
 
 Neither shows in wall time on Linux ARM64 on the M3 Max, whose instruction
 cache is larger: 1.046 after, 1.043 before. The Ryzen was too busy to time.
+
+## Floats to text and back (2026-12-24)
+
+`(str 3.14159)` took 63 µs and `(str 0.002618000000000009)` 113 µs, against
+0.27 and 0.45 µs in 0.21, on the M3 Max. It had been so since the first
+Shen/0 launcher. No gate timed it. It was about 13% of the kernel suite,
+which prints a run time for each test.
+
+The conversion is exact, over 256 words in base 10^9. It doubled or halved
+all of them one bit at a time, read the text back up to three times to find
+the shortest of 15, 16 and 17 digits, and mapped memory for each step.
+It now moves 26 to 32 bits a pass over the words in use, and works in an
+area of the VM's own. These take 0.35 and 1.1 µs. The kernel suite went
+from 1.36 to 1.21 times 0.21's time and the contract examples from 1.44
+to 1.16.
+
+`tests/shen0/runtime/floats.py` compares both directions with Python's exact
+conversions, over random bits, subnormals, powers of two and ten, points
+halfway between floats and numerals of 1,200 digits. A longer run took
+446,147 numerals. macOS and Linux on both processors gave the same text.
