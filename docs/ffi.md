@@ -64,6 +64,10 @@ A system function cannot be redefined this way, and a library must be named with
 **Errors:** `(shen-jit.errno)` is what the last call declared with `define-foreign` on this thread left in `errno`, or on Windows in `GetLastError`, which is also
 `WSAGetLastError`, and there `(shen-jit.c-errno)` is the C library's. Both are saved straight after the call.
 
+**At the end of the process**, the functions that a library registered with `atexit` run, and its destructors, also after
+`(shen-jit.exit N)`. A program that has started isolates skips them there, as another isolate may be blocked on input,
+and so does one that ends while isolates still run.
+
 **Functions of doubles:** one of one to three `double`s giving a `double`, neither `blocking` nor variadic, as most
 of libm is, is called by a [typed program](modules.md#typed-programs) with its arguments and result in the machine's
 floating-point registers, where the program keeps its floats: a direct call, with no conversion and no allocation.

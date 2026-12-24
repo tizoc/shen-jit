@@ -1715,6 +1715,25 @@ EOF
     # from wherever it runs.
     ffi_test=$PWD/build/ffi_test.so
     if [ "$posix" = no ]; then ffi_test=$(cygpath -w "$PWD/build/ffi_test.dll"); fi
+    # What a C library leaves for the end of the process runs, whether the program ends by itself or
+    # by shen-jit.exit. One that has made isolates leaves at once, as another may be blocked on input.
+    if [ "$posix" = yes ]; then
+        printf '(shen-jit.library bye.lib ["%s"])\n(define-foreign bye.set bye.lib "goodbye_at_exit" () --> int32)\n(bye.set)\n' \
+            "$ffi_test" > "$dir/bye.shen"
+        "$SHEN" eval -m ffi -l "$dir/bye.shen" > "$dir/bye1.out" 2>&1 < /dev/null
+        check ffi-at-end "$dir/bye1.out" "goodbye from C"
+        check ffi-at-end-destructor "$dir/bye1.out" "unloaded from C"
+        "$SHEN" eval -m ffi -l "$dir/bye.shen" -e '(shen-jit.exit 3)' > "$dir/bye2.out" 2>&1 < /dev/null
+        echo "status $?" >> "$dir/bye2.out"
+        check ffi-at-exit-status "$dir/bye2.out" "status 3"
+        check ffi-at-exit "$dir/bye2.out" "goodbye from C"
+        check ffi-at-exit-destructor "$dir/bye2.out" "unloaded from C"
+        "$SHEN" eval -m ffi -l "$dir/bye.shen" -e '(isolate.spawn hd [0])' -e '(shen-jit.exit 3)' \
+            > "$dir/bye3.out" 2>&1 < /dev/null
+        echo "status $?" >> "$dir/bye3.out"
+        check ffi-at-exit-isolates "$dir/bye3.out" "status 3"
+        absent ffi-at-exit-isolates-unload "$dir/bye3.out" "unloaded from C"
+    fi
     # Calls that fail with the heap full to within some 110 pairs of the most that fits, so that some
     # find no room for the error's text: they run out of memory, and any other text is whole.
     printf '(shen-jit.library absent.old ["%s"])\n' "$ffi_test" > "$dir/absent.shen"

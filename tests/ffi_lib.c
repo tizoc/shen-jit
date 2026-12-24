@@ -673,6 +673,29 @@ shen_value walk(shen_vm *vm, shen_value *args)
     return w.failed ? SHEN_ERROR : shen_make_fixnum(reached);
 }
 
+/* tests/cli.sh checks that what a library leaves for the end of the process runs. */
+static bool leaving;
+
+static void say_goodbye(void)
+{
+    fputs("goodbye from C\n", stdout);
+    fflush(stdout);
+}
+
+__attribute__((destructor)) static void unload(void)
+{
+    if (leaving) {
+        fputs("unloaded from C\n", stdout);
+        fflush(stdout);
+    }
+}
+
+int32_t goodbye_at_exit(void)
+{
+    leaving = true;
+    return atexit(say_goodbye);
+}
+
 /* What the API refuses, each ending the process: tests/cli.sh runs them one at a time. */
 shen_value returns_none(shen_vm *vm, shen_value *args) { return shen_head(vm, shen_make_fixnum(1)); }
 
