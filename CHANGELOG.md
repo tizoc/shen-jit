@@ -20,6 +20,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Shen/0 executables and shared libraries name their functions, so that a debugger or a crash
+  report shows which one trapped. `--strip` leaves the names out.
 - Export integer functions from a closed Shen program with `make closed-library`.
   The program can call C, and a process can load several such libraries.
 - Build native shared libraries from Shen/0 and embed Shen/JIT in a C host

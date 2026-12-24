@@ -118,7 +118,8 @@ through the existing service interface. Private `sys.*` names remain
 reserved. Sharing a file grants no extra permissions.
 
 The compiler checks every selected definition before dropping unused
-functions. Pass `--keep-unused` to keep those of the application.
+functions. Pass `--keep-unused` to keep those of the application, and
+`--strip` to leave function names out of the executable.
 
 Eight files also run on the host, including [branch.shen0](lib/branch.shen0).
 Shen/JIT loads their definitions in `shen0.machine`. For a service

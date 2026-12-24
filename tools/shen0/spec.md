@@ -61,7 +61,7 @@ search for files. Exports do not create external entry points.
 
 ### Shared libraries
 
-Run `tools/shen0/shared.shen [--smt] [--program] [--unsafe] TARGET SOURCE OUTPUT`
+Run `tools/shen0/shared.shen [--smt] [--program] [--unsafe] [--strip] TARGET SOURCE OUTPUT`
 through the host's script command. The output basename supplies the
 ELF SONAME, Mach-O install name under `@rpath`, or PE DLL name.
 The driver emits the library directly. A platform compiler or linker
@@ -878,8 +878,8 @@ From the repository root, run each driver with `build/shen-jit script`
 as in the [quick start](README.md). The driver interfaces are
 
 ```text
-tools/shen0/compile.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] TARGET SOURCE OUTPUT
-tools/shen0/macos.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] SOURCE OUTPUT
+tools/shen0/compile.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] TARGET SOURCE OUTPUT
+tools/shen0/macos.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] SOURCE OUTPUT
 tools/shen0/analyze.shen [--program] [--unsafe] TARGET SOURCE
 ```
 
@@ -914,6 +914,14 @@ row naming its immediate caller. Two calls from G give two rows. The
 surviving body owns the emitted bytes. The separate analyzer
 uses Datalog to report roots, calls and propagated effects before inlining. This report
 alone is no proof of safety or freedom from allocation.
+
+An executable or shared library ends with the names of its functions, in
+the symbol table of its format, so that debuggers, crash reports and profilers can say
+where a trap happened. A function that was inlined appears as its
+caller. Names are not loaded, and `--strip` leaves them out without
+changing the code or its addresses. Windows reads COFF names in GDB and
+LLDB, and not in WinDbg or its own crash reports. Names do not add
+exports to a library.
 
 Run `make test-shen0` from the repository root. It checks
 isolation, builds Linux ARM64, Linux x86-64 and macOS ARM64 images and

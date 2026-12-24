@@ -113,8 +113,12 @@ codesign --sign - /tmp/lines
 ```
 
 Any host can compile for any target. The other two are `linux-x86-64`, with the same Linux manifest,
-and `windows-x86-64`, with `lines-windows.program`. The Linux executables take under 1.5 KB and link
-no C library.
+and `windows-x86-64`, with `lines-windows.program`. The Linux executables take about 2 KB, or under
+1.5 KB with `--strip`, and link no C library.
+
+When a check such as integer overflow fails, the program stops with a trap and prints nothing. The
+executable names its functions, so a debugger or a crash report shows which one trapped, or its
+caller if it was inlined. `--strip` leaves the names out.
 
 Add `--report` before the target to print inlining and function sizes, or run
 `tools/shen0/analyze.shen` to inspect reachability and effects. A program that needs no services can

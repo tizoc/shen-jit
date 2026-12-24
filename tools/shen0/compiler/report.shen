@@ -1,14 +1,9 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [r-save c-entry main reachable root skip startup sys.restorer unreachable])
+  (externals [r-save c-entry main reachable root skip startup unreachable])
 
 \\ Walk backwards through both lists. Literals belong to the function
-\\ containing their reference. The synthetic restorer is emitted last
-\\ but prepended to the patch table.
-(define descending
-  [[sys.restorer At] | Rest] -> [[sys.restorer At] | (reverse Rest)]
-  Starts -> (reverse Starts))
-
+\\ containing their reference.
 (define spans
   [] [] _ _ Rows -> Rows
   [[F At] | Rest] [[Ref S] | More] End N Rows ->
@@ -41,19 +36,20 @@
          Rows (spans Order (code.literals C) (position C) 0 [])
       (report-rows Rows [[startup] | Roots] Live 0 0)))
 
-\\ Header counts the bytes before the code.
+\\ Header counts the bytes before the code. Bare lacks the names.
 (define report
-  Header C [Roots Graph] Starts Image ->
+  Header C [Roots Graph] Starts Bare Image ->
     (let Layout (code.layout C)
          File (hd Layout)
          Size (shen-jit.bytes-length Image)
          Code (position C)
          Lit (literal-size C)
          Budget (+ Code Lit)
-         Pad (- Size (+ Header Budget File))
+         Names (- Size (shen-jit.bytes-length Bare))
+         Pad (- Size (+ Header Budget File Names))
          Label (if (cons? (code.imports C)) "linkage+padding" "padding")
-         _ (output "file ~A headers ~A code ~A literals ~A ~A ~A initialized ~A zero-fill ~A~%"
-                   Size Header Code Lit Label Pad File (- (nth 2 Layout) File))
+         _ (output "file ~A headers ~A code ~A literals ~A ~A ~A initialized ~A zero-fill ~A names ~A~%"
+                   Size Header Code Lit Label Pad File (- (nth 2 Layout) File) Names)
          _ (output "budget ~A remaining ~A~%" Budget (- (code-space C) Lit))
          _ (bodies [Roots (reachable-bodies Roots Graph [])] Starts C)
       (map (/. Row (inlined Row Starts)) Graph)))

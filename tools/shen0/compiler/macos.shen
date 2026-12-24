@@ -4,7 +4,7 @@
   (use shen0.machine => machine)
   (use shen-jit)
   (export command build-forms emit names)
-  (externals [c-import functions i32 jump kernel lo main skip status sys.argv write])
+  (externals [c-import functions i32 jump kernel lo macos main skip status sys.argv write])
 
 \\ Calls use the existing checked kernel argument slots. Resolve only the
 \\ libSystem functions used by this image. The enclosing frame saves LR.
@@ -115,9 +115,10 @@
          Selected (core.select-program Prepared (element? "--keep-unused" Options))
          Entry (program Code (hd Selected) (nth 2 Selected))
          Imports (core.code.imports Code)
-         Image (make-image Code (hd Entry) Imports)
+         Bare (make-image Code (hd Entry) Imports)
          Header (machine.macho.entry (nth 2 (core.code.layout Code)) (length Imports))
-         _ (core.report-image Options Header Code (tl Selected) (nth 2 Entry) Image)
+         Image (core.name-functions Options macos Header (core.position Code) Bare (nth 2 Entry))
+         _ (core.report-image Options Header Code (tl Selected) (nth 2 Entry) Bare Image)
       Image))
 
 (define command
@@ -125,4 +126,4 @@
     (command Rest [Option | Options])
     where (core.option? Option Options)
   [Source Dest] Options -> (core.write-image Dest (build Source Options))
-  _ _ -> (error "usage: shen-jit script tools/shen0/macos.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] SOURCE OUTPUT")))
+  _ _ -> (error "usage: shen-jit script tools/shen0/macos.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] SOURCE OUTPUT")))

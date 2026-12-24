@@ -48,9 +48,10 @@
       (elf.functions B Entry Sym Str (+ Hash 12) Start Next Exports)))
 
 (define elf-library
-  Machine [C Lit [File Mem _] Exports] Name ->
+  Machine [C Lit [File Mem _] Exports Functions] Name ->
     (let Code (core.position C)
          Base (elf.got Machine Code)
          Imports (core.patch-imports C Machine Base (core.code.imports C) [])
          Layout (elf.layout Machine (elf.page Machine) Code Lit File Mem Imports Exports (bytes Name))
-      (core.fill-image C (hd Layout) (nth 2 Layout) (nth 3 Layout) 544))))
+         Image (core.fill-image C (hd Layout) (nth 2 Layout) (nth 3 Layout) 544)
+      (names.append Machine Image (nth 2 Layout) Code Functions))))

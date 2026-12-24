@@ -43,6 +43,13 @@
 (define main {i32 --> usize --> i32} N _ -> 0)" "cannot prove result borrows")
 (do (shen0.prepare (shen0.read-source "tools/shen0/examples/choose.shen0") 183 false) true)
 
+\\ The runtime is built without function names, so nothing else here writes them.
+(shen0.load-module "arm.shenmod")
+(let Build (/. Flags (shen0.build-forms (shen0.read-source "tools/shen0/examples/choose.shen0") Flags
+                                       183 65536 (/. C Op (shen0.machine.arm64 C Op))))
+  (host-check.expect (> (shen-jit.bytes-length (Build [])) (shen-jit.bytes-length (Build ["--strip"])))
+                     "function names are missing"))
+
 (host-check.expect (trap-error (do (fx+ 2305843009213693951 1) false)
                                (/. E (= (error-to-string E) "integer overflow")))
                    "fixnum overflow accepted")

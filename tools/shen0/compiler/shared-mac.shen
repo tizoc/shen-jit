@@ -2,6 +2,7 @@
   (use shen0 => core)
   (use shen0.mac => mac)
   (use shen-jit)
+  (externals [macos])
 
 \\ Group adjacent sorted names by their next byte. A unique suffix fits
 \\ on one edge. A terminal can itself have children (foo and foobar).
@@ -85,7 +86,7 @@
         (elf.string B (+ I 328) Id)))
 
 (define dylib
-  [C Lit [_ Data _] Exports] Name ->
+  [C Lit [_ Data _] Exports Functions] Name ->
     (let Code (core.position C)
          Id (bytes (cn "@rpath/" Name))
          Entry (image.align (+ 704 (length Id)) 16)
@@ -122,4 +123,5 @@
                    (macho.symbols B Names 0 (+ Link 4) (+ Sym (* 16 M)) (+ Strings 7) true)))
          _ (shen-jit.copy-bytes B Trie Tree 0 Bytes)
          _ (dylib-symbols B Sym Strings Start Symbols)
-      (core.fill-image C B Entry (macho.data End N) (+ Entry Code)))))
+         Image (core.fill-image C B Entry (macho.data End N) (+ Entry Code))
+      (names.append macos Image Entry Code Functions))))

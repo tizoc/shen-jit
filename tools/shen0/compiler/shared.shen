@@ -112,10 +112,13 @@
          Live (reachable-bodies Roots (nth 2 Info) [])
          Selected (mapcan (/. D (if (element? (hd D) Live) [D] [])) Ds)
          C (smt (code Emit) (element? "--smt" Options))
-         Entries (lower.emit-exports C Selected Layout Exports)
+         Emitted (lower.emit-exports C Selected Layout Exports)
+         Entries (hd Emitted)
+         Named (map (/. E [(external-name (hd E)) (nth 2 E)]) Entries)
+         Names (library-names Options Platform (position C) Named (nth 2 Emitted))
          N (literal-size C)
       (if (> N (code-space C)) (error "code and literals exceed 512 KiB")
-          [C N (shared-data C Layout Options) Entries])))
+          [C N (shared-data C Layout Options) Entries Names])))
 
 (define shared-build
   "macos-arm64" Forms Options Name ->
@@ -139,9 +142,9 @@
 
 (define shared-command
   [Flag | More] Flags -> (shared-command More [Flag | Flags])
-    where (and (element? Flag ["--smt" "--program" "--unsafe"]) (not (element? Flag Flags)))
+    where (and (element? Flag ["--smt" "--program" "--unsafe" "--strip"]) (not (element? Flag Flags)))
   [Target Path Dest] Flags ->
     (let Forms (read-input Path (element? "--program" Flags))
          Name (basename (reverse (explode Dest)) "")
       (write-image Dest (shared-build Target Forms Flags Name)))
-  _ _ -> (error "usage: shared.shen [--smt] [--program] [--unsafe] TARGET SOURCE OUTPUT")))
+  _ _ -> (error "usage: shared.shen [--smt] [--program] [--unsafe] [--strip] TARGET SOURCE OUTPUT")))

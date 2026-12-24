@@ -34,4 +34,5 @@
           (dll-functions B Entry Addresses Names Ordinals 0 (write-ascii B Id Name) Exports))))
 
 (define dll-image
-  [C Lit Layout Exports] Name -> (pe-image C Lit Layout Exports (bytes Name))))
+  [C Lit Layout Exports Functions] Name ->
+    (names.append 34404 (pe-image C Lit Layout Exports (bytes Name)) 4096 0 Functions)))

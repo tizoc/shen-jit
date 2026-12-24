@@ -181,7 +181,8 @@ New behaviour gets cases in `tests/kl/eval-cases.kl` (KL) or `tests/cli.sh` (the
 CI (`.github/workflows/ci.yml`) checks the rendered guide, including table widths in Chrome.
 `tools/ci-mode.sh` selects the guide alone for documentation changes, apart from the pages whose
 examples a suite runs, which it lists: a test that runs a page's examples adds the page there. Code pushes and fork PRs
-also build and test the same source archive on six platforms. They run `make test-shen0` on Linux, the differential tests
+also build and test the same source archive on six platforms. They run `make test-shen0` on Linux, its library and
+function name checks on Windows, the differential tests
 and mutated code checks, with GC stress on dynamic Linux x86-64. Nightly runs, manual runs and release
 tags extend GC stress to all six, exercise the C reference and run the `legacy` job on Linux and macOS.
 Only that job runs ASan/UBSan on the C adapters and `tests/ffi_lib.c`. Release drafts require both sanitizer jobs to pass.

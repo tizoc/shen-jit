@@ -275,6 +275,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: python tests/ctrlc_windows.py build/shen-jit.exe
+      # The shen0 job runs the rest of these on Linux. Load a DLL and run executables that carry names.
+      - name: Shen/0 images
+        if: runner.os == 'Windows'
+        run: |
+          python3 -B tests/shen0/shared.py
+          python3 -B tests/shen0/names.py
       - name: Differential
         run: make test-differential
       - name: GC stress

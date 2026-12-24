@@ -24,4 +24,5 @@
     "compiler/lower.shen"
     "lib/image.shen0"
     "lib/write-elf.shen0"
+    "compiler/names.shen"
     "compiler/elf.shen"))

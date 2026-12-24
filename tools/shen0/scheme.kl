@@ -16,6 +16,8 @@
 (defun shen-jit.u32! (B I N) (do (scm.bytevector-u32-set! B I (scm.bitwise-and N 4294967295) little) B))
 (defun shen-jit.f64! (B I N) (do (scm.bytevector-ieee-double-set! B I N little) B))
 (defun shen-jit.write-bytes (B I N S) (scm.put-bytevector S B I N))
+(defun shen-jit.string->bytes (S)
+  (scm.string->bytevector S (scm.make-transcoder (scm.utf-8-codec) none raise)))
 (defun shen-jit.copy-bytes (B I S J N)
   (let Bytes (if (string? S)
                  (scm.string->bytevector S (scm.make-transcoder (scm.latin-1-codec) none raise))

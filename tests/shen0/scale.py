@@ -14,7 +14,7 @@ def compile_case(root, target, source, output, overflow=False):
     src.write_text(source)
     dest.write_bytes(b"previous")
     mac = target == "macos-arm64"
-    driver = ("macos.shen",) if mac else ("compile.shen", "--report", target)
+    driver = ("macos.shen", "--strip") if mac else ("compile.shen", "--strip", "--report", target)
     error = b"code and literals exceed 512 KiB" if overflow else None
     report = host(NEW, *driver, src, dest, reject=error)
     image = dest.read_bytes()

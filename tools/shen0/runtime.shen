@@ -74,7 +74,7 @@
     (if (and Static (not (element? Target ["linux-arm64" "linux-x86-64"])))
         (error "static runtime requires Linux")
         (core.write-image Out (build Target (assemble Role Static Target IdFile)
-                                     ["--unsafe" "--smt"]))))
+                                     ["--unsafe" "--smt" "--strip"]))))
 
 \\ save-closed appends an image with its byte count in the last 16 bytes.
 (define snapshot
@@ -92,7 +92,7 @@
 (define library
   Target Forms Snapshot Out ->
     (let _ (core.load-module "shared.shenmod")
-         Flags ["--unsafe" "--smt" [payload Snapshot]]
+         Flags ["--unsafe" "--smt" "--strip" [payload Snapshot]]
          Name (core.basename (reverse (explode Out)) "")
       (core.write-image Out (core.shared-build Target Forms Flags Name))))
 
@@ -106,7 +106,7 @@
   ["--unsafe" "--smt" "--static" T I O] -> (compile-runtime builder true T I O)
   ["--unsafe" "--smt" "--runner" T I O] -> (compile-runtime runner false T I O)
   ["--unsafe" "--smt" T I O] -> (compile-runtime builder false T I O)
-  ["--unsafe" T I O] -> (core.write-image O (build T (assemble builder false T I) ["--unsafe"]))
+  ["--unsafe" T I O] -> (core.write-image O (build T (assemble builder false T I) ["--unsafe" "--strip"]))
   _ -> (error "usage: runtime.shen --unsafe [--smt [--static] [--runner]] TARGET ID-FILE OUTPUT"))
 
 (command (tl (value *argv*))))

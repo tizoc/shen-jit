@@ -215,21 +215,22 @@
          Prepared (prepare Forms Machine (element? "--unsafe" Options))
          Selected (select-program Prepared (element? "--keep-unused" Options))
          Starts (lower.emit-program Code (hd Selected) (nth 2 Selected))
-         Image (elf Machine Align Code)
+         Bare (elf Machine Align Code)
          Header (cases (= Machine 34404) 4096
                        (cons? (code.imports Code)) 544
                        (= (nth 3 (code.layout Code)) []) 176
                        true 288)
-         _ (report-image Options Header Code (tl Selected) Starts Image)
+         Image (name-functions Options Machine Header (position Code) Bare Starts)
+         _ (report-image Options Header Code (tl Selected) Starts Bare Image)
       Image))
 
 (define report-image
-  Options Header Code Calls Starts Image ->
+  Options Header Code Calls Starts Bare Image ->
     (if (element? "--report" Options)
-        (do (load-module "report.shenmod") (report Header Code Calls Starts Image))
+        (do (load-module "report.shenmod") (report Header Code Calls Starts Bare Image))
         skip))
 
 \\ The drivers take each flag at most once, before positional arguments.
 (define option?
-  Flag Options -> (and (element? Flag ["--smt" "--program" "--unsafe" "--report" "--keep-unused"])
+  Flag Options -> (and (element? Flag ["--smt" "--program" "--unsafe" "--report" "--keep-unused" "--strip"])
                        (not (element? Flag Options)))))

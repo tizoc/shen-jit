@@ -28,7 +28,7 @@
          Entries (map (/. E (export-entry C E)) Exports)
          Starts (restorer C (lower-functions C Ds (map (function hd) Exports)))
          _ (patch-targets C (code.targets C) Starts)
-      Entries))
+      [Entries Starts]))
 
 (define export-entry
   C [F N Name] ->

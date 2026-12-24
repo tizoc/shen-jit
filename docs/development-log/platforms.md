@@ -2,6 +2,42 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Function names in Shen/0 shared libraries (2026-12-23)
+
+Shared libraries listed only their exports, so a macOS crash report gave
+a trap in a private function to whichever export came before it in the
+file, even one that never ran and could not trap. The pass below now
+runs on libraries too, and the same crash names the private function and
+its caller.
+
+An ELF library already ends with a section table, for its exports. The
+pass moves it after the names with two sections more, and builds the
+table of an executable the same way, which adds 24 bytes there. The test
+library of `shared.py` grows by 328 to 720 bytes. With `--strip` its four
+images are the same as before. The embedding and closed-program libraries
+are built with `--strip` and do not change.
+
+Naming functions had also stopped Shen/Scheme from compiling executables
+without `--strip`, for want of one primitive in `scheme.kl`. Recovery
+builds pass `--strip` and never showed it. `host.shen` now checks it.
+
+## Function names in Shen/0 executables (2026-12-23)
+
+A trap printed nothing, and a macOS crash report blamed `main`, the only
+symbol, whichever function trapped. Finding which expressions of the
+runtime wrap on purpose took hundreds of builds for want of a name.
+
+One pass over the finished image now appends a symbol table: `.symtab`
+behind a section table for ELF, local symbols in `__LINKEDIT` for Mach-O
+and COFF symbols for PE. No format loads them, so code and addresses do
+not change. Crash reports on macOS name the function that trapped and
+its caller. `lines` for Linux ARM64 grows from 1,377 to 2,216 bytes, and
+compiling it takes 0.15 s with or without names. `--strip` leaves them
+out.
+
+The runtime is compiled with `--strip` and stays byte for byte as it was.
+Its 1,600 names would add 55 to 64 KB, 15 to 18%.
+
 ## Checked arithmetic for Shen/0 (2026-12-23)
 
 Fixed-width integer types (`i8`..`u64` and `usize`) previously omitted bare

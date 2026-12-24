@@ -34,6 +34,7 @@ The [specification](spec.md) defines the guest language.
    Replay sends physical operations to [ARM64](compiler/arm64.shen) or
    [x86-64](compiler/x86-64.shen). After patching calls, the driver
    builds [ELF](compiler/elf.shen) or [Mach-O](compiler/macos.shen).
+   [Names](compiler/names.shen) go after the finished image.
    [Checking](compiler/check.shen) also drops unreachable functions.
    [Reporting](compiler/report.shen) loads on request.
 
@@ -88,17 +89,16 @@ Offsets are bytes from the start of code, after the ELF headers.
 | 4 | `[hole call]` | `bl` to `main` at 16 |
 | 16 | `enter` in `main` | `stp x0, x30, [sp, #-16]!` |
 | 20 | `[slot i32 0]` | `ldr x0, [sp]` |
-| 24 | `keep-left` | `mov x1, x0` |
-| 28 | `[literal 1]` | `mov w0, #1` |
-| 32 | `[hole [compare i32 gt]]` | `cmp w1, w0` then `b.le` to 48 |
-| 40 | `[literal 7]` | `mov w0, #7` |
-| 44 | `[hole jump]` | `b` to 52 |
-| 48 | `[literal 42]` | `mov w0, #42` |
-| 52 | `leave` | `ldp x1, x30, [sp], #16` then `ret` |
+| 24 | `[hole [compare i32 gt literal 1]]` | `cmp w0, #1` then `b.le` to 40 |
+| 32 | `[literal 7]` | `mov w0, #7` |
+| 36 | `[hole jump]` | `b` to 44 |
+| 40 | `[literal 42]` | `mov w0, #42` |
+| 44 | `leave` | `ldp x1, x30, [sp], #16` then `ret` |
 
-Add `--report` before `linux-arm64` to see `body 16 44 0 root main`
-and `inlined choose into main`. The 16 startup bytes and 44 body bytes
-account for all 60 bytes of code.
+Add `--report` before `linux-arm64` to see `body 16 36 0 root main`
+and `inlined choose into main`. The 16 startup bytes and 36 body bytes
+account for all 52 bytes of code (followed by the symbol table unless
+`--strip` is passed).
 
 The analyzer command above prints the following for the unmodified file.
 
