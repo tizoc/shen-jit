@@ -728,10 +728,9 @@
     (let B (bytes " is sealed and cannot be redefined")
          A (sym.make (value.ptr Name))
          N (value.size (vm.load (value.ptr (sym.name A)) 0))
-         Msg (objects.new VM #type.string (wrap+ N (length B)))
-      (if (= Msg #vm.cleared) Msg
-          (do (message Msg (sym.name A) B N 0)
-              (runtime.raise VM Msg)))))
+      (let-value Msg (objects.new VM #type.string (wrap+ N (length B)))
+        (do (message Msg (sym.name A) B N 0)
+            (runtime.raise VM Msg)))))
 
 (define load {(handle state) --> fixed --> value --> value}
   VM Name Form ->

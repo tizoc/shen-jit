@@ -93,13 +93,12 @@
          Prefix (bytes "foreign: the result ")
          Suffix (bytes " does not fit in an integer")
          End (wrap+ (length Prefix) (if Negative 1 0) (numbers.digits Magnitude))
-         S (objects.new VM #type.string (wrap+ End (length Suffix)))
-      (if (= S #vm.cleared) S
-          (do (message.copy S 0 Prefix 0 (length Prefix))
-              (when Negative (objects.put S (length Prefix) 45))
-              (numbers.write S Magnitude (wrap- End 1))
-              (message.copy S End Suffix 0 (length Suffix))
-              (runtime.raise VM S)))))
+      (let-value S (objects.new VM #type.string (wrap+ End (length Suffix)))
+        (do (message.copy S 0 Prefix 0 (length Prefix))
+            (when Negative (objects.put S (length Prefix) 45))
+            (numbers.write S Magnitude (wrap- End 1))
+            (message.copy S End Suffix 0 (length Suffix))
+            (runtime.raise VM S)))))
 
 \\ The low byte alone carries a C bool. For returned strings api.text
 \\ copies before allocating, even if the address is inside an argument.

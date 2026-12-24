@@ -198,22 +198,20 @@
 (define vector {(handle state) --> usize --> value --> value}
   VM Id N ->
     (if (length? N)
-        (let X (objects.fresh VM #type.vector (shr N 2))
-          (if (= X #vm.cleared) X
-              (do (storage.fill (value.ptr X) 1 (wrap+ (shr N 2) 1)
-                                (if (= Id #prim.absvector) (state.fail VM) (primitives.arg VM 1)))
-                  X)))
+        (let-value X (objects.fresh VM #type.vector (shr N 2))
+          (do (storage.fill (value.ptr X) 1 (wrap+ (shr N 2) 1)
+                            (if (= Id #prim.absvector) (state.fail VM) (primitives.arg VM 1)))
+              X))
         (message.message VM (if (= Id #prim.absvector) (bytes "absvector: ")
                                 (bytes "shen-jit.filled-vector: "))
                          N (bytes " is not a valid length"))))
 
 (define triple {(handle state) --> value}
-  VM -> (let X (objects.fresh VM #type.vector 3)
-          (if (= X #vm.cleared) X
-              (do (vm.store (value.ptr X) 1 (primitives.arg VM 0))
-                  (vm.store (value.ptr X) 2 (primitives.arg VM 1))
-                  (vm.store (value.ptr X) 3 (primitives.arg VM 2))
-                  X))))
+  VM -> (let-value X (objects.fresh VM #type.vector 3)
+          (do (vm.store (value.ptr X) 1 (primitives.arg VM 0))
+              (vm.store (value.ptr X) 2 (primitives.arg VM 1))
+              (vm.store (value.ptr X) 3 (primitives.arg VM 2))
+              X)))
 
 (define address {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
@@ -384,10 +382,9 @@
   VM Cache Template Arg ->
     (if (runtime.quiet? VM) (runtime.raise VM #vm.nil)
         (let Old (vm.load (state.base VM) Cache)
-             Text (if (= Old #vm.cleared) (objects.string (state.base VM) Template) Old)
-          (if (= Text #vm.cleared) Text
-              (do (vm.store (state.base VM) Cache Text)
-                  (runtime.raise-root VM Text (wrap+ (state.args VM) (shl Arg 3))))))))
+          (let-value Text (if (= Old #vm.cleared) (objects.string (state.base VM) Template) Old)
+            (do (vm.store (state.base VM) Cache Text)
+                (runtime.raise-root VM Text (wrap+ (state.args VM) (shl Arg 3))))))))
 
 \\ Cache immutable templates per VM. Lengths select a slot and the bytes
 \\ confirm a hit, so no address borrowed from a slice escapes the call.
@@ -399,27 +396,26 @@
 (define template {(handle state) --> (slice u8) --> (slice u8) --> boolean --> value}
   VM Prefix Suffix Value ->
     (let Old (state.templates VM)
-         Table (if (= Old #vm.nil) (objects.new VM #type.vector 64) Old)
-      (if (= Table #vm.cleared) Table
-          (let _ (state.templates-> VM Table)
-               A (length Prefix)
-               Start (if Value (wrap+ A 2) A)
-               Size (wrap+ Start (length Suffix))
-               Slot (wrap+ 1 (bit-and (wrap+ Size (shl A 3)) 63))
-               Text (vm.load (value.ptr Table) Slot)
-            (if (and (primitives.is? Text #type.string) (= (data.size Text) Size)
-                     (objects.matches? Text Prefix 0)
-                     (or (not Value) (and (= (objects.byte Text A) 126)
-                                          (= (objects.byte Text (wrap+ A 1)) 83)))
-                     (matches? Text Start Suffix 0))
-                Text
-                (let S (objects.new VM #type.string Size)
-                  (do (unless (= S #vm.cleared)
-                        (do (copy S 0 Prefix 0 A)
-                            (if Value (copy S A (bytes "~S") 0 2) A)
-                            (copy S Start Suffix 0 (length Suffix))
-                            (vm.store (value.ptr (state.templates VM)) Slot S)))
-                      S)))))))
+      (let-value Table (if (= Old #vm.nil) (objects.new VM #type.vector 64) Old)
+        (let _ (state.templates-> VM Table)
+             A (length Prefix)
+             Start (if Value (wrap+ A 2) A)
+             Size (wrap+ Start (length Suffix))
+             Slot (wrap+ 1 (bit-and (wrap+ Size (shl A 3)) 63))
+             Text (vm.load (value.ptr Table) Slot)
+          (if (and (primitives.is? Text #type.string) (= (data.size Text) Size)
+                   (objects.matches? Text Prefix 0)
+                   (or (not Value) (and (= (objects.byte Text A) 126)
+                                        (= (objects.byte Text (wrap+ A 1)) 83)))
+                   (matches? Text Start Suffix 0))
+              Text
+              (let S (objects.new VM #type.string Size)
+                (do (unless (= S #vm.cleared)
+                      (do (copy S 0 Prefix 0 A)
+                          (if Value (copy S A (bytes "~S") 0 2) A)
+                          (copy S Start Suffix 0 (length Suffix))
+                          (vm.store (value.ptr (state.templates VM)) Slot S)))
+                    S)))))))
 
 (define message {(handle state) --> (slice u8) --> value --> (slice u8) --> usize}
   VM Prefix X Suffix ->

@@ -173,16 +173,15 @@
 
 (define monitor {(handle state) --> usize --> usize --> value}
   VM I Gen ->
-    (let X (new VM 1)
-      (if (= X #vm.cleared) X
-          (let _ (isolates.lock VM) C (chan.make (find VM X))
-               Actor (actor.make (isolates.lookup-actor VM I Gen))
-            (do (if (or (= (actor.base Actor) 0) (= (actor.ended Actor) 1))
-                    (tell VM C (fragments.down VM I Gen Actor))
-                    (do (chan.monitor-> C (wrap+ I 1))
-                        (chan.version-> C Gen)
-                        (usize.of 1)))
-                (isolates.unlock VM X))))))
+    (let-value X (new VM 1)
+      (let _ (isolates.lock VM) C (chan.make (find VM X))
+           Actor (actor.make (isolates.lookup-actor VM I Gen))
+        (do (if (or (= (actor.base Actor) 0) (= (actor.ended Actor) 1))
+                (tell VM C (fragments.down VM I Gen Actor))
+                (do (chan.monitor-> C (wrap+ I 1))
+                    (chan.version-> C Gen)
+                    (usize.of 1)))
+            (isolates.unlock VM X)))))
 
 (define end {(handle state) --> usize --> usize}
   VM Actor -> (sweep (state.base VM) Actor (group.count (group.make (isolates.group-of VM)))))
@@ -289,10 +288,10 @@
     (let I (storage.used VM #space.roots) Root (storage.address VM #space.roots I)
       (if (storage.ensure VM #space.roots (wrap+ I 1))
           (let _ (vm.store Root 0 X)
-               Tail (with-roots VM I 1
-                      (let Got (read VM F)
-                        (if (= Got #vm.cleared) Got (objects.pair VM Got #vm.nil))))
-            (if (= Tail #vm.cleared) Tail (objects.pair VM (vm.load Root 0) Tail)))
+            (let-value Tail (with-roots VM I 1
+                              (let-value Got (read VM F)
+                                (objects.pair VM Got #vm.nil)))
+              (objects.pair VM (vm.load Root 0) Tail)))
           (do (drop VM F) (objects.oom VM)))))
 
 \\ Only mark a validated list for the duration of the actual wait.

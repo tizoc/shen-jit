@@ -90,8 +90,8 @@
 
 (define resource {(handle state) --> usize --> usize --> usize --> value}
   VM Tag I Gen ->
-    (let X (objects.new VM #type.vector 3)
-      (if (= X #vm.cleared) X (identify X Tag I Gen))))
+    (let-value X (objects.new VM #type.vector 3)
+      (identify X Tag I Gen)))
 
 (define find {usize --> usize --> usize --> usize}
   0 _ _ -> 0

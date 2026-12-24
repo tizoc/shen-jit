@@ -264,8 +264,8 @@
 (define intern {(handle state) --> usize --> value}
   VM P -> (let Hit (lookup VM P)
             (if (> Hit 0) Hit
-                (let Text (text VM P)
-                  (if (= Text #value.vm.cleared) Text (made VM (objects.intern VM Text)))))))
+                (let-value Text (text VM P)
+                  (made VM (objects.intern VM Text))))))
 
 (define intern-name {usize --> usize --> value}
   SV P -> (intern (state.make (vm SV)) P))
@@ -366,8 +366,8 @@
 
 (define raise {usize --> usize --> usize}
   SV Message -> (let VM (state.make (vm SV))
-                     X (text VM Message)
-                  (if (= X #value.vm.cleared) X (runtime.raise VM X))))
+                  (let-value X (text VM Message)
+                    (runtime.raise VM X))))
 
 (define raise-value {usize --> usize --> value --> usize}
   SV Message Value ->
@@ -377,8 +377,8 @@
       (if (storage.ensure VM #space.roots (wrap+ I 1))
           (do (vm.store Root 0 (checked VM Value (bytes "shen_raise_value was given")))
               (with-roots VM I 1
-                (let Text (make VM Message (heap.minimum (get-length VM Message) 180) #type.string)
-                  (if (= Text #value.vm.cleared) Text (runtime.raise-root VM Text Root)))))
+                (let-value Text (make VM Message (heap.minimum (get-length VM Message) 180) #type.string)
+                  (runtime.raise-root VM Text Root))))
           (runtime.raise VM #value.vm.nil))))
 
 (define exception {usize --> value}

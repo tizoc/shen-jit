@@ -218,8 +218,8 @@
 
 (define error {(handle state) --> (slice u8) --> usize}
   VM B -> (if (quiet? VM) (raise VM #vm.nil)
-              (let Message (message.template VM B (bytes "") false)
-                (if (= Message #vm.cleared) Message (raise VM Message)))))
+              (let-value Message (message.template VM B (bytes "") false)
+                (raise VM Message))))
 
 (define arity {usize --> usize}
   Address ->
@@ -241,8 +241,8 @@
                L (if (= N 1) (message.text B K (bytes " argument, got ") 0)
                      (message.text B K (bytes " arguments, got ") 0))
                End (message.number B L Given)
-               S (objects.prefix VM (read-only B) End)
-            (if (= S #vm.cleared) S (raise VM S))))))
+            (let-value S (objects.prefix VM (read-only B) End)
+              (raise VM S))))))
 
 (define alloc {usize --> usize --> value}
   Address Request ->

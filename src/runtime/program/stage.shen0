@@ -83,14 +83,13 @@
       (cases (and (< N 64) (< J End) (or (< Digits Max) (and Negative (= Digits Max))))
                (shl (if Negative (wrap- 0 Digits) Digits) 2)
              true
-               (let X (string VM B I N)
-                 (if (= X #vm.cleared) X
-                     (let Bits (if (or (and (>= C 48) (<= C 57)) (and (> N 1) (or Negative (= C 46))))
-                                   (vm.with-input (vm.range.make (wrap+ (value.ptr X) 8) N)
-                                                  (numbers.parse (i64.of 0)))
-                                   (numbers.invalid 0))
-                       (if (= Bits (numbers.invalid 0)) (objects.intern VM X)
-                           (numbers.box VM (float.bits-usize Bits)))))))))
+               (let-value X (string VM B I N)
+                 (let Bits (if (or (and (>= C 48) (<= C 57)) (and (> N 1) (or Negative (= C 46))))
+                               (vm.with-input (vm.range.make (wrap+ (value.ptr X) 8) N)
+                                              (numbers.parse (i64.of 0)))
+                               (numbers.invalid 0))
+                   (if (= Bits (numbers.invalid 0)) (objects.intern VM X)
+                       (numbers.box VM (float.bits-usize Bits))))))))
 
 (define reverse {value --> value --> value}
   #vm.nil Tail -> Tail
@@ -109,11 +108,10 @@
       (cases (= C Close) (do (stage.reader.at-> R (wrap+ I 1))
                              (reverse (vm.load P 0) #vm.nil))
              (or (= C 256) (= C 41) (= C 93)) #vm.cleared
-             true (let X (item R B I (wrap+ Depth 1))
-                       Pair (if (= X #vm.cleared) X (objects.pair VM X (vm.load P 0)))
-                    (if (= Pair #vm.cleared) Pair
-                        (do (vm.store P 0 Pair)
-                            (list R B Close Depth)))))))
+             true (let-value X (item R B I (wrap+ Depth 1))
+                             Pair (objects.pair VM X (vm.load P 0))
+                    (do (vm.store P 0 Pair)
+                        (list R B Close Depth))))))
 
 (define item {(ref stage.reader) --> (span u8) --> usize --> usize --> value}
   R B I Depth ->
@@ -214,8 +212,8 @@
                                                (parse VM)) 0)))))))))
 
 (define symbol {(handle state) --> (slice u8) --> fixed}
-  VM Text -> (let S (objects.string (state.base VM) Text)
-               (if (= S #vm.cleared) S (objects.intern VM S))))
+  VM Text -> (let-value S (objects.string (state.base VM) Text)
+               (objects.intern VM S)))
 
 (define set {(handle state) --> (slice u8) --> value --> boolean}
   VM Text Value ->

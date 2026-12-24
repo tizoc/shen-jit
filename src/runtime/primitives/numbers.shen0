@@ -32,11 +32,10 @@
         (let Negative (> (shr X 63) 0)
              N (shr (if Negative (wrap- (usize.of 0) X) X) 2)
              K (wrap+ (digits N) (if Negative 1 0))
-             Text (objects.new VM #type.string K)
-          (if (= Text #value.vm.cleared) Text
-              (do (when Negative (objects.put Text 0 45))
-                  (write Text N (wrap- K 1))
-                  Text)))
+          (let-value Text (objects.new VM #type.string K)
+            (do (when Negative (objects.put Text 0 45))
+                (write Text N (wrap- K 1))
+                Text)))
         (let B (stack-bytes 32)
              N (linux.format (u64.bits-usize (vm.load (value.ptr X) #value.float.value)) B)
           (if (> N 0) (objects.prefix VM (read-only B) (usize.from-u32 (u32.bits-i32 N)))
@@ -305,8 +304,8 @@
 
 (define word {(handle state) --> raw --> value}
   VM Bits ->
-    (let X (objects.new VM #value.type.bytes 8)
-      (if (= X #value.vm.cleared) X (do (vm.store (value.ptr X) 1 Bits) X))))
+    (let-value X (objects.new VM #value.type.bytes 8)
+      (do (vm.store (value.ptr X) 1 Bits) X)))
 
 (define invalid {(handle state) --> value --> usize}
   VM Op -> (message.message VM (bytes "shen-jit.word-op: ") Op (bytes " is not an operation")))
