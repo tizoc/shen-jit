@@ -437,6 +437,7 @@
         #machine.enter -> (enter H false)
         #machine.enter4 -> (enter H true)
         #machine.return -> (leave H R)
+        #machine.return4 -> (leave H R)
         #machine.raw -> (machine.put H A B)
         #machine.mov -> (mov H R X)
         #machine.imm -> (imm H R B)

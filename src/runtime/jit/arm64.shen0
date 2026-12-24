@@ -89,14 +89,27 @@
       (do (put (cursor.make H) (wrap+ Op 992 R (shl (wrap+ R 1) 10)))
           (frame H Op Start (wrap+ I 2) End))))
 
-(define enter {(handle cursor) --> usize --> usize}
-  H N ->
+\\ The bridge to C needs four registers and no locals. Saving the rest
+\\ took a third of the time of a short call.
+(define enter4 {(handle cursor) --> usize}
+  H -> (do (put H (hex "A9BF7BFD"))
+           (put H (hex "910003FD"))
+           (frame (cursor.base H) (hex "A9BF0000") 19 0 4)
+           (mov H 20 1) (mov H 21 2) (mov H 22 3) (mov H 19 0)))
+
+(define return4 {(handle cursor) --> usize --> usize}
+  H R -> (do (mov H 0 R)
+             (exit (cursor.base H) (hex "A8C10000") 4 19)
+             (put H (hex "A8C17BFD"))
+             (put H (hex "D65F03C0"))))
+
+(define enter {(handle cursor) --> usize}
+  H ->
     (do (put H (hex "A9BF7BFD"))
         (put H (hex "910003FD"))
         (frame (cursor.base H) (hex "A9BF0000") 19 0 10)
         (frame (cursor.base H) (hex "6DBF0000") 8 0 8)
         (offset H (hex "40000000") 31 31 #scalar.locals)
-        (if (= N 4) (do (mov H 20 1) (mov H 21 2) (mov H 22 3)) (usize.of 1))
         (mov H 19 0)))
 
 (define exit {usize --> usize --> usize --> usize --> usize}
@@ -333,8 +346,8 @@
          S (bit-and B 31)
          T (bit-and D 31)
       (jump-table Op
-        #machine.enter -> (enter H 1)
-        #machine.enter4 -> (enter H 4)
+        #machine.enter -> (enter H)
+        #machine.enter4 -> (enter4 H)
         #machine.raw -> (machine.put H A B)
         #machine.mov -> (mov H R S)
         #machine.imm -> (imm H R B)
@@ -356,6 +369,7 @@
         #machine.sge -> (do (cmp H R S) (cond H 10))
         K -> (call H A) where (one-of K #machine.call1 #machine.call2 #machine.call3 #machine.call4)
         #machine.return -> (return H R)
+        #machine.return4 -> (return4 H R)
         #machine.or -> (three H (hex "AA000000") R S T)
         #machine.shl -> (three H (wrap+ (usize.of (hex "D3400000")) (shl (wrap- 63 D) 10))
                                R S (bit-and (wrap- 64 D) 63))

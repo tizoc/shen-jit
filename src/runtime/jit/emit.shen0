@@ -27,7 +27,7 @@
   v-read v-write v-load v-store v-splat v-move v-eq v-and v-or v-xor
   v-mask v-shr v-lookup v-max v-min v-add v-sub v-andnot
   div-mod mul-imm-overflow set-lt set-gt set-le set-ge call3
-  sge-imm sle-imm sgt-imm slt-imm store-float)
+  sge-imm sle-imm sgt-imm slt-imm store-float return4)
 
 (define create {(handle build) --> usize --> boolean}
   E Kind ->
