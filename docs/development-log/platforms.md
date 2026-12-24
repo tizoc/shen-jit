@@ -2,6 +2,36 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Little-endian reads without their range check (2026-12-24)
+
+`read-le32` and `read-le64` check their range at run time, also under
+`--smt`. The runtime has 54 such reads, 17 of them in `xxhash`. Proving
+the ranges, within a function or from what its callers guarantee, would
+remove the checks. To find the most that could gain, a scratch copy of
+the current sources left out the ARM64 check (four of the read's six
+instructions) everywhere.
+
+On an Apple M3 Max, macOS arm64, 21 alternated rounds of hashing one
+string with `hash`, minimum times, and 32 rounds of loading a library
+with its types, CPU time:
+
+| Work | With checks | Without | Change |
+| --- | --- | --- | --- |
+| `hash`, 7 bytes | 16.79 ns | 16.78 ns | -0.1% |
+| `hash`, 12 bytes | 22.09 ns | 21.86 ns | -1.0% |
+| `hash`, 40 bytes | 50.63 ns | 45.16 ns | -10.8% |
+| `hash`, 200 bytes | 96.74 ns | 92.08 ns | -4.8% |
+| `hash`, 4,000 bytes | 3,209 ns | 3,121 ns | -2.8% |
+| loading `datalog` | 72.40 ms | 72.01 ms | -0.5% |
+| loading `regex` | 56.54 ms | 55.93 ms | -1.1% |
+| loading `http` | 62.88 ms | 62.98 ms | +0.2% |
+
+The machine was in use, with a load near 3.5, and the loads' medians
+differ by no more than 0.6% either way. The hashes were the same. The
+runtime's file size did not change, and the packed launcher lost 26
+bytes. Keys of 17 bytes or more would gain a little, but
+ordinary work would not. Rejected as a reason to prove these ranges.
+
 ## Passing errors on in Shen/0, and results that must be used (2026-12-24, Apple M3 Max)
 
 Chaining calls that return a `result.t` took a nested `match` or a helper
