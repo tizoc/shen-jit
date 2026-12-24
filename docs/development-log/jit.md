@@ -1363,3 +1363,13 @@ New cases loop over buffers at both ends, at mixed widths, after a
 collection, after a pointer dies and with exchanged arguments. Leaving out
 the refresh, the wider check, the write limit or the test for a changed
 argument each fails them.
+
+**A call to C saved every register.** The bridge used the entry sequence of
+compiled code: 18 registers and a native frame of 1,088 bytes, for a body
+that needs four registers. On ARM64 it now saves those four. A call to
+`sqrt` takes 37 ns instead of 51, and 10 in 0.21, and boxed n-body 45 ms
+instead of 53, and 35 in 0.21. The rest is checking and copying arguments.
+Leaving out the zero fill of the argument area saved 4 ns, and reading
+`errno` 1 ns. Kept both.
+
+The bundled suite stayed at 0.94 of 0.21 over 64 rows.

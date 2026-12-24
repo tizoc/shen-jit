@@ -706,7 +706,7 @@
          Word (emit.eq E #r.cache #r.r1)
       (do (encoder.op E #machine.float-bits 0 #r.r0 0)
           (lower.here E Word)
-          (emit.return E #r.r0)
+          (encoder.op E #machine.return4 #r.r0 0 0)
           (emit.finish E))))
 
 (define build {(handle state) --> (arena u8) --> i32}
