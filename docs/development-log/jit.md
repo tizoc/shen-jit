@@ -1373,3 +1373,26 @@ Leaving out the zero fill of the argument area saved 4 ns, and reading
 `errno` 1 ns. Kept both.
 
 The bundled suite stayed at 0.94 of 0.21 over 64 rows.
+
+**An addition and a move at every access.** Larger Datalog queries took
+1.15 to 1.27 times 0.21's time, all of it in two compiled joins. Each word
+loaded went through a scratch register, and each access to a kept buffer
+first added the index to the base, which is also what was left of heat. A
+load now goes straight into its register. A loop keeps the address of the
+buffer's first byte, and ARM64 adds the index, scaled where the operation
+scales it, in the load or store itself.
+
+| | 0.21 | before | after |
+| --- | ---: | ---: | ---: |
+| nonlinear, dense | 133.4 | 169 | 136 |
+| skewed join | 92.1 | 108 | 101 |
+| closure, sparse | 80.1 | 92 | 85 |
+| heat, typed | 45.7 | 55.0 | 47.3 |
+| spectral, typed | 11.6 | 12.8 | 12.2 |
+
+A float store from the frame first read its value into the register that
+held the index. No suite reached that, as it takes more floats and words
+than there are registers, in code without a loop. A new native case does.
+
+Leaving up to five saved registers for bounds instead of three changed
+nothing. x86-64 keeps bounds in the frame and still adds the index.

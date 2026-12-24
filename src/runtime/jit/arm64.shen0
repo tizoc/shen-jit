@@ -64,6 +64,7 @@
 
 \\ Scaled unsigned or unscaled signed displacement. x17 can hold a
 \\ store immediate, while x16 supplies a full-width displacement.
+\\ Above 2^32 the low bits name an index register, plus 32 to scale it.
 (define mem {(handle cursor) --> usize --> usize --> usize --> usize --> usize --> usize}
   H Op Width R S X ->
     (let K (i32.truncate-usize Width)
@@ -72,6 +73,8 @@
                (two H (wrap+ Op (shl Units 10)) R S)
              (< (wrap+ X 256) 512)
                (two H (wrap+ (wrap- Op (hex "1000000")) (shl (bit-and X 511) 12)) R S)
+             (= (shr X 32) 1)
+               (two H (wrap+ (wrap- Op (hex "DF9800")) (shl (bit-and X 31) 16) (shl (bit-and X 32) 7)) R S)
              true (do (imm H 16 X)
                       (two H (wrap- Op (hex "CF9800")) R S)))))
 

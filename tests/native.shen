@@ -1414,6 +1414,45 @@
   (return-float (+ Root (+ R0 R31))))
 (native-test.check "more floats than fit" 13 (freeze (native-test.float-places 1.0 3)))
 
+\\ Stores whose index, float and word all live in the frame, as the rest is used more. ARM64 adds
+\\ the index as it stores, so neither value may take its register. The tail call leaves B in its slot,
+\\ which keeps its bounds, and no loop lends the words more registers.
+(define native-test.stored
+  B Sum Words -> [Sum Words (shen-jit.f64 B 8) (shen-jit.s64 B 16) (shen-jit.f64 B 24)])
+(define-native native-test.spilled-store (B At A)
+  (word I At)
+  (word J (+ I 8))
+  (float V (* A 0.5))
+  (word X (+ I 7))
+  (float R0 A) (float R1 A) (float R2 A) (float R3 A) (float R4 A) (float R5 A) (float R6 A)
+  (float R7 A) (float R8 A) (float R9 A) (float R10 A) (float R11 A) (float R12 A) (float R13 A)
+  (float R14 A) (float R15 A) (float R16 A) (float R17 A) (float R18 A) (float R19 A) (float R20 A)
+  (float R21 A) (float R22 A) (float R23 A) (float R24 A) (float R25 A) (float R26 A) (float R27 A)
+  (float R28 A) (float R29 A) (float R30 A) (float R31 A)
+  (word W0 0) (word W1 1) (word W2 2) (word W3 3) (word W4 4) (word W5 5) (word W6 6) (word W7 7)
+  (word W8 8) (word W9 9)
+  (f64! B I V)
+  (u64! B J X)
+  (float R0 (+ R0 R1)) (float R1 (+ R1 R2)) (float R2 (+ R2 R3)) (float R3 (+ R3 R4))
+  (float R4 (+ R4 R5)) (float R5 (+ R5 R6)) (float R6 (+ R6 R7)) (float R7 (+ R7 R8))
+  (float R8 (+ R8 R9)) (float R9 (+ R9 R10)) (float R10 (+ R10 R11)) (float R11 (+ R11 R12))
+  (float R12 (+ R12 R13)) (float R13 (+ R13 R14)) (float R14 (+ R14 R15)) (float R15 (+ R15 R16))
+  (float R16 (+ R16 R17)) (float R17 (+ R17 R18)) (float R18 (+ R18 R19)) (float R19 (+ R19 R20))
+  (float R20 (+ R20 R21)) (float R21 (+ R21 R22)) (float R22 (+ R22 R23)) (float R23 (+ R23 R24))
+  (float R24 (+ R24 R25)) (float R25 (+ R25 R26)) (float R26 (+ R26 R27)) (float R27 (+ R27 R28))
+  (float R28 (+ R28 R29)) (float R29 (+ R29 R30)) (float R30 (+ R30 R31)) (float R31 (+ R31 R0))
+  (word W0 (+ W0 W1)) (word W1 (+ W1 W2)) (word W2 (+ W2 W3)) (word W3 (+ W3 W4))
+  (word W4 (+ W4 W5)) (word W5 (+ W5 W6)) (word W6 (+ W6 W7)) (word W7 (+ W7 W8))
+  (word W8 (+ W8 W9)) (word W9 (+ W9 W0))
+  (float R0 (+ R0 R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15 R16 R17 R18 R19 R20 R21 R22
+               R23 R24 R25 R26 R27 R28 R29 R30 R31))
+  (word W0 (+ W0 W1 W2 W3 W4 W5 W6 W7 W8 W9))
+  (float-box Sum R0)
+  (word-box Words W0)
+  (tail-call native-test.stored B Sum Words))
+(native-test.check "stores with their operands in the frame" [195 91 1.5 15 0]
+  (freeze (native-test.spilled-store (shen-jit.bytes 32) 8 3.0)))
+
 \\ What must be refused.
 (native-test.refused "a word unset" (freeze (define-native native-test.bad (A) (word X (+ Y 1)) (word Y 1) (return-word X))))
 (native-test.refused "a word as a slot" (freeze (define-native native-test.bad (A) (word X A) (prim Y + X 1) (return Y))))
