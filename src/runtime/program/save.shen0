@@ -7,7 +7,7 @@
 \\ The image writer is terminal. No guest frame can resume after
 \\ snapshotting. One collection selects the live heap. Large blocks
 \\ follow it in the image, with their offsets in the idle scan links.
-(defstruct writer (vm : usize) (out : usize) (at : usize) (heap : usize) (program : usize) (width : usize))
+(defstruct writer (vm : usize) (out : work) (at : usize) (heap : usize) (program : usize) (width : usize))
 (mutable writer)
 
 (define large {usize --> usize --> usize --> usize}
@@ -20,7 +20,7 @@
               (large Next End (wrap+ N (value.words (block.payload P)))))
           (large Next End N))))
 
-(define value {(handle storage.state) --> usize --> usize}
+(define value {(handle storage.state) --> value --> usize}
   VM X ->
     (let P (value.ptr X)
       (cases (not (value.pointer? X)) X
@@ -53,7 +53,7 @@
               0)
           (do (u32 W X) (u32 W (shr X 32))))))
 
-(define pack {usize --> usize}
+(define pack {value --> usize}
   X ->
     (if (value.pointer? X)
         (let Offset (bit-and X #image.offset)
@@ -73,7 +73,7 @@
           (symbols W (heap.after P #sym.words) End))))
 
 \\ No native address or stream handle survives a save.
-(define field {(handle storage.state) --> usize --> usize --> usize --> usize}
+(define field {(handle storage.state) --> usize --> usize --> value --> usize}
   VM H I X ->
     (let Type (value.type H)
          First (value.first H)
@@ -257,7 +257,7 @@
         (io.with-arg I (raw VM))
         1))
 
-(define global {(handle storage.state) --> (slice u8) --> usize --> boolean}
+(define global {(handle storage.state) --> (slice u8) --> value --> boolean}
   VM Name X -> (let Sym (objects.lookup VM Name)
                  (or (= Sym #vm.cleared) (objects.set VM Sym X))))
 
@@ -397,7 +397,7 @@
 (define temp {(handle storage.state) --> usize}
   VM -> (storage.address VM #space.output 1025))
 
-(define names {(handle storage.state) --> usize --> boolean}
+(define names {(handle storage.state) --> value --> boolean}
   VM Path ->
     (let Home (objects.global VM (bytes "*home-directory*"))
          H (if (primitives.is? Home #type.string) (data.size Home) 0)
@@ -440,7 +440,7 @@
            (= (ffi.call Mode (temp VM) 493 0 0 0 0) 0)
            (= (ffi.call Rename (temp VM) (name VM) 0 0 0 0) 0))))
 
-(define entry? {usize --> boolean}
+(define entry? {value --> boolean}
   F -> (and (= (value.tag F) #tag.proc)
             (= (value.type (vm.load (value.ptr F) 0)) #type.closure)
             (= (bit-and (code.arity (code.make (value.ptr (vm.load (value.ptr F) #value.clo.code))))
@@ -476,7 +476,7 @@
 (define abandon {(handle storage.state) --> usize --> i32}
   VM Out -> (do (io.one VM #stdio.fclose Out) (remove VM)))
 
-(define prepare-entry {(handle storage.state) --> usize --> usize --> boolean --> usize}
+(define prepare-entry {(handle storage.state) --> usize --> fixed --> boolean --> usize}
   VM Out Entry Closed ->
     (let Root (storage.used VM #space.roots)
          Text (objects.string (storage.state.base VM) (bytes "shen-jit.*entry*"))
@@ -497,7 +497,7 @@
                           (finish VM Out Program Closed)
                         true (do (abandon VM Out) #vm.cleared))))))
 
-(define executable {(handle storage.state) --> usize --> usize --> boolean --> usize}
+(define executable {(handle storage.state) --> value --> value --> boolean --> usize}
   VM Path Entry Closed ->
     (cases (isolates.worker? VM) (runtime.error VM (bytes "save-executable: only the builder can save"))
            (isolates.running? VM) (runtime.error VM (bytes "save-executable: other isolates are running"))

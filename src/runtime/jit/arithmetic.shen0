@@ -377,7 +377,7 @@
 
 \\ A constant that machine code can hold: a fixnum. Any other gives
 \\ the header tag, which no value has.
-(define word {(handle build) --> usize --> usize --> usize}
+(define word {(handle build) --> usize --> usize --> fixed}
   E P I ->
     (let V (vm.load (lower.constant E (bit-and (vm.load P I) 2147483647)) 0)
       (if (value.fix? V) V #value.tag.header)))
@@ -414,7 +414,7 @@
 
 \\ Symbols and special constants compare by identity. A constant slot
 \\ keeps its symbol interned for the lifetime of the generated body.
-(define identity {(handle build) --> usize --> usize}
+(define identity {(handle build) --> usize --> fixed}
   E X ->
     (if (= (shr X 31) 0) 0
         (let V (vm.load (lower.constant E (bit-and X 2147483647)) 0)
@@ -445,7 +445,7 @@
 
 \\ On overflow the cold primitive reads the original slots. The
 \\ destination remains untouched until both checks have passed.
-(define immediate {(handle build) --> usize --> usize --> usize --> boolean}
+(define immediate {(handle build) --> usize --> usize --> value --> boolean}
   E P X V ->
     (let R (lower.source E #r.r0 X)
          Id (vm.load P 2)

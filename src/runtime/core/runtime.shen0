@@ -75,7 +75,7 @@
 
 \\ Profiled addresses must remain unique until shutdown. Precommit a
 \\ slot per live body so the weak sweep never needs to allocate.
-(define own {(handle state) --> usize --> usize --> usize --> boolean}
+(define own {(handle state) --> value --> usize --> usize --> boolean}
   VM Code Base Bytes ->
     (let Permanent (storage.permanent? VM (value.ptr Code))
          Profiling (profile.active? VM)
@@ -163,7 +163,7 @@
   VM Op -> (do (state.unsupported-> VM (wrap+ Op 1)) (usize.of 0)))
 
 \\ Slow push commits the next handler. Unwinding pops directly.
-(define push {(handle state) --> usize --> usize --> usize}
+(define push {(handle state) --> raw --> raw --> usize}
   VM Catch Quiet ->
     (let I (storage.used VM #space.handlers)
          End (wrap+ I 2)
@@ -195,12 +195,12 @@
   VM -> (let N (storage.used VM #space.handlers)
           (and (> N 0) (= (bit-and (vm.load (storage.base VM #space.handlers) (wrap- N 2)) 1) 1))))
 
-(define raise {(handle state) --> usize --> usize}
+(define raise {(handle state) --> value --> usize}
   VM Message -> (raise-root VM Message 0))
 
 \\ Slot is zero or points to a published root. Read it after both
 \\ trace collection and allocation, either of which can move the value.
-(define raise-root {(handle state) --> usize --> usize --> usize}
+(define raise-root {(handle state) --> value --> slots --> usize}
   VM Message Slot ->
     (do (bump VM #state.raised)
         (state.exception-> VM Message)
@@ -244,7 +244,7 @@
                S (objects.prefix VM (read-only B) End)
             (if (= S #vm.cleared) S (raise VM S))))))
 
-(define alloc {usize --> usize --> usize}
+(define alloc {usize --> usize --> value}
   Address Request ->
     (let VM (state.make Address)
          _ (note VM (shr Request #request-shift))
@@ -253,7 +253,7 @@
 
 \\ The only native call into a guest. The caller has placed the
 \\ arguments in slots 2 onward and must root the result before GC.
-(define call {(handle state) --> usize --> usize --> usize}
+(define call {(handle state) --> value --> usize --> value}
   VM Proc Count ->
     (let Stack (storage.base VM #space.stack)
       (if (and (= (value.tag Proc) #tag.proc)

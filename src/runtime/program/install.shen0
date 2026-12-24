@@ -7,14 +7,14 @@
 
 \\ Only a keyword cache miss scans these tables. Each token occupies
 \\ its inventory index. Primitive names start with one arity digit.
-(define matches? {(slice u8) --> usize --> usize --> usize --> boolean}
+(define matches? {(slice u8) --> usize --> value --> usize --> boolean}
   B I Text N ->
     (or (= N 0)
         (let J (wrap+ I (wrap- N 1))
           (and (< J (length B)) (= (usize.from-u8 (at B J)) (objects.byte Text (wrap- N 1)))
                (matches? B I Text (wrap- N 1))))))
 
-(define search {(slice u8) --> usize --> usize --> usize --> usize --> usize}
+(define search {(slice u8) --> value --> usize --> usize --> usize --> usize}
   B Text Digit I Id ->
     (cases (>= I (length B)) Id
            (<= (at B I) 32) (search B Text Digit (wrap+ I 1) Id)
@@ -28,12 +28,12 @@
                    Id
                    (search B Text Digit (wrap+ End 1) (wrap+ Id 1))))))
 
-(define primitive {usize --> usize --> usize}
+(define primitive {value --> usize --> usize}
   Text Arity ->
     (search (bytes (inventory-table primitives))
             Text (wrap+ 48 Arity) 0 0))
 
-(define op {usize --> usize}
+(define op {value --> usize}
   Text ->
     (search (bytes (inventory-table opcodes))
             Text 0 0 0))
@@ -42,11 +42,11 @@
 (constant limit 1048576)
 (constant flag 2147483648)
 
-(define sealed? {usize --> boolean}
+(define sealed? {value --> boolean}
   X -> (and (= (value.tag X) #tag.symbol)
             (= (bit-and (shr (sym.cell (sym.make (value.ptr X))) #seal-bit) 1) 1)))
 
-(define unseal {(handle state) --> usize --> usize}
+(define unseal {(handle state) --> value --> usize}
   VM X ->
     (let Shared (> (isolates.group-of VM) 0)
          _ (when Shared (storage.program-lock VM))
@@ -56,24 +56,24 @@
           (isolates.publish-word VM (sym.base A) #sym.cell (bit-xor Bits (bit-and Bits (shl 1 #seal-bit))))
           (if Shared (storage.unlock VM 0) 0))))
 
-(define nth {usize --> usize --> usize}
+(define nth {value --> usize --> value}
   X N -> (cases (not (= (value.tag X) #tag.pair)) #vm.cleared
                 (= N 0) (vm.load (wrap- X #tag.pair) 0)
                 true (nth (vm.load (wrap- X #tag.pair) 1) (wrap- N 1))))
 
-(define get-length {usize --> usize --> usize}
+(define get-length {value --> usize --> usize}
   #vm.nil N -> N
   X N -> (if (and (< N #limit) (= (value.tag X) #tag.pair))
              (get-length (vm.load (wrap- X #tag.pair) 1) (wrap+ N 1))
              #storage.failed))
 
-(define number {usize --> usize}
+(define number {value --> usize}
   X -> (if (value.fix? X) (shr X 2) #storage.failed))
 
 \\ The symbol header caches slot + 1. Pending entries hold symbols
 \\ until the whole form has succeeded. Each unresolved forward call
 \\ retains its own slot for first-use binding by the native helper.
-(define sealed-slot {(handle state) --> usize --> usize}
+(define sealed-slot {(handle state) --> fixed --> usize}
   VM X ->
     (let A (value.ptr X)
          Cache (value.size (vm.load A 0))
@@ -104,7 +104,7 @@
                           (storage.release (state.base VM) K 1))))
               (finish VM (wrap+ I 1) Success)))))
 
-(define cell {usize --> usize}
+(define cell {fixed --> usize}
   X -> (let A (sym.make (value.ptr X))
             Bits (sym.cell A)
          (do (sym.cell-> A (bit-or Bits (shl 1 #heap.called)))
@@ -113,8 +113,8 @@
 \\ Each recursive call has its own root for the current form and
 \\ child list. Build children first so all levels share one word buffer.
 (defstruct loader
-  (vm : usize) (roots : usize) (base : usize) (arity : usize) (frame : usize)
-  (constants : usize) (children : usize) (previous : usize) (captures : usize) (used : usize))
+  (vm : usize) (roots : slots) (base : usize) (arity : usize) (frame : usize)
+  (constants : usize) (children : usize) (previous : fixed) (captures : usize) (used : usize))
 (mutable loader)
 
 (define emit {(ref loader) --> usize --> usize --> boolean}
@@ -128,16 +128,16 @@
                (loader.used-> L (wrap+ I 1))
                true))))
 
-(define pair? {usize --> boolean}
+(define pair? {value --> boolean}
   X -> (= (value.tag X) #tag.pair))
 
-(define head {usize --> usize}
+(define head {value --> value}
   X -> (vm.load (wrap- X #tag.pair) 0))
 
-(define tail {usize --> usize}
+(define tail {value --> value}
   X -> (vm.load (wrap- X #tag.pair) 1))
 
-(define operand {(ref loader) --> usize --> boolean}
+(define operand {(ref loader) --> value --> boolean}
   L X ->
     (if (pair? X)
         (let Rest (tail X)
@@ -148,14 +148,14 @@
                       (emit L (bit-or K #flag) #storage.constant-limit)))))
         (slot L X)))
 
-(define arguments {(ref loader) --> usize --> boolean --> usize --> boolean}
+(define arguments {(ref loader) --> value --> boolean --> usize --> boolean}
   _ #vm.nil _ _ -> true
   L List Prim Left ->
     (and (> Left 0) (pair? List)
          (if Prim (operand L (head List)) (slot L (head List)))
          (arguments L (tail List) Prim (wrap- Left 1))))
 
-(define call {(ref loader) --> usize --> usize --> usize --> usize --> boolean}
+(define call {(ref loader) --> usize --> usize --> value --> usize --> boolean}
   L Op A Name N ->
     (and (< N 256) (< A (loader.frame L))
          (or (>= A 2)
@@ -170,15 +170,15 @@
                         #storage.constant-limit)))
          (emit L N 256)))
 
-(define slot {(ref loader) --> usize --> boolean}
+(define slot {(ref loader) --> value --> boolean}
   L X -> (let K (number X)
            (and (>= K 2) (emit L K (loader.frame L)))))
 
-(define word {(ref loader) --> usize --> boolean}
+(define word {(ref loader) --> value --> boolean}
   L X -> (if (pair? X) (operand L X) (emit L (number X) #scalar.words)))
 
 \\ Operand roles use the same letters as ops.h.
-(define roles {(ref loader) --> usize --> usize --> boolean}
+(define roles {(ref loader) --> value --> usize --> boolean}
   L I Roles ->
     (if (= Roles 0) (= I #vm.nil)
         (and (pair? I)
@@ -197,7 +197,7 @@
 
 \\ Check the exact spine before binding a sealed call. The common
 \\ instructions have at most two operands.
-(define fixed {(ref loader) --> usize --> usize --> boolean}
+(define fixed {(ref loader) --> usize --> value --> boolean}
   L Op List ->
     (cases (= Op #op.pop-handler) (= List #vm.nil)
            (>= Op #op.loop)
@@ -214,7 +214,7 @@
                                          (emit L (number A) #limit)))
                         (and (pair? Rest) (operands L Op A (head Rest) (tail Rest))))))))
 
-(define operands {(ref loader) --> usize --> usize --> usize --> usize --> boolean}
+(define operands {(ref loader) --> usize --> value --> value --> value --> boolean}
   L Op A B #vm.nil ->
     (let X (number A) Y (number B)
       (cases
@@ -253,7 +253,7 @@
   build malformed arity instruction unknown count primitive
   capture closure entry entry-frame arguments window operand flow constant memory)
 
-(define report {(handle state) --> usize --> usize}
+(define report {(handle state) --> fixed --> usize}
   VM Name ->
     (jump-table (state.rejection VM)
       #rejection.malformed -> (runtime.error VM (bytes "malformed code object"))
@@ -280,7 +280,7 @@
 \\ Primitive arities are 0..5. Opcodes have their own signature.
 (constant opcode 6)
 
-(define keyword {(handle state) --> usize --> usize --> usize}
+(define keyword {(handle state) --> value --> usize --> usize}
   VM X Signature ->
     (if (= (value.tag X) #tag.symbol)
         (let Cell (bit-and (sym.cell (sym.make (value.ptr X))) #storage.sym-cell-mask)
@@ -295,13 +295,13 @@
                     Id))))
         (if (= Signature #opcode) #op.count #prim.count)))
 
-(define prim {(handle state) --> usize --> usize --> usize}
+(define prim {(handle state) --> value --> usize --> usize}
   VM X Arity -> (if (< Arity #opcode) (keyword VM X Arity) #prim.count))
 
-(define over? {usize --> i64 --> boolean}
+(define over? {value --> i64 --> boolean}
   X N -> (and (value.fix? X) (> (value.fixval X) N)))
 
-(define invalid {(ref loader) --> usize --> usize --> usize --> usize}
+(define invalid {(ref loader) --> usize --> value --> usize --> usize}
   L Op I N ->
     (let A (nth I 1)
          B (nth I 2)
@@ -330,7 +330,7 @@
 
 \\ Primitive lookup needs the final arity. Reserve both fields, then
 \\ fill them from the number of operands actually written.
-(define counted {(ref loader) --> usize --> boolean --> boolean}
+(define counted {(ref loader) --> value --> boolean --> boolean}
   L List Prim ->
     (and (pair? List) (slot L (head List))
          (let Rest (tail List)
@@ -348,7 +348,7 @@
                            (vm.store Base (wrap+ At 1) N)
                            true)))))))
 
-(define instruction {(ref loader) --> usize --> boolean}
+(define instruction {(ref loader) --> value --> boolean}
   L I ->
     (if (pair? I)
         (let Op (keyword (state.make (loader.vm L)) (head I) #opcode)
@@ -359,7 +359,7 @@
               (reject L (invalid L Op I (get-length I 0)))))
         (reject L #rejection.instruction)))
 
-(define encode {(ref loader) --> usize --> boolean}
+(define encode {(ref loader) --> value --> boolean}
   _ #vm.nil -> true
   L List -> (and (instruction L (vm.load (value.ptr List) 0))
                  (encode L (vm.load (value.ptr List) 1))))
@@ -463,7 +463,7 @@
 \\ A fresh closure may share a permanent leaf's native entry. Compare
 \\ constant identities, never structural equality. Validated slots start
 \\ at two, so an explicit operand cannot observe the running procedure.
-(define identical? {usize --> usize --> usize --> boolean}
+(define identical? {usize --> value --> usize --> boolean}
   _ _ 0 -> true
   A B N -> (and (= (vm.load A 0) (vm.load B 0))
                 (identical? (wrap+ A 8) (wrap+ B 8) (wrap- N 1))))
@@ -479,7 +479,7 @@
                                 (= Op #op.inline) (= Op #op.capture))))
            (independent? (decode.next P) End Cell Arity))))
 
-(define previous {(handle state) --> usize --> usize}
+(define previous {(handle state) --> fixed --> fixed}
   VM Name ->
     (let F (primitives.function VM Name)
       (if (and (= (value.tag F) #tag.proc) (= (value.type (vm.load (value.ptr F) 0)) #type.closure))
@@ -489,12 +489,12 @@
                 Code 0))
           0)))
 
-(define same? {usize --> usize --> boolean}
+(define same? {value --> slots --> boolean}
   #vm.nil _ -> true
   List Slot -> (and (= (vm.load (value.ptr List) 0) (vm.load Slot 0))
                     (same? (vm.load (value.ptr List) 1) (wrap+ Slot 8))))
 
-(define candidate {(ref loader) --> usize --> usize --> usize}
+(define candidate {(ref loader) --> usize --> usize --> fixed}
   L Start End ->
     (let VM (state.make (loader.vm L))
          Old (loader.previous L)
@@ -524,10 +524,10 @@
                (copy (storage.constant VM Base) (nth (vm.load (loader.roots L) 0) 4))
                true))))
 
-(define inline {usize --> usize}
+(define inline {value --> value}
   Form -> (let Body (nth Form 7) (if (= Body #vm.cleared) #vm.nil Body)))
 
-(define code {(ref loader) --> usize}
+(define code {(ref loader) --> value}
   L ->
     (let VM (state.make (loader.vm L))
          Start (storage.base VM #space.compiler)
@@ -544,7 +544,7 @@
              (and (not Reuse) (= (loader.base L) #storage.failed) (not (reserve L))) #vm.cleared
              true (allocate L Start H (if Reuse Old 0)))))
 
-(define allocate {(ref loader) --> usize --> usize --> usize --> usize}
+(define allocate {(ref loader) --> usize --> usize --> fixed --> value}
   L Start H Old ->
     (let VM (state.make (loader.vm L))
          Reuse (> Old 0)
@@ -572,7 +572,7 @@
                 (unless Reuse (heap.track VM P #storage.owner.owned))
                 (bit-or (value.code.base P) #tag.object))))))
 
-(define closure {(handle state) --> usize --> usize}
+(define closure {(handle state) --> slots --> value}
   VM Slot ->
     (let P (heap.alloc VM #clo.caps)
       (if (= P 0) #vm.cleared
@@ -581,7 +581,7 @@
               (vm.store P #clo.code (vm.load Slot 0))
               (bit-or P #tag.proc)))))
 
-(define copy {usize --> usize --> i32}
+(define copy {slots --> value --> i32}
   _ #vm.nil -> 0
   P List ->
     (do (vm.store P 0 (vm.load (value.ptr List) 0))
@@ -589,7 +589,7 @@
 
 \\ Check every capture index against the shortest environment used by
 \\ the parent. An exclusively empty child can share one procedure.
-(define uses {usize --> usize --> usize --> usize --> usize}
+(define uses {value --> usize --> usize --> usize --> usize}
   #vm.nil _ Low High -> (if (= High 0) 0 (wrap+ Low 1))
   List K Low High ->
     (let I (vm.load (value.ptr List) 0)
@@ -618,7 +618,7 @@
                    (not (= (vm.load Slot 0) #vm.cleared)))
                (children L (wrap+ I 1) Depth)))))
 
-(define construct {(ref loader) --> usize --> usize}
+(define construct {(ref loader) --> usize --> value}
   L Depth ->
     (let VM (loader.vm L)
          Form (vm.load (loader.roots L) 0)
@@ -652,10 +652,10 @@
                             #rejection.arity #rejection.malformed))
               #vm.cleared))))
 
-(define build {(handle state) --> usize --> usize --> usize --> usize}
+(define build {(handle state) --> value --> usize --> usize --> value}
   VM Form Captures Depth -> (rebuild VM Form Captures Depth 0))
 
-(define rebuild {(handle state) --> usize --> usize --> usize --> usize --> usize}
+(define rebuild {(handle state) --> value --> usize --> usize --> fixed --> value}
   VM Form Captures Depth Previous ->
     (let I (storage.used VM #space.roots)
       (if (and (< Depth 256) (storage.roots VM #space.roots (wrap+ I 2)))
@@ -670,7 +670,7 @@
             (do (storage.publish VM #space.roots I) Result))
           #vm.cleared)))
 
-(define promote-root {(handle state) --> usize --> boolean}
+(define promote-root {(handle state) --> fixed --> boolean}
   VM Old ->
     (let Slot (storage.address VM #space.roots (wrap- (storage.used VM #space.roots) 1))
          P (stack-record plan)
@@ -683,7 +683,7 @@
 
 \\ When sealing a module, the loader needs the names it must unseal
 \\ on a failed load. Allocate the list entry before publishing the cell.
-(define record {(handle state) --> usize --> boolean}
+(define record {(handle state) --> fixed --> boolean}
   VM Name ->
     (let X (objects.lookup VM (bytes "shen-jit.module.*defined*"))
          K (if (= X #vm.cleared) (usize.of 0) (objects.global-index X))
@@ -696,7 +696,7 @@
                        (do (vm.store Globals K Entry) true)))
                 true)))))
 
-(define publish {(handle state) --> usize --> usize --> usize --> usize}
+(define publish {(handle state) --> fixed --> slots --> fixed --> fixed}
   VM Name Slot Old ->
     (let Seal (> (state.sealing VM) 0)
       (if (and (promote-root VM Old)
@@ -706,14 +706,14 @@
                                (and (> Old 0) (= (vm.load (value.ptr (vm.load Slot 0)) #clo.code) Old))))
           (let A (sym.make (value.ptr Name))
                Bits (sym.cell A)
-            (do (vm.store (storage.function VM (bit-and Bits #storage.sym-cell-mask)) 0 (vm.load Slot 0))
+            (do (vm.store (storage.function VM (bit-and Bits #storage.sym-cell-mask)) 0 (storage.promoted (vm.load Slot 0)))
                 (vm.store (sym.base A) 0 (value.header #type.symbol 0))
-                (trace.record VM Name (vm.load Slot 0))
+                (trace.record VM Name (storage.promoted (vm.load Slot 0)))
                 (when Seal (sym.cell-> A (bit-or Bits (shl 1 #seal-bit))))
                 Name))
           #vm.cleared)))
 
-(define message {usize --> usize --> (slice u8) --> usize --> usize --> i32}
+(define message {value --> value --> (slice u8) --> usize --> usize --> i32}
   Out Text B N I ->
     (cases (< I N) (do (objects.put Out I (objects.byte Text I))
                        (message Out Text B N (wrap+ I 1)))
@@ -723,7 +723,7 @@
                           (message Out Text B N (wrap+ I 1)))
                       0))))
 
-(define refuse {(handle state) --> usize --> usize}
+(define refuse {(handle state) --> fixed --> usize}
   VM Name ->
     (let B (bytes " is sealed and cannot be redefined")
          A (sym.make (value.ptr Name))
@@ -733,7 +733,7 @@
           (do (message Msg (sym.name A) B N 0)
               (runtime.raise VM Msg)))))
 
-(define load {(handle state) --> usize --> usize --> usize}
+(define load {(handle state) --> fixed --> value --> value}
   VM Name Form ->
     (let I (storage.used VM #space.roots)
       (if (storage.roots VM #space.roots (wrap+ I 1))
@@ -755,7 +755,7 @@
                     (report VM Name) Result)))
           (runtime.error VM (bytes "out of memory")))))
 
-(define install {(handle state) --> usize --> usize}
+(define install {(handle state) --> value --> value}
   VM Form ->
     (let Tag (nth Form 0)
          Name (nth Form 1)

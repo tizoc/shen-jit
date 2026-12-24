@@ -16,6 +16,21 @@ syntax = manifest[manifest.index("(host-macros"):manifest.index("(files ")]
 BASE = ("value", "inventory", "storage", "symbols", "heap", "entries", "windows", "image", "xxhash")
 
 
+NAMED = "(?:value|fixed|slots|table|work|raw)"
+
+
+def erase(text):
+    """The names for tools/check-values.shen are words to the compiler, as in tools/shen0/runtime.shen."""
+    def signature(m):
+        return m[1] + re.sub(rf"(?<=[{{\s]){NAMED}(?=[}}\s])", "usize", m[2])
+
+    def fields(m):
+        return re.sub(rf"\((\S+) : {NAMED}\)", r"\1" if m[1] == "layout" else r"(\1 : usize)", m[0])
+
+    text = re.sub(r"^(\(define \S+ )(\{[^}]*\})", signature, text, flags=re.M)
+    return re.sub(r"^\((layout|defstruct) .*?(?=^\(|^\\|\Z)", fields, text, flags=re.M | re.S)
+
+
 def sections(static=False):
     """Index namespace headers independently of the files that contain them."""
     files = manifest.replace("jit/CPU", "jit/" + TARGET.split("-", 1)[1])
@@ -27,7 +42,7 @@ def sections(static=False):
     files = files.replace("platform/OS", platform)
     for group in re.findall(r"\(files ([^)]*)\)", files):
         for name in re.findall(r'"([^"]+)"', group):
-            text = (HERE / (name + ".shen0")).read_text()
+            text = erase((HERE / (name + ".shen0")).read_text())
             for section in re.split(r"(?=^\(namespace )", text, flags=re.M):
                 if section.strip():
                     yield section.split("\n\n", 1)

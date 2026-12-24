@@ -812,9 +812,14 @@ test-kernel-stress: test-isolates-stress test-stage1-stress
 test-core: test check-lowerer check-generated test-kernel test-stlib test-thorn \
   test-native test-ffi test-overrides test-structs test-frames test-isolates test-modules test-type-errors test-closed test-typed
 
+# Shen values held across calls that may collect in src/runtime, for each target and kind of runtime (tools/check-values.shen).
+.PHONY: check-values
+check-values: $(BUILD)/shen-jit
+	python3 -B tests/check_values.py $(SHEN_JIT)
+
 # Standalone compiler and runtime probes use a native, shared-capable host.
 .PHONY: test-shen0
-test-shen0: $(BUILD)/shen-jit $(FFI_TEST_LIB)
+test-shen0: check-values $(BUILD)/shen-jit $(FFI_TEST_LIB)
 	python3 -B tests/shen0/test.py
 	python3 -B tests/shen0/table.py
 	python3 -B tests/shen0/pe.py

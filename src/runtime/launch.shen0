@@ -82,7 +82,7 @@
 
 \\ A failed launch no longer saves the image. Reuse its first root
 \\ for the message, since rt.call clears the exception and can collect.
-(define diagnostic {(handle state) --> (slice u8) --> usize}
+(define diagnostic {(handle state) --> (slice u8) --> value}
   VM Key ->
     (if (> (state.saved-entry VM) 0) #vm.nil
         (let Proc (primitives.function VM (objects.lookup VM Key))
@@ -116,7 +116,7 @@
                (do (stderr (bytes "c#10;")) (print Text))
              true 0)))
 
-(define print {usize --> i32}
+(define print {value --> i32}
   X -> (let B (stack-bytes 256)
          (if (primitives.is? X #type.string)
              (let N (data.size X)
@@ -126,7 +126,7 @@
 (define stderr {(slice u8) --> i32}
   B -> (io.write (i32.of 2) B))
 
-(define show {(span u8) --> usize --> usize --> usize --> usize --> i32}
+(define show {(span u8) --> value --> usize --> usize --> usize --> i32}
   B X I Used N ->
     (cases (= I N) (line (read-only B) 0 Used)
            (< Used (length B))

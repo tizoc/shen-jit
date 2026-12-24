@@ -10,7 +10,7 @@
 (constant words 6)
 (constant slots 14)
 
-(define reject {(handle state) --> usize --> (slice u8) --> boolean}
+(define reject {(handle state) --> value --> (slice u8) --> boolean}
   VM X Why -> (do (message.message VM (bytes "foreign: ") X Why) false))
 
 (define oom {(handle state) --> boolean}
@@ -19,11 +19,11 @@
 (define put {(handle state) --> usize --> usize --> boolean}
   VM I Value -> (do (vm.store (storage.base VM #space.convert) I Value) true))
 
-(define clean? {usize --> usize --> usize --> boolean}
+(define clean? {value --> usize --> usize --> boolean}
   _ N N -> true
   X I N -> (and (> (objects.byte X I) 0) (clean? X (wrap+ I 1) N)))
 
-(define string {(handle state) --> usize --> usize --> boolean}
+(define string {(handle state) --> usize --> value --> boolean}
   VM I X ->
     (let N (data.size X)
          Start (storage.used VM #space.convert)
@@ -38,7 +38,7 @@
                      (put VM I Start)))
              true (oom VM))))
 
-(define word {(handle state) --> usize --> usize --> usize --> boolean}
+(define word {(handle state) --> usize --> usize --> value --> boolean}
   VM I T X ->
     (jump-table T
       #ctype.int64 -> (if (value.fix? X) (put VM I (usize.bits-i64 (value.fixval X)))
@@ -65,7 +65,7 @@
 
 \\ Argument conversion can collect only on failure. The caller has
 \\ published the full argument window before entering the foreign stub.
-(define args {usize --> usize --> usize --> usize --> usize --> usize --> boolean}
+(define args {usize --> value --> usize --> usize --> usize --> usize --> boolean}
   _ _ N N _ _ -> true
   VM D I N Words Doubles ->
     (let T (shr (vm.load D (wrap+ #foreign.desc.types I)) 2)
@@ -103,7 +103,7 @@
 
 \\ The low byte alone carries a C bool. For returned strings api.text
 \\ copies before allocating, even if the address is inside an argument.
-(define result {(handle state) --> (handle foreign.desc) --> usize --> usize --> usize}
+(define result {(handle state) --> (handle foreign.desc) --> usize --> usize --> value}
   VM D T Bits ->
     (jump-table T
       #ctype.void -> #vm.nil
@@ -116,7 +116,7 @@
       _ -> (let X (shl Bits 2)
              (if (= Bits (usize.bits-i64 (value.fixval X))) X (overflow VM Bits)))))
 
-(define call {(handle state) --> usize --> usize --> usize --> usize}
+(define call {(handle state) --> usize --> value --> usize --> value}
   VM Address F N ->
     (let D (foreign.desc.make (foreign.descriptor F))
          T (shr (foreign.desc.result D) 2)
@@ -241,13 +241,13 @@
 (layout desc words name library files symbol result flags kind types)
 (enum ctype void int64 int32 uint32 double string pointer bytes bool limit)
 
-(define descriptor {usize --> usize}
+(define descriptor {value --> value}
   F -> (heap.after (value.ptr (data.get F #value.foreign.desc)) 1))
 
-(define name {usize --> usize}
+(define name {value --> value}
   F -> (desc.name (desc.make (descriptor F))))
 
-(define files? {usize --> boolean}
+(define files? {value --> boolean}
   #vm.nil -> true
   X -> (and (= (value.tag X) #tag.pair) (primitives.is? (data.get X 0) #type.string)
             (files? (data.get X 1))))
@@ -271,7 +271,7 @@
                    (if (= T (shl #ctype.double 2)) (wrap+ Count 1) Count) Proc)
           #storage.failed)))
 
-(define install {(handle state) --> usize --> usize --> usize}
+(define install {(handle state) --> fixed --> usize --> usize}
   VM Name N ->
     (let A (heap.alloc VM #value.foreign.words)
          I (storage.used VM #space.roots)
@@ -287,10 +287,10 @@
                     (if (= Result #vm.cleared) (runtime.error VM (bytes "out of memory")) Result))))
           (runtime.error VM (bytes "out of memory")))))
 
-(define invalid {(handle state) --> usize --> usize}
+(define invalid {(handle state) --> value --> usize}
   VM X -> (message.message VM (bytes "shen-jit.foreign: ") X (bytes " is not a description")))
 
-(define definition {(handle state) --> usize --> usize --> usize}
+(define definition {(handle state) --> value --> value --> usize}
   VM Name X ->
     (cases (isolates.worker? VM) (runtime.error VM (bytes "only the builder can define functions"))
            (isolates.running? VM)
@@ -392,7 +392,7 @@
           (do (unless (and (windows? 0) (= (vm.load P 0) (state.win-main VM))) (ffi.close (vm.load P 0)))
               (release VM (next I (vm.load P 1)))))))
 
-(define cstr {(handle state) --> usize --> usize}
+(define cstr {(handle state) --> value --> usize}
   VM X ->
     (let P (storage.base VM #space.convert)
          N (data.size X)
@@ -412,7 +412,7 @@
                (if (= Wide 0) 0 (ffi.call (state.open VM) Wide 0 0 0 0 0)))
            true 0))
 
-(define try {usize --> usize --> boolean --> usize}
+(define try {usize --> value --> boolean --> usize}
   _ #vm.nil _ -> 0
   VM Files Beside ->
     (let File (data.get Files 0)
@@ -427,7 +427,7 @@
          H (if (= Name 0) (usize.of 0) (load (state.make VM) Name))
       (if (> H 0) H (try VM (data.get Files 1) Beside))))
 
-(define key {usize --> usize --> usize --> usize --> usize}
+(define key {usize --> usize --> value --> usize --> usize}
   _ _ #vm.nil N -> N
   VM P Files N ->
     (let Name (data.get Files 0)
@@ -447,7 +447,7 @@
               (vm.load P 0)
               (cached B Key N (next I Size))))))
 
-(define library {(handle state) --> usize --> usize}
+(define library {(handle state) --> value --> usize}
   VM Files ->
     (let B (state.make (isolates.builder VM))
          I (storage.used B #space.libraries)
@@ -497,7 +497,7 @@
 
 \\ The address is cached on a program object. The builder owns its
 \\ dlopen reference even when a worker first resolves the function.
-(define address {(handle state) --> usize --> usize}
+(define address {(handle state) --> value --> usize}
   VM F ->
     (let Shared (> (isolates.group-of VM) 0)
          _ (when Shared (storage.program-lock VM))
@@ -526,7 +526,7 @@
 
 \\ The address of a C function of N doubles that returns a double. Every
 \\ failure raises its own error and returns 0, so callers raise none.
-(define double {(handle state) --> usize --> usize --> usize}
+(define double {(handle state) --> value --> usize --> usize}
   VM F N ->
     (let D (desc.make (descriptor F))
       (if (and (= (data.size F) N) (= (desc.flags D) 0)
@@ -556,7 +556,7 @@
           (api.misuse VM (bytes "shen_unroot was given") (bytes "more than are rooted"))
           (do (storage.publish VM #space.locals (wrap- Top N)) (usize.of 0)))))
 
-(define arguments {usize --> usize --> usize --> usize --> i32}
+(define arguments {usize --> slots --> usize --> usize --> i32}
   _ _ _ 0 -> 0
   VM To From N ->
     (let X (api.checked (state.make VM) (vm.load From 0) (bytes "shen_call was given"))
@@ -565,7 +565,7 @@
 
 \\ A null handler stops exceptions at the C entry. The outer frame
 \\ and its arguments stay below this nested window throughout.
-(define call {(handle state) --> usize --> usize --> usize --> usize}
+(define call {(handle state) --> value --> usize --> usize --> usize}
   VM F N Args ->
     (let _ (api.checked VM F (bytes "shen_call was given"))
          H (storage.used VM #space.handlers)
@@ -576,7 +576,7 @@
 
 \\ C can inspect the exception even when the caller ignores it.
 \\ Check the limits inside the null handler for that reason.
-(define nested {(handle state) --> usize --> usize --> usize --> usize}
+(define nested {(handle state) --> value --> usize --> usize --> usize}
   VM F N Args ->
     (let Top (state.top VM)
          Frame (storage.address VM #space.stack Top)
@@ -614,7 +614,7 @@
           (storage.publish VM #space.locals Roots)
           (if (= Result #vm.cleared) Result (api.checked VM Result (bytes "it returned"))))))
 
-(define foreign {usize --> usize}
+(define foreign {usize --> value}
   VM ->
     (let _ (runtime.window (state.make VM))
          F (vm.load (state.raw-fp (state.make VM)) 1)
@@ -627,7 +627,7 @@
               (invoke-linked VM F)))
           (runtime.arity VM))))
 
-(define invoke-linked {usize --> usize --> usize}
+(define invoke-linked {usize --> value --> value}
   VM F ->
     (let Address (address (state.make VM) F)
             (cases (= Address 0) #vm.cleared

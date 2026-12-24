@@ -164,7 +164,7 @@
           (ffi.call Put (wrap+ Digit (if (< Digit 10) 48 87)) F 0 0 0 0))))
 
 \\ All publishers hold the program lock. Flush each entry for live readers.
-(define code {(handle state) --> usize --> usize --> usize --> usize --> i32}
+(define code {(handle state) --> usize --> usize --> usize --> value --> i32}
   VM F Start Size Name ->
     (let Put (io.service VM #stdio.fputc)
       (do (hex-digit Put F Start)
@@ -207,7 +207,7 @@
 (define range {(handle samples) --> usize --> (handle sample-range)}
   P I -> (sample-range.make (wrap+ (samples.ranges P) (wrap* I (size-of sample-range)))))
 
-(define register {(handle state) --> (handle samples) --> usize --> usize --> usize --> i32}
+(define register {(handle state) --> (handle samples) --> usize --> usize --> value --> i32}
   VM P Start Size Name ->
     (let N (samples.used P)
          Len (data.size Name)

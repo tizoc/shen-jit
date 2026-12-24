@@ -2,7 +2,7 @@
   (use shen-jit)
   (externals [bytes constant ffi.open ffi.symbol foreign.dl foreign.error-slot i32 image.build
               io.libc launch.run-main main outgoing.apple outgoing.sysv outgoing.windows foreign.wide win.wide objects.string stage.file stage.files
-              stage.os stage.version usize usize.of-halves])
+              stage.os stage.version usize usize.of-halves value])
   (export forms)
 
 \\ The build supplies a 16-digit hexadecimal ID. Pack the ASCII bytes
@@ -91,17 +91,19 @@
          OS (cases (= Target "windows-x86-64") "Windows" (= Target "macos-arm64") "macOS" true "Linux")
          VM (intern "VM")
       (if (and (shen-jit.fixnum? N) (> N 0) (< N (length Names)))
-          [[define stage.version { usize --> usize } VM -> [objects.string VM [bytes Version]]]
-           [define stage.os { usize --> usize } VM -> [objects.string VM [bytes OS]]]
+          [[define stage.version { usize --> value } VM -> [objects.string VM [bytes Version]]]
+           [define stage.os { usize --> value } VM -> [objects.string VM [bytes OS]]]
            [define stage.files { usize --> boolean } VM -> [and | (stage-files Names VM N)]]]
           (error "invalid SEALED_FILES in stage0.h"))))
 
+(define main-form
+  "macos-arm64" Body -> [define main { i32 --> i32 } (intern "N") -> Body]
+  _ Body -> [define main { i32 --> usize --> i32 } (intern "N") (intern "_") -> Body])
+
 (define forms
   "platform" Target IdFile -> (platform Target IdFile)
-  "entry" Target _ ->
-    (let N (intern "N")
-      (if (= Target "macos-arm64")
-          [[define main { i32 --> i32 } N -> [launch.run-main N]]]
-          [[define main { i32 --> usize --> i32 } N (intern "_") -> [launch.run-main N]]]))
+  "entry" Target _ -> [(main-form Target [launch.run-main (intern "N")])]
+  \\ A library has no main, which tools/check-values.shen needs to read one.
+  "library-main" Target _ -> [(main-form Target 0)]
   "stage" Target _ -> (stage Target)
   Part _ _ -> (error "unknown runtime input ~S" Part)))

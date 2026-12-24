@@ -29,7 +29,7 @@
 
 \\ Decode escapes in the file scratch. The output cursor never passes
 \\ the input cursor. Only the token's payload crosses an allocation.
-(define quote {(ref stage.reader) --> (span u8) --> usize --> usize --> usize --> usize}
+(define quote {(ref stage.reader) --> (span u8) --> usize --> usize --> usize --> value}
   R B Start I K ->
     (let C (byte B I)
          J (wrap+ I 1)
@@ -52,12 +52,12 @@
                    (quote R B Start J (wrap+ K 1)))
              true #vm.cleared)))
 
-(define copy {usize --> (slice u8) --> usize --> usize --> usize --> i32}
+(define copy {value --> (slice u8) --> usize --> usize --> usize --> i32}
   _ _ _ N N -> 0
   X B Start I N -> (do (objects.put X I (byte B (wrap+ Start I)))
                        (copy X B Start (wrap+ I 1) N)))
 
-(define string {(handle state) --> (slice u8) --> usize --> usize --> usize}
+(define string {(handle state) --> (slice u8) --> usize --> usize --> value}
   VM B Start N ->
     (let X (objects.new VM #value.type.string N)
       (do (unless (= X #vm.cleared) (copy X B Start 0 N)) X)))
@@ -72,7 +72,7 @@
           (wrap- 0 1)
           (integer B (wrap+ I 1) End (wrap+ (wrap* N 10) D)))))
 
-(define atom {(handle state) --> (slice u8) --> usize --> usize --> usize}
+(define atom {(handle state) --> (slice u8) --> usize --> usize --> value}
   VM B I End ->
     (let C (byte B I)
          N (wrap- End I)
@@ -92,7 +92,7 @@
                        (if (= Bits (numbers.invalid 0)) (objects.intern VM X)
                            (numbers.box VM (float.bits-usize Bits)))))))))
 
-(define reverse {usize --> usize --> usize}
+(define reverse {value --> value --> value}
   #vm.nil Tail -> Tail
   X Tail -> (let Rest (data.get X 1)
               (do (vm.store (value.ptr X) 1 Tail) (reverse Rest X))))
@@ -100,7 +100,7 @@
 \\ One root per open list, built in reverse. The recursive step is per
 \\ nesting level, never per element. An inner collection can move every
 \\ outer list, so read the parent slot only after reading the item.
-(define list {(ref stage.reader) --> (span u8) --> usize --> usize --> usize}
+(define list {(ref stage.reader) --> (span u8) --> usize --> usize --> value}
   R B Close Depth ->
     (let VM (state.make (stage.reader.vm R))
          I (next B (stage.reader.at R))
@@ -115,7 +115,7 @@
                         (do (vm.store P 0 Pair)
                             (list R B Close Depth)))))))
 
-(define item {(ref stage.reader) --> (span u8) --> usize --> usize --> usize}
+(define item {(ref stage.reader) --> (span u8) --> usize --> usize --> value}
   R B I Depth ->
     (let C (byte B I)
          J (wrap+ I 1)
@@ -140,18 +140,18 @@
 \\ All files share a single pending sealed-slot table. Publish each
 \\ closure as soon as it is promoted. Bind the pending calls only when
 \\ every name has been installed, including forward references.
-(define publish {(handle state) --> usize --> usize --> boolean}
+(define publish {(handle state) --> value --> usize --> boolean}
   VM Name Slot ->
     (and (install.promote-root VM 0)
          (let P (sym.make (value.ptr Name))
               Bits (sym.cell P)
               Cell (bit-and Bits #storage.sym-cell-mask)
-           (do (vm.store (storage.function VM Cell) 0 (vm.load Slot 0))
+           (do (vm.store (storage.function VM Cell) 0 (storage.promoted (vm.load Slot 0)))
                (when (> (state.sealing VM) 0)
                  (sym.cell-> P (bit-or Bits (shl 1 #install.seal-bit))))
                true))))
 
-(define definition {(handle state) --> usize --> boolean}
+(define definition {(handle state) --> value --> boolean}
   VM Form ->
     (let Name (install.nth Form 1)
       (and (= (install.get-length Form 0) 3)
@@ -213,11 +213,11 @@
                              (= (vm.with-bytes (vm.range.make (io.scratch VM) Size)
                                                (parse VM)) 0)))))))))
 
-(define symbol {(handle state) --> (slice u8) --> usize}
+(define symbol {(handle state) --> (slice u8) --> fixed}
   VM Text -> (let S (objects.string (state.base VM) Text)
                (if (= S #vm.cleared) S (objects.intern VM S))))
 
-(define set {(handle state) --> (slice u8) --> usize --> boolean}
+(define set {(handle state) --> (slice u8) --> value --> boolean}
   VM Text Value ->
     (let R (storage.base VM #space.roots)
          _ (vm.store R 0 Value)
@@ -225,7 +225,7 @@
       (and (not (= Value #vm.cleared)) (= (value.tag Name) #tag.symbol)
            (objects.set VM Name (vm.load R 0)))))
 
-(define stream {(handle state) --> usize --> usize --> usize}
+(define stream {(handle state) --> usize --> usize --> value}
   VM Kind Field ->
     (let X (objects.new VM #value.type.stream 0)
          Extra (if (= Kind #image.stream-kind.stdin) (usize.of 0) #io.stream-output)

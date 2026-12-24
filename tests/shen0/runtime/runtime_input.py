@@ -27,8 +27,8 @@ with TemporaryDirectory() as tmp:
 (constant outgoing.windows {int(target == 'windows-x86-64')})
 (define image.build {{usize --> usize}} {clauses} _ -> 0)
 (define main {signature} -> (launch.run-main N))
-(define stage.version {{usize --> usize}} VM -> (objects.string VM (bytes "{Path('VERSION').read_text().strip()}")))
-(define stage.os {{usize --> usize}} VM -> (objects.string VM (bytes "{'macOS' if mac else 'Windows' if target.startswith('windows') else 'Linux'}")))
+(define stage.version {{usize --> value}} VM -> (objects.string VM (bytes "{Path('VERSION').read_text().strip()}")))
+(define stage.os {{usize --> value}} VM -> (objects.string VM (bytes "{'macOS' if mac else 'Windows' if target.startswith('windows') else 'Linux'}")))
 (define stage.files {{usize --> boolean}} VM -> (and {files}))"""
         path = Path(tmp) / target
         path.write_text(expected)

@@ -29,7 +29,7 @@
 
 (defstruct saved
   (vm : usize) (start : usize) (symbols : usize) (program : usize)
-  (heap : usize) (roots : usize) (end : usize) (moving : usize)
+  (heap : usize) (roots : usize) (end : usize) (moving : value)
   (fd : i32) (trusted : i32) (width : usize) (scanned : usize) (size : usize) (table-end : usize))
 (mutable saved)
 
@@ -151,14 +151,14 @@
 
 \\ Restore into an empty builder. Discard the whole scope on failure.
 \\ A header can never be a value, so it signals a malformed reference.
-(define position {(ref saved) --> usize --> usize}
+(define position {(ref saved) --> value --> usize}
   S X -> (wrap+ (if (= (shr X 61) 1) (saved.program S) (saved.heap S))
                 (value.ptr (bit-and X #offset))))
 
 (define trusted? {(ref saved) --> boolean}
   S -> (= (saved.trusted S) 1))
 
-(define relocate {(ref saved) --> usize --> usize}
+(define relocate {(ref saved) --> value --> value}
   S X ->
     (let VM (state.make (saved.vm S))
          Kind (shr X 61)
@@ -168,7 +168,7 @@
              (= Kind 1) (wrap+ (storage.base VM #space.objects) Offset)
              true (wrap+ (storage.base VM #space.symbols) Offset))))
 
-(define value {(ref saved) --> usize --> usize --> usize}
+(define value {(ref saved) --> usize --> value --> value}
   S Index X ->
     (let VM (state.make (saved.vm S))
          Kind (shr X 61)
@@ -207,7 +207,7 @@
   VM Cell N ->
     (let Slot (sym.make (storage.symbol-at VM Cell))
       (and (> N 0) (= (vm.load (sym.base Slot) 0) 0)
-           (free? VM (sym.name Slot) (wrap- N 1)))))
+           (free? VM (storage.word (sym.name Slot)) (wrap- N 1)))))
 
 (define symbols {(slice u8) --> (ref saved) --> usize --> usize --> usize --> usize --> boolean}
   B S Index I Cell Free ->
@@ -251,7 +251,7 @@
                          (packed S Index X))
                 (if (= V #value.tag.header)
                     0
-                    (do (vm.store Dest 0 V)
+                    (do (vm.store Dest 0 (storage.promoted V))
                         (run B S Index J (wrap+ Dest 8) (wrap- N 1)))))
               0))
         0))
@@ -278,7 +278,7 @@
 
 \\ These edges survive collections without tracing. Even a stable
 \\ symbol address needs a published slot before a program can retain it.
-(define fixed? {(handle state) --> usize --> boolean}
+(define fixed? {(handle state) --> value --> boolean}
   VM X -> (or (not (value.pointer? X))
               (and (storage.permanent? VM (value.ptr X))
                    (or (not (= (value.tag X) #value.tag.symbol))
@@ -309,7 +309,7 @@
                       true true)
                (constants? VM (wrap+ I 1))))))
 
-(define fields {(ref saved) --> usize --> usize --> usize --> usize --> boolean}
+(define fields {(ref saved) --> usize --> value --> usize --> usize --> boolean}
   _ _ _ _ 0 -> true
   S Index Dest I N ->
     (let Trusted (trusted? S)
@@ -319,10 +319,10 @@
                (and (not (= V #value.tag.header))
                     (or (not (storage.permanent? (state.make (saved.vm S)) Dest))
                         (fixed? (state.make (saved.vm S)) V))))
-           (do (vm.store Dest I V)
+           (do (vm.store Dest I (storage.promoted V))
                (fields S Index Dest (wrap+ I 1) (wrap- N 1))))))
 
-(define code? {usize --> boolean}
+(define code? {value --> boolean}
   X -> (and (= (value.tag X) #value.tag.object) (= (value.type (vm.load (value.ptr X) 0)) #type.code)))
 
 (define children? {usize --> usize --> usize --> boolean}
@@ -338,7 +338,7 @@
   Data -> (let B (read-only Data)
             (if (instructions? B 0 (length B) 1 0 false 0) 0 1)))
 
-(define code {(ref saved) --> (handle value.code) --> usize --> boolean}
+(define code {(ref saved) --> (handle value.code) --> value --> boolean}
   S Code Owner ->
     (let VM (state.make (saved.vm S))
          Bytes (value.code.bytecode Code)
@@ -387,7 +387,7 @@
   Dest Stub -> (and (= (vm.load Dest #value.proc.entry) 0) (> Stub 0)
                     (do (vm.store Dest #value.proc.entry Stub) true)))
 
-(define raw {(ref saved) --> usize --> usize --> usize --> boolean}
+(define raw {(ref saved) --> value --> usize --> value --> boolean}
   S Dest H Owner ->
     (let VM (state.make (saved.vm S))
          T (value.type H)
@@ -403,7 +403,7 @@
                                       (= (vm.load Dest #pointer.length) 0))
              true true)))
 
-(define objects {(ref saved) --> usize --> usize --> usize --> usize --> boolean}
+(define objects {(ref saved) --> usize --> value --> usize --> value --> boolean}
   _ _ _ 0 _ -> true
   S Index Dest Left Owner ->
     (let H (vm.load Dest 0)

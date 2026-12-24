@@ -6,24 +6,24 @@
 
 \\ A primitive may only retain addresses until its next allocation.
 \\ Read the staged arguments again afterwards, even when growing a table.
-(define get {usize --> usize --> usize}
+(define get {value --> usize --> value}
   X I -> (vm.load (value.ptr X) I))
 
-(define size {usize --> usize}
+(define size {value --> usize}
   X -> (value.size (vm.load (value.ptr X) 0)))
 
-(define shared? {usize --> boolean}
+(define shared? {value --> boolean}
   X -> (> (bit-and (get X 0) #value.vm-shared) 0))
 
-(define number? {usize --> boolean}
+(define number? {value --> boolean}
   X -> (or (value.fix? X) (primitives.is? X #type.float)))
 
-(define buffer? {usize --> boolean}
+(define buffer? {value --> boolean}
   X -> (or (primitives.is? X #type.string) (primitives.is? X #type.bytes)))
 
 \\ Only objects and pairs can equal another word. Both tags are odd.
 \\ A procedure can pass this filter too, but will fail data.compare.
-(define related? {usize --> usize --> boolean}
+(define related? {value --> value --> boolean}
   A B -> (> (bit-and (bit-or A B) 1) 0))
 
 \\ Payload words are one-based. Strings include their zero padding.
@@ -80,7 +80,7 @@
                (pending VM (heap.after P J) (heap.after Q J) (wrap- N J) I)
              true #different)))
 
-(define compare {(handle state) --> usize --> usize --> usize --> usize}
+(define compare {(handle state) --> value --> value --> usize --> usize}
   VM A B I ->
     (cases (and (= (value.tag A) #tag.object) (= (value.tag B) #tag.object))
              (let P (wrap- A #tag.object) Q (wrap- B #tag.object) H (vm.load P 0) Other (vm.load Q 0)
@@ -100,7 +100,7 @@
 
 \\ Equal heads can advance together without pushing a tail comparison.
 \\ Keep charging the usual comparison budget on cyclic lists.
-(define more {(handle state) --> usize --> usize --> usize --> usize --> usize}
+(define more {(handle state) --> value --> value --> usize --> usize --> usize}
   VM A B I Left ->
     (if (and (not (= A B)) (= (value.tag A) #tag.pair) (= (value.tag B) #tag.pair))
         (let P (wrap- A #tag.pair) Q (wrap- B #tag.pair)
@@ -120,7 +120,7 @@
                  true (let Q (storage.base VM #space.equals) J (wrap- Next 2)
                         (more VM (vm.load Q J) (vm.load Q (wrap+ J 1)) J (wrap- Left 1)))))))
 
-(define equal {(handle state) --> usize --> usize --> usize}
+(define equal {(handle state) --> value --> value --> fixed}
   VM A B ->
     (let Result (more VM A B 0 (shl 1 31))
       (if (= Result #vm.cleared)
@@ -131,7 +131,7 @@
 \\ path report an exhausted comparison budget or workspace.
 \\ The fourth callback argument starts at zero. Charge the flat prefix
 \\ against the same comparison budget when transferring to data.more.
-(define compare-values {usize --> usize --> usize --> usize --> usize}
+(define compare-values {value --> value --> usize --> usize --> usize}
   A B VM Seen ->
     (cases (= A B) #vm.true
            (and (= (value.tag A) #tag.pair) (= (value.tag B) #tag.pair))
@@ -154,14 +154,14 @@
            (related? A B) (more (state.make VM) A B 0 (wrap- (shl 1 31) Seen))
            true #vm.false))
 
-(define list-size {usize --> usize --> usize}
+(define list-size {value --> usize --> usize}
   #vm.nil N -> N
   X N -> (if (= (value.tag X) #tag.pair)
              (list-size (vm.load (wrap- X #tag.pair) 1) (wrap+ N 1)) 0))
 
 \\ Copy directly into unused space, publishing only a complete proper list.
 \\ On a short heap (including stress), count and reserve the block first.
-(define spine {usize --> usize --> usize --> usize}
+(define spine {value --> value --> value --> value}
   P #vm.nil _ -> P
   P X End ->
     (if (and (= (value.tag X) #tag.pair) (>= (wrap- End P) 16))
@@ -172,7 +172,7 @@
               (spine Next (vm.load Pair 1) End)))
         0))
 
-(define append-slow {(handle state) --> usize --> usize}
+(define append-slow {(handle state) --> value --> value}
   VM A ->
     (let N (list-size A 1)
       (if (= N 0) (runtime.error VM (bytes "attempt to append a non-list"))
@@ -182,7 +182,7 @@
                   (do (vm.store (wrap- End 8) 0 (primitives.arg VM 1))
                       (bit-or P #tag.pair))))))))
 
-(define append {(handle state) --> usize --> usize --> usize}
+(define append {(handle state) --> value --> value --> value}
   _ #vm.nil B -> B
   VM A B ->
     (let P (state.hp VM)
@@ -192,10 +192,10 @@
               (state.hp-> VM End)
               (bit-or P #tag.pair)))))
 
-(define length? {usize --> boolean}
+(define length? {value --> boolean}
   X -> (and (value.fix? X) (< (shr X 2) (shl 1 48))))
 
-(define vector {(handle state) --> usize --> usize --> usize}
+(define vector {(handle state) --> usize --> value --> value}
   VM Id N ->
     (if (length? N)
         (let X (objects.fresh VM #type.vector (shr N 2))
@@ -207,7 +207,7 @@
                                 (bytes "shen-jit.filled-vector: "))
                          N (bytes " is not a valid length"))))
 
-(define triple {(handle state) --> usize}
+(define triple {(handle state) --> value}
   VM -> (let X (objects.fresh VM #type.vector 3)
           (if (= X #vm.cleared) X
               (do (vm.store (value.ptr X) 1 (primitives.arg VM 0))
@@ -215,7 +215,7 @@
                   (vm.store (value.ptr X) 3 (primitives.arg VM 2))
                   X))))
 
-(define address {(handle state) --> usize --> usize --> usize --> usize}
+(define address {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (let I (wrap+ 1 (shr B 2))
          Prefix (if (= Id #prim.set-address) (bytes "address->: ") (bytes "<-address: "))
@@ -234,7 +234,7 @@
                (message.message VM (bytes "struct: ") A (bytes " is shorter than its struct"))
              true (get A I))))
 
-(define vector? {usize --> boolean}
+(define vector? {value --> boolean}
   A ->
     (and (primitives.is? A #type.vector) (> (size A) 0)
          (let N (get A 1)
@@ -242,7 +242,7 @@
                 (let Bits (usize.bits-float (numbers.value N))
                   (or (= Bits (shl (usize.of 1) 63)) (<= Bits (shl (usize.of 2047) 52))))))))
 
-(define invoke {(handle state) --> usize --> usize --> usize --> usize}
+(define invoke {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (= Id #prim.str) (binary.str VM A)
            (= Id #prim.stringp) (primitives.bool (primitives.is? A #type.string))
@@ -279,7 +279,7 @@
 (define text {(span u8) --> usize --> (slice u8) --> usize --> usize}
   B P S I -> (part B P S I (length S)))
 
-(define string {(span u8) --> usize --> usize --> usize --> usize}
+(define string {(span u8) --> usize --> value --> usize --> usize}
   B P S I ->
     (cases (>= I (data.size S)) P
            (>= P (length B)) (wrap+ P 1)
@@ -298,7 +298,7 @@
                (number B (text B P (bytes "-") 0) (shr (wrap- (usize.of 0) X) 2))
                (number B P (shr X 2))))
 
-(define float {(span u8) --> usize --> usize --> usize}
+(define float {(span u8) --> usize --> value --> usize}
   B P X ->
     (let D (stack-bytes 32)
          N (linux.format (u64.bits-usize (vm.load (value.ptr X) #value.float.value)) D)
@@ -306,7 +306,7 @@
           (text B P (bytes "#<value>") 0))))
 
 \\ Everything but symbols and strings, as str spells it.
-(define atom {(span u8) --> usize --> usize --> usize}
+(define atom {(span u8) --> usize --> value --> usize}
   B P X ->
     (cases (= X #vm.nil) (text B P (bytes "()") 0)
            (= X #vm.true) (text B P (bytes "true") 0)
@@ -325,7 +325,7 @@
 
 \\ Each descent writes at least one delimiter first, so the limit on
 \\ the text also ends a cycle.
-(define list {(handle state) --> (span u8) --> usize --> usize --> usize}
+(define list {(handle state) --> (span u8) --> usize --> value --> usize}
   VM B P X ->
     (let End (value VM B P (data.get X 0))
          Tail (data.get X 1)
@@ -334,7 +334,7 @@
              (= (value.tag Tail) #value.tag.pair) (list VM B (text B End (bytes " ") 0) Tail)
              true (value VM B (text B End (bytes " | ") 0) Tail))))
 
-(define fields {(handle state) --> (span u8) --> usize --> usize --> usize --> usize --> boolean --> usize}
+(define fields {(handle state) --> (span u8) --> usize --> value --> usize --> usize --> boolean --> usize}
   VM B P V I End Vector ->
     (if (or (>= I End) (> P #show-limit)) P
         (let X (data.get V I)
@@ -345,7 +345,7 @@
           (fields VM B (if (< J End) (text B Next (bytes " ") 0) Next)
                   V J End Vector))))
 
-(define vector {(handle state) --> (span u8) --> usize --> usize --> usize}
+(define vector {(handle state) --> (span u8) --> usize --> value --> usize}
   VM B P X ->
     (let N (data.size X)
          H (if (> N 0) (data.get X 1) #vm.nil)
@@ -360,7 +360,7 @@
              Vector (text B End (bytes ">") 0)
              true (text B End (bytes ">>") 0))))
 
-(define value {(handle state) --> (span u8) --> usize --> usize --> usize}
+(define value {(handle state) --> (span u8) --> usize --> value --> usize}
   VM B P X ->
     (cases (> P #show-limit) P
            (= X #vm.nil) (text B P (bytes "[]") 0)
@@ -372,7 +372,7 @@
            (= (value.tag X) #value.tag.symbol) (string B P (data.get X #value.sym.name) 0)
            true (atom B P X)))
 
-(define copy {usize --> usize --> (slice u8) --> usize --> usize --> usize}
+(define copy {value --> usize --> (slice u8) --> usize --> usize --> usize}
   S P B I N ->
     (if (or (>= I N) (>= I (length B))) P
         (do (objects.put S P (usize.from-u8 (at B I)))
@@ -391,12 +391,12 @@
 
 \\ Cache immutable templates per VM. Lengths select a slot and the bytes
 \\ confirm a hit, so no address borrowed from a slice escapes the call.
-(define matches? {usize --> usize --> (slice u8) --> usize --> boolean}
+(define matches? {value --> usize --> (slice u8) --> usize --> boolean}
   S Start B I -> (or (>= I (length B))
                      (and (= (objects.byte S (wrap+ Start I)) (usize.from-u8 (at B I)))
                           (matches? S Start B (wrap+ I 1)))))
 
-(define template {(handle state) --> (slice u8) --> (slice u8) --> boolean --> usize}
+(define template {(handle state) --> (slice u8) --> (slice u8) --> boolean --> value}
   VM Prefix Suffix Value ->
     (let Old (state.templates VM)
          Table (if (= Old #vm.nil) (objects.new VM #type.vector 64) Old)
@@ -421,7 +421,7 @@
                             (vm.store (value.ptr (state.templates VM)) Slot S)))
                       S)))))))
 
-(define message {(handle state) --> (slice u8) --> usize --> (slice u8) --> usize}
+(define message {(handle state) --> (slice u8) --> value --> (slice u8) --> usize}
   VM Prefix X Suffix ->
     (let I (storage.used VM #space.roots)
          Root (storage.address VM #space.roots I)
@@ -432,7 +432,7 @@
                Result (if (= Text #vm.cleared) Text (runtime.raise-root VM Text Root))
             (do (storage.publish VM #space.roots I) Result)))))
 
-(define placeholder {usize --> usize --> usize --> usize}
+(define placeholder {value --> usize --> usize --> usize}
   S I N ->
     (cases (>= (wrap+ I 1) N) N
            (and (= (objects.byte S I) 126) (= (objects.byte S (wrap+ I 1)) 83)) I
@@ -440,7 +440,7 @@
 
 \\ The saved exception layout uses ~S for the bounded display. A
 \\ shared exception cannot cache a movable string in permanent space.
-(define exception {(handle state) --> usize --> usize}
+(define exception {(handle state) --> value --> value}
   VM X ->
     (let P (value.ptr X)
          Value (vm.load P #exc.value)

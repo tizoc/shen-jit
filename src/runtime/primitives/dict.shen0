@@ -28,7 +28,7 @@
 (defstruct hash-state (budget : usize))
 (mutable hash-state)
 
-(define value {(ref hash-state) --> (handle state) --> usize --> usize}
+(define value {(ref hash-state) --> (handle state) --> value --> usize}
   H VM X ->
     (let N (hash-state.budget H)
       (if (= N 0) 0
@@ -46,7 +46,7 @@
                                 true (mix (payload P T))))
                      true (mix (if (= (value.tag X) #tag.proc) (usize.of 80) X)))))))
 
-(define payload {usize --> usize --> usize}
+(define payload {value --> usize --> usize}
   P T ->
     (cases (= T #type.float) (float (vm.load P #value.float.value))
            (= T #type.pointer)
@@ -56,7 +56,7 @@
 
 \\ Keep the budget in a register across atomic list heads. Publish it
 \\ before descending and charge the final tail, even for a proper list.
-(define list {(ref hash-state) --> usize --> usize --> usize --> usize --> usize}
+(define list {(ref hash-state) --> usize --> value --> usize --> usize --> usize}
   H _ _ A 0 -> (do (hash-state.budget-> H 0) (mix A))
   H _ #vm.nil A N -> (do (hash-state.budget-> H (wrap- N 1))
                          (mix (bit-xor A (mix (usize.of #vm.nil)))))
@@ -82,7 +82,7 @@
                 (list H VM Rest (mix (bit-xor A Hash)) Next))))
         (do (hash-state.budget-> H N) (mix (bit-xor A (value H (state.make VM) X))))))
 
-(define vector {(ref hash-state) --> (handle state) --> usize --> usize --> usize --> usize}
+(define vector {(ref hash-state) --> (handle state) --> value --> usize --> usize --> usize}
   H VM P I A ->
     (if (and (<= I (value.size (vm.load P 0))) (> (hash-state.budget H) 0))
         (vector H VM P (wrap+ I 1) (mix (bit-xor A (value H VM (vm.load P I)))))
@@ -91,7 +91,7 @@
 \\ Atomic keys need neither the recursive visit budget nor its frame.
 \\ Cache only a single payload word, its length and the complete hash.
 \\ A collision or an embedded NUL cannot make a different key match.
-(define short {(handle state) --> usize --> usize --> usize}
+(define short {(handle state) --> usize --> raw --> usize}
   VM N Word ->
     (let Mixed (xxhash.p1 Word)
          I (bit-and (shr Mixed 58) (wrap- #storage.short-hashes 1))
@@ -105,13 +105,13 @@
                 (vm.store P 2 Hash)
                 Hash)))))
 
-(define bytes-hash {(handle state) --> usize --> usize --> usize}
+(define bytes-hash {(handle state) --> value --> usize --> usize}
   VM P N ->
     (if (<= (wrap- N 1) 7)
         (short VM N (vm.load P 1))
         (objects.hash-bytes (state.base VM) (wrap+ P 8) N)))
 
-(define word {(handle state) --> usize --> usize}
+(define word {(handle state) --> value --> usize}
   VM X ->
     (cases (= (bit-and X 3) 0) (mix (usize.bits-i64 (value.fixval X)))
            (= (value.tag X) #tag.symbol) (sym.hash (sym.make (wrap- X #tag.symbol)))
@@ -119,7 +119,7 @@
              (bytes-hash VM (wrap- X #tag.object) (data.size X))
            true (composite VM X)))
 
-(define composite {(handle state) --> usize --> usize}
+(define composite {(handle state) --> value --> usize}
   VM X -> (let H (stack-record hash-state)
             (if (= (value.tag X) #tag.pair)
                 (list H (state.base VM) X 112 255)
@@ -127,7 +127,7 @@
 
 \\ Unsigned remainder via two signed operations. Twice the first
 \\ remainder plus one is still less than twice a positive fixnum.
-(define hash {(handle state) --> usize --> usize --> usize}
+(define hash {(handle state) --> value --> value --> fixed}
   VM X Bound ->
     (if (and (value.fix? Bound) (> (value.fixval Bound) 0))
         (let Hash (word VM X)
@@ -141,7 +141,7 @@
 \\ As in dict.c, the count and bucket shape matter, the tag is optional.
 (layout table words (count 2) buckets)
 
-(define bucket-count {usize --> usize}
+(define bucket-count {value --> usize}
   B ->
     (if (= (value.tag B) #tag.object)
         (let H (vm.load (wrap- B #tag.object) 0) N (value.size H)
@@ -149,7 +149,7 @@
                    (= (bit-and N (wrap- N 1)) 0)) N 0))
         0))
 
-(define buckets-of {usize --> usize}
+(define buckets-of {value --> value}
   D ->
     (let P (table.make (wrap- D #tag.object))
       (if (and (= (value.tag D) #tag.object)
@@ -162,10 +162,10 @@
                 B 0))
           0)))
 
-(define index {usize --> usize --> usize}
+(define index {value --> usize --> usize}
   B Hash -> (wrap+ 1 (bit-and Hash (wrap- (value.size (vm.load (value.ptr B) 0)) 1))))
 
-(define cell? {usize --> boolean}
+(define cell? {value --> boolean}
   X -> (and (= (value.tag X) #tag.pair) (= (value.tag (vm.load (value.ptr X) 0)) #tag.pair)))
 
 (define bad {(handle state) --> usize}
@@ -175,7 +175,7 @@
   VM -> (message.message VM (bytes "") (primitives.arg VM 0) (bytes " is shared, and cannot change")))
 
 \\ Validate the whole table before copying any entry or changing links.
-(define count-cells {usize --> usize --> usize --> usize --> usize}
+(define count-cells {value --> usize --> value --> usize --> usize}
   B I X Count ->
     (cases (= X #vm.nil)
              (if (> I (value.size (vm.load (value.ptr B) 0))) Count
@@ -185,7 +185,7 @@
              (count-cells B I (vm.load (value.ptr X) 1) (wrap+ Count 1))
            true #data.different))
 
-(define entry {usize --> usize --> usize --> usize --> usize}
+(define entry {value --> value --> value --> value --> value}
   P K V Tail ->
     (do (vm.store P 0 K)
         (vm.store P 1 V)
@@ -193,7 +193,7 @@
         (vm.store P 3 Tail)
         (bit-or (heap.after P 2) #tag.pair)))
 
-(define copy {usize --> usize --> usize --> usize --> usize --> usize}
+(define copy {value --> usize --> value --> value --> value --> value}
   B I X P List ->
     (if (= X #vm.nil)
         (if (> I (value.size (vm.load (value.ptr B) 0))) List
@@ -202,7 +202,7 @@
              Next (entry P (data.get E 0) (data.get E 1) List)
           (copy B I (vm.load (value.ptr X) 1) (heap.after P 4) Next))))
 
-(define snapshot {(handle state) --> usize --> usize}
+(define snapshot {(handle state) --> value --> value}
   VM B ->
     (let Count (count-cells B 1 #vm.nil 0)
       (cases (= Count #data.different) (bad VM)
@@ -213,7 +213,7 @@
 
 \\ Validate the entire old table before mutating a link. A cell or
 \\ entry in program space makes the operation read-only.
-(define check-links {(handle state) --> usize --> usize --> usize --> usize --> usize}
+(define check-links {(handle state) --> value --> value --> value --> usize --> usize}
   VM P End X N ->
     (cases (= X #vm.nil)
              (if (= P End) 0 (check-links VM (wrap+ P 8) End (vm.load P 0) N))
@@ -223,7 +223,7 @@
                (storage.contains? VM #space.objects (wrap- (data.get X 0) #tag.pair))) #vm.cleared
            true (check-links VM P End (vm.load (wrap- X #tag.pair) 1) (wrap+ N 1))))
 
-(define rehash {(handle state) --> usize --> usize --> usize --> usize --> usize --> i32}
+(define rehash {(handle state) --> value --> value --> value --> value --> usize --> i32}
   VM P End X Fresh Mask ->
     (if (= X #vm.nil)
         (if (= P End) 0 (rehash VM (wrap+ P 8) End (vm.load P 0) Fresh Mask))
@@ -234,7 +234,7 @@
               (vm.store Fresh Slot X)
               (rehash VM P End Next Fresh Mask)))))
 
-(define grow {(handle state) --> usize --> usize}
+(define grow {(handle state) --> usize --> value}
   VM N ->
     (let Fresh (objects.fresh VM #type.vector (shl N 1))
       (if (= Fresh #vm.cleared) Fresh
@@ -246,7 +246,7 @@
                 (table.buckets-> (table.make (value.ptr D)) Fresh)
                 (primitives.arg VM 2))))))
 
-(define insert {(handle state) --> usize --> usize --> usize}
+(define insert {(handle state) --> value --> usize --> value}
   VM B Slot ->
     (let N (data.size B)
          Full (>= (shr (data.get (primitives.arg VM 0) #table.count) 2) N)
@@ -265,7 +265,7 @@
                            (table.count-> (table.make (value.ptr D)) (wrap+ (data.get D #table.count) 4))
                            (if Full (grow VM N) (primitives.arg VM 2)))))))))
 
-(define unlink {(handle state) --> usize --> usize --> usize --> usize}
+(define unlink {(handle state) --> value --> usize --> value --> value}
   VM B Slot Link ->
     (if (or (storage.permanent? VM Link)
             (and (= Link (heap.after (value.ptr B) Slot)) (data.shared? B)))
@@ -278,7 +278,7 @@
 
 \\ Return the entry, or its incoming link for removal. Neither can move
 \\ until the next allocation. An error ends the walk immediately.
-(define walk {(handle state) --> usize --> usize --> usize --> usize}
+(define walk {(handle state) --> usize --> value --> value --> value}
   VM Id Key Link ->
     (let X (vm.load Link 0)
          E (if (= (value.tag X) #tag.pair) (vm.load (wrap- X #tag.pair) 0) #vm.nil)
@@ -294,7 +294,7 @@
                         true E))
              true (bad VM))))
 
-(define invoke {(handle state) --> usize --> usize --> usize --> usize}
+(define invoke {(handle state) --> usize --> value --> value --> value}
   VM Id D K ->
     (let B (buckets-of D)
       (cases (= B 0) (bad VM)
@@ -317,7 +317,7 @@
 \\ the live HP. If two pairs fit without collection or growth, install
 \\ them now and return HP untagged. The caller advances HP and writes
 \\ the value immediately. No safepoint intervenes.
-(define probe {usize --> usize --> usize --> usize --> usize}
+(define probe {usize --> value --> value --> value --> value}
   VM D Key HP ->
     (let B (if (= HP 0) D (data.get D #table.buckets))
          N (bucket-count B)
@@ -341,7 +341,7 @@
 
 \\ A lookup cannot move the key. Walk collisions without publishing a
 \\ primitive frame. Retry through the checked path for errors.
-(define read {usize --> usize --> usize --> usize}
+(define read {usize --> value --> value --> value}
   _ _ #vm.nil -> #vm.nil
   VM Key X ->
     (if (= (value.tag X) #tag.pair)

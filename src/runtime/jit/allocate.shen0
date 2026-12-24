@@ -221,7 +221,7 @@
                (= Op #op.word-box)) (set E (vm.load P 1) 0)
            true 0))
 
-(define constant {(handle build) --> usize --> usize}
+(define constant {(handle build) --> usize --> value}
   E X -> (if (> (shr X 31) 0) (vm.load (lower.constant E (bit-and X 2147483647)) 0) #vm.nil))
 
 (define field {(handle build) --> usize --> usize --> boolean --> usize --> usize}

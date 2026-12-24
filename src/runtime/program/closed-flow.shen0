@@ -11,26 +11,26 @@
 (layout flow words labels count frame pc marks depth live again follow active start end words)
 (layout body words node next end labels backward words)
 
-(define node {(handle state) --> usize --> usize}
+(define node {(handle state) --> value --> work}
   S X -> (vm.load (closed.index S X) 0))
 
-(define summary {(handle state) --> (handle closed.node) --> usize}
+(define summary {(handle state) --> (handle closed.node) --> work}
   S Node ->
     (let P (closed.node.summary Node)
       (if (> P 0) P
-          (let Base (storage.pinned (storage.state.make (state.vm S)) #fact.words)
+          (let Base (closed.unscanned (storage.pinned (storage.state.make (state.vm S)) #fact.words))
             (do (when (> Base 0)
                   (do (storage.fill Base #fact.caps #fact.words #vm.nil)
                       (closed.node.summary-> Node Base)))
                 Base)))))
 
-(define body-of {usize --> usize}
+(define body-of {value --> value}
   X -> (cases (image.code? X) X
               (and (= (value.tag X) #tag.proc) (= (value.type (vm.load (value.ptr X) 0)) #type.closure))
                 (vm.load (value.ptr X) #value.clo.code)
               true #vm.nil))
 
-(define escape {(handle state) --> usize --> boolean}
+(define escape {(handle state) --> value --> boolean}
   S Value ->
     (let X (closed.substitute S Value)
          Code (if (= (value.tag X) #tag.proc) (body-of X) #vm.nil)
@@ -43,7 +43,7 @@
                               (closed.node.escapes-> Node 1)
                               true))))))))
 
-(define nested {usize --> usize --> usize --> boolean}
+(define nested {work --> usize --> usize --> boolean}
   _ _ 0 -> true
   S I N ->
     (let X (vm.load (storage.constant (storage.state.make (state.vm (state.make S))) I) 0)
@@ -54,13 +54,13 @@
                  (closed.node.escapes-> Node 1)
                  (nested S (wrap+ I 1) (wrap- N 1)))))))
 
-(define parameter {usize --> usize}
+(define parameter {usize --> fixed}
   I -> (bit-or (shl I 8) #value.vm-pvar-tag))
 
-(define parameter? {usize --> boolean}
+(define parameter? {value --> boolean}
   X -> (= (bit-and X 255) #value.vm-pvar-tag))
 
-(define known {usize --> usize}
+(define known {value --> value}
   X ->
     (cases (or (= (value.tag X) #tag.symbol) (value.fix? X) (= X #vm.true) (= X #vm.false)
                (primitives.is? X #type.string)) X
@@ -69,12 +69,12 @@
            (= (value.tag X) #tag.proc) #vm.none
            true #vm.cleared))
 
-(define head {usize --> usize}
+(define head {value --> value}
   X -> (cases (= (value.tag X) #tag.pair) (bit-or (value.ptr X) #tag.symbol)
               (and (parameter? X) (< (shr X 8) #fact.heads)) (parameter (wrap+ #fact.heads (shr X 8)))
               true #vm.cleared))
 
-(define merge {usize --> usize --> usize --> usize --> i32}
+(define merge {work --> usize --> value --> work --> i32}
   Base I X Changed ->
     (let Old (vm.load Base I)
          New (cases (or (= X Old) (= Old #vm.nil)) X
@@ -82,7 +82,7 @@
                     true #vm.cleared)
       (if (= New Old) 0 (do (vm.store Changed 0 1) (vm.store Base I New)))))
 
-(define captures {(handle state) --> usize --> usize --> usize --> usize --> usize --> boolean}
+(define captures {(handle state) --> value --> work --> usize --> usize --> usize --> boolean}
   S Code Now Args I End ->
     (and (closed.keep S Code)
          (let Node (closed.node.make (node S Code))
@@ -90,7 +90,7 @@
                  (do (state.changed-> S 1) (closed.node.made-> Node 1)))
                (save-captures (state.base S) Code Now Args I End)))))
 
-(define save-captures {usize --> usize --> usize --> usize --> usize --> usize --> boolean}
+(define save-captures {work --> value --> work --> usize --> usize --> usize --> boolean}
   _ _ _ _ End End -> true
   S Code Now Args I End ->
     (and (< I 256) (closed.keep (state.make S) Code)
@@ -101,11 +101,11 @@
                 (do (merge Facts (wrap+ #fact.caps I) V (state.changed-address (state.make S)))
                     (save-captures S Code Now Args (wrap+ I 1) End))))))
 
-(define root {(handle closed.node) --> usize}
+(define root {(handle closed.node) --> work}
   Node -> (let Outer (closed.node.make (closed.node.outer Node))
             (if (= (closed.node.base Outer) 0) (closed.node.base Node) (root Outer))))
 
-(define record {(handle state) --> usize --> usize --> boolean}
+(define record {(handle state) --> value --> usize --> boolean}
   S X Use ->
     (let Base (summary S (closed.node.make (root (closed.node.make (state.current S)))))
          I (shr X 8)
@@ -118,10 +118,10 @@
 (define reject-table {(handle state) --> boolean}
   S -> (closed.refuse S (bytes "*property-vector* other than through get, put and unput") #vm.nil))
 
-(define safe {(handle state) --> usize --> boolean}
+(define safe {(handle state) --> value --> boolean}
   S X -> (or (not (= X #vm.forward)) (reject-table S)))
 
-(define safe-range {usize --> usize --> usize --> boolean}
+(define safe-range {work --> work --> usize --> boolean}
   _ _ 0 -> true
   S Args N -> (and (safe (state.make S) (vm.load Args 0)) (safe-range S (wrap+ Args 8) (wrap- N 1))))
 
@@ -140,7 +140,7 @@
           (vm.store Mark (wrap+ D 1) (wrap+ 1 (flow.pc E) (vm.load P 2)))
           (flow.depth-> E (wrap+ D 2)))))
 
-(define show {usize --> usize --> usize --> i32}
+(define show {work --> usize --> usize --> i32}
   _ End End -> 0
   Marks I End ->
     (do (closed.show (vm.load Marks I))
@@ -151,14 +151,14 @@
   S -> (let E (flow.make (state.inline S))
          (if (= (flow.base E) 0) 0 (show (flow.marks E) 0 (flow.depth E)))))
 
-(define outer {(handle state) --> usize}
+(define outer {(handle state) --> value}
   S ->
     (value.code.name
       (value.code.make
         (value.ptr (closed.node.value (closed.node.make (root (closed.node.make (state.current S)))))))))
 
 \\ call-target can enclose several inlined functions or nested closures.
-(define target-code? {(handle storage.state) --> usize --> boolean}
+(define target-code? {(handle storage.state) --> work --> boolean}
   _ 0 -> false
   VM Node ->
     (let Name (value.code.name (value.code.make (value.ptr (closed.node.value (closed.node.make Node)))))
@@ -166,24 +166,24 @@
                (= (value.tag (primitives.function VM Name)) #tag.proc))
           (target-code? VM (closed.node.outer (closed.node.make Node))))))
 
-(define target? {(handle state) --> usize --> usize --> boolean}
+(define target? {(handle state) --> work --> usize --> boolean}
   S _ 0 -> (target-code? (storage.state.make (state.vm S)) (state.current S))
   S Marks D -> (or (objects.name? (vm.load Marks (wrap- D 2)) (bytes "shen-jit.call-target"))
                    (target? S Marks (wrap- D 2))))
 
-(define caller {(handle state) --> usize}
+(define caller {(handle state) --> value}
   S -> (let E (flow.make (state.inline S))
             D (flow.depth E)
          (if (> D 0) (vm.load (flow.marks E) (wrap- D 2)) (outer S))))
 
-(define dispatch {(handle state) --> usize --> usize --> boolean --> boolean}
+(define dispatch {(handle state) --> value --> usize --> boolean --> boolean}
   S Cases D Arity ->
     (if (= D 0) (closed.declared (state.base S) Cases (outer S) Arity false)
         (let Marks (flow.marks (flow.make (state.inline S)))
              Found (closed.declared (state.base S) Cases (vm.load Marks (wrap- D 2)) Arity false)
           (or (dispatch S Cases (wrap- D 2) Arity) Found))))
 
-(define computed {(handle state) --> usize --> usize --> boolean}
+(define computed {(handle state) --> usize --> value --> boolean}
   S Use Op ->
     (let Caller (caller S)
       (cases (= Use #use.tag) true
@@ -201,7 +201,7 @@
                           (closed.error (bytes " FUNCTION)c#10;"))
                           false)))))
 
-(define use {(handle state) --> usize --> usize --> usize --> boolean}
+(define use {(handle state) --> usize --> value --> value --> boolean}
   S Use X Op ->
     (cases (parameter? X) (record S X Use)
            (= X #vm.cleared) (computed S Use Op)
@@ -219,13 +219,13 @@
                       (closed.keep S X)))
            true (closed.function S X (= Use #use.arity))))
 
-(define uses {usize --> usize --> usize --> usize --> usize --> boolean}
+(define uses {work --> value --> usize --> usize --> value --> boolean}
   _ _ 0 _ _ -> true
   S Name Bits Use X ->
     (and (or (= (bit-and Bits Use) 0) (use (state.make S) Use X Name))
          (uses S Name (bit-xor Bits (bit-and Bits Use)) (shl Use 1) X)))
 
-(define arguments {usize --> usize --> usize --> usize --> usize --> usize --> boolean}
+(define arguments {work --> value --> work --> work --> usize --> usize --> boolean}
   _ _ _ _ End End -> true
   S Name Facts Args I N ->
     (let X (vm.load Args I)
@@ -236,7 +236,7 @@
                (uses S Name (vm.load Facts (wrap+ I #fact.heads)) 1 (head X)))
            (arguments S Name Facts Args (wrap+ I 1) N))))
 
-(define call {(handle state) --> usize --> usize --> usize --> boolean}
+(define call {(handle state) --> work --> usize --> usize --> boolean}
   S Now P Op ->
     (let VM (storage.state.make (state.vm S))
          K (if (>= Op #op.tail-call) (usize.of 1) 2)
@@ -256,7 +256,7 @@
                                             (value.code.name (value.code.make (value.ptr Code)))
                                             Facts Args 0 (heap.minimum N #fact.heads)))))))))))
 
-(define intern {(handle storage.state) --> usize --> usize}
+(define intern {(handle storage.state) --> value --> fixed}
   VM X ->
     (if (primitives.is? X #type.string)
         (let H (objects.hash-bytes (storage.state.base VM) (wrap+ (value.ptr X) 8) (data.size X))
@@ -265,7 +265,7 @@
           (if (> Y 0) Y #vm.cleared))
         #vm.cleared))
 
-(define result {(handle state) --> usize --> usize --> usize}
+(define result {(handle state) --> usize --> value --> value}
   S Id X ->
     (cases (= Id #prim.function) #vm.none
            (and (= Id #prim.value) (objects.name? X (bytes "shen-jit.*isolate*"))) #vm.true
@@ -275,22 +275,22 @@
            (= Id #prim.intern) (intern (storage.state.make (state.vm S)) X)
            true #vm.cleared))
 
-(define operand {(handle state) --> usize --> usize --> usize}
+(define operand {(handle state) --> work --> usize --> value}
   S Now X ->
     (if (= (shr X 31) 0) (vm.load Now X)
         (let I (wrap+ (value.code.cbase (value.code.make (closed.current-code S))) (bit-and X 2147483647))
           (known (vm.load (storage.constant (storage.state.make (state.vm S)) I) 0)))))
 
-(define arg {(handle state) --> usize --> usize --> usize --> usize}
+(define arg {(handle state) --> work --> usize --> usize --> value}
   S Now P I ->
     (if (< I (vm.load P 3)) (operand S Now (vm.load P (wrap+ I 4))) #vm.cleared))
 
-(define safe-args {(handle state) --> usize --> usize --> usize --> boolean}
+(define safe-args {(handle state) --> work --> usize --> usize --> boolean}
   S Now P I ->
     (or (>= I (vm.load P 3))
         (and (safe S (arg S Now P I)) (safe-args S Now P (wrap+ I 1)))))
 
-(define primitive {(handle state) --> usize --> usize --> usize --> usize --> usize --> boolean}
+(define primitive {(handle state) --> work --> usize --> usize --> value --> value --> boolean}
   S Now P Id X Y ->
     (let VM (storage.state.make (state.vm S))
          Name (value.code.name (value.code.make (closed.current-code S)))
@@ -333,19 +333,19 @@
 
 \\ Keep a joined frame at each label. Revisit until backward edges no
 \\ longer change one. Only then follow calls and reject unknown names.
-(define join {usize --> usize --> usize --> usize --> i32}
+(define join {work --> work --> usize --> work --> i32}
   _ _ 0 _ -> 0
   A B N Changed ->
     (do (merge A 0 (vm.load B 0) Changed)
         (join (wrap+ A 8) (wrap+ B 8) (wrap- N 1) Changed)))
 
-(define copy {usize --> usize --> usize --> i32}
+(define copy {work --> work --> usize --> i32}
   A B N -> (vm.copy A B N))
 
-(define label {(handle flow) --> usize --> usize}
+(define label {(handle flow) --> usize --> work}
   E K -> (heap.after (flow.labels E) (wrap* K (wrap+ (flow.frame E) 2))))
 
-(define reach {(handle flow) --> usize --> usize --> boolean}
+(define reach {(handle flow) --> work --> usize --> boolean}
   E Now K ->
     (and (< K (flow.count E))
          (let L (label E K)
@@ -358,14 +358,14 @@
 
 \\ A handler remains possible up to its label. Link active labels
 \\ through their second word, removing even a non-top handler.
-(define remove {usize --> usize --> i32}
+(define remove {work --> work --> i32}
   Link L ->
     (let Head (vm.load Link 0)
       (cases (= Head 0) 0
              (= Head L) (vm.store Link 0 (vm.load Head 1))
              true (remove (heap.after Head 1) L))))
 
-(define enter {(handle flow) --> usize --> usize --> boolean}
+(define enter {(handle flow) --> work --> usize --> boolean}
   E Now K ->
     (let L (label E K)
       (and (or (= (flow.live E) 0) (reach E Now K))
@@ -374,7 +374,7 @@
                (when (> (vm.load L 0) 0) (copy Now (heap.after L 2) (flow.frame E)))
                true))))
 
-(define handler {(handle flow) --> usize --> usize --> boolean}
+(define handler {(handle flow) --> work --> usize --> boolean}
   E Now K ->
     (and (reach E Now K)
          (let L (label E K)
@@ -383,13 +383,13 @@
                (flow.active-> E L)
                true))))
 
-(define update {usize --> usize --> usize --> usize --> i32}
+(define update {work --> work --> usize --> value --> i32}
   _ 0 _ _ -> 0
   E L I X ->
     (do (merge L (wrap+ I 2) X (flow.again-address (flow.make E)))
         (update E (vm.load L 1) I X)))
 
-(define put {(handle flow) --> usize --> usize --> boolean}
+(define put {(handle flow) --> usize --> value --> boolean}
   E I X ->
     (do (vm.store (heap.after (flow.base E) #flow.words) I X)
         (update (flow.base E) (flow.active E) I X)
@@ -402,7 +402,7 @@
 \\ Only the d and o roles in ops.h touch tagged slots. Raw registers
 \\ have separate numbering. Branches and foreign targets are handled
 \\ by flow.next just as for ordinary instructions.
-(define raw {(handle state) --> usize --> usize --> usize --> boolean --> boolean}
+(define raw {(handle state) --> work --> usize --> usize --> boolean --> boolean}
   _ _ _ 0 _ -> true
   S Now P Roles Follow ->
     (let Kind (bit-and Roles 255)
@@ -411,7 +411,7 @@
                   true true)
            (raw S Now (wrap+ P 8) (shr Roles 8) Follow))))
 
-(define next {(handle state) --> (handle flow) --> usize --> usize --> usize --> boolean}
+(define next {(handle state) --> (handle flow) --> work --> usize --> usize --> boolean}
   S E Now P Op ->
     (let Follow (> (flow.follow E) 0)
          D (vm.load P 1)
@@ -460,7 +460,7 @@
            (do (when (or (install.stop? Op) (= Op #op.jump) (= Op #op.again)) (flow.live-> E 0))
                true))))
 
-(define scan {usize --> usize --> usize --> usize --> usize --> boolean}
+(define scan {work --> work --> work --> usize --> usize --> boolean}
   _ _ _ End End -> true
   S E Now P End ->
     (let Op (vm.load P 0)
@@ -473,12 +473,12 @@
                (flow.pc-> (flow.make E) (wrap+ (flow.pc (flow.make E)) 1))
                (scan S E Now (decode.next P) End)))))
 
-(define params {usize --> usize --> i32}
+(define params {work --> usize --> i32}
   _ 0 -> 0
   Now N -> (do (vm.store Now (wrap+ N 1) (parameter (wrap- N 1)))
                (params Now (wrap- N 1))))
 
-(define pass {usize --> (handle flow) --> usize --> usize --> boolean}
+(define pass {work --> (handle flow) --> work --> usize --> boolean}
   S E Now Params ->
     (do (storage.fill Now 0 (flow.frame E) #vm.cleared)
         (params Now Params)

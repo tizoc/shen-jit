@@ -113,7 +113,7 @@
   P Key -> (if (or (= (site.base P) 0) (= (site.key P) Key)) (site.base P)
                (find (site.make (site.link P)) Key)))
 
-(define get {(handle state) --> usize --> usize}
+(define get {(handle state) --> raw --> usize}
   VM Key -> (if (= Key 0) 0 (find (site.make (vm.load (bucket VM Key) 0)) Key)))
 
 (define resolve {(handle build) --> (handle site) --> boolean}
@@ -177,16 +177,16 @@
 \\ the saved graph. The first words hold the captured frame paths.
 (constant origin-buckets 1024)
 
-(define bucket {(handle state) --> usize --> usize}
+(define bucket {(handle state) --> raw --> usize}
   VM Code -> (storage.address VM #space.origins
                (wrap+ #frames (bit-and (shr Code 3) (wrap- #origin-buckets 1)))))
 
-(define find {usize --> usize --> usize}
+(define find {usize --> raw --> usize}
   P Code -> (cases (= P 0) 0
                    (= (vm.load P 1) Code) (heap.after P 2)
                    true (find (vm.load P 0) Code)))
 
-(define get {(handle state) --> usize --> usize}
+(define get {(handle state) --> value --> usize}
   VM Proc ->
     (if (and (> (storage.used VM #space.origins) 0)
              (= (value.tag Proc) #tag.proc)
@@ -195,13 +195,13 @@
           (find (vm.load (bucket VM Code) 0) Code))
         0))
 
-(define valid? {usize --> usize --> boolean}
+(define valid? {value --> usize --> boolean}
   _ 0 -> true
   File N -> (let I (wrap- N 1)
                  C (objects.byte File I)
               (and (>= C 32) (not (= C 127)) (valid? File I))))
 
-(define record {(handle state) --> usize --> usize --> i32}
+(define record {(handle state) --> usize --> fixed --> i32}
   VM Name Proc ->
     (let I (storage.used VM #space.origins)
          Pair (if (= I 0) #vm.nil (objects.global VM (bytes "shen-jit.module.*origin*")))
@@ -213,7 +213,7 @@
                P (if (and (> N 0) (<= N 512) (valid? File N))
                      (storage.pinned VM (wrap+ 2 Words)) (usize.of 0))
             (if (= P 0) 0
-                (let Code (track.code Proc)
+                (let Code (storage.promoted (track.code Proc))
                      Bucket (bucket VM Code)
                   (do (vm.store P 0 (vm.load Bucket 0))
                       (vm.store P 1 Code)
@@ -221,7 +221,7 @@
                       (vm.store Bucket 0 P)))))
           0)))
 
-(define name {(handle state) --> usize --> usize}
+(define name {(handle state) --> usize --> value}
   VM FP ->
     (let F (vm.load (storage.address VM #space.stack FP) 1)
       (if (= (value.tag F) #tag.proc)
@@ -234,7 +234,7 @@
 \\ First count with P = 0. Repeat after the single allocation so that
 \\ every moving value comes from a live frame. Captures keep a total
 \\ count even when the saved prefix reaches the display limit.
-(define item {(handle state) --> usize --> usize --> usize --> usize --> boolean --> i32}
+(define item {(handle state) --> value --> usize --> value --> usize --> boolean --> i32}
   VM P I Name File Capture ->
     (cases (or (= P 0) (>= I #frames)) 0
            Capture (do (unless (= (storage.used VM #space.origins) 0)
@@ -244,7 +244,7 @@
                   (do (vm.store Pair 0 Name)
                       (vm.store Pair 1 (bit-or (heap.after Pair 2) #tag.pair))))))
 
-(define chain {(handle state) --> (handle site) --> usize --> usize --> boolean --> usize}
+(define chain {(handle state) --> (handle site) --> value --> usize --> boolean --> usize}
   VM Chain P I Capture ->
     (if (= (site.base Chain) 0) I
         (let Cell (site.window Chain)
@@ -252,7 +252,7 @@
           (do (item VM P I Name (site.end Chain) Capture)
               (chain VM (site.make (site.chain Chain)) P (wrap+ I 1) Capture)))))
 
-(define walk {(handle state) --> usize --> usize --> usize --> usize --> boolean --> usize}
+(define walk {(handle state) --> usize --> usize --> value --> usize --> boolean --> usize}
   VM FP Site P N Capture ->
     (let Name (if (< FP (state.floor VM)) #vm.cleared (name VM FP))
       (if (= Name #vm.cleared) (if Capture 0 N)
@@ -262,7 +262,7 @@
                I (chain VM (site.make Chain) P N Capture)
             (if (or (objects.name? Name (bytes "eval-kl"))
                     (objects.name? Name (bytes "shen-jit.eval-kl"))) I
-                (let Return (vm.load (storage.base VM #space.stack) FP)
+                (let Return (storage.word (vm.load (storage.base VM #space.stack) FP))
                      Caller (sites.get VM Return)
                      Window (if (= Caller 0) (usize.of 0) (site.window (site.make Caller)))
                      Next (if Hide I (wrap+ I 1))
@@ -273,14 +273,14 @@
 
 \\ Sites are indexed by the shared compiler. Do not walk a bucket while
 \\ another isolate publishes labels, or the builder retires private code.
-(define frames-of {(handle state) --> usize --> boolean --> usize}
+(define frames-of {(handle state) --> value --> boolean --> usize}
   VM P Capture ->
     (let Shared (> (isolates.group-of VM) 0)
       (with-lock VM Shared
         (walk VM (state.fp VM) (sites.get VM (state.site VM)) P 0 Capture))))
 
 \\ No site pointer or program lock crosses the private allocation.
-(define collect {(handle state) --> boolean --> usize}
+(define collect {(handle state) --> boolean --> value}
   VM Capture ->
     (let Total (frames-of VM 0 Capture)
          N (heap.minimum Total #frames)
@@ -315,7 +315,7 @@
             (state.trace-base-> VM (wrap+ 1 (shr Outer 1))))
           (shl Base 2))))
 
-(define restore {(handle state) --> usize --> usize}
+(define restore {(handle state) --> value --> usize}
   VM X ->
     (if (and (value.fix? X) (<= (shr X 2) (state.trace-base VM)))
         (do (state.trace-base-> VM (shr X 2)) X)
@@ -323,19 +323,19 @@
                          (bytes " is not a depth trace-through gave"))))
 
 \\ Measure the text with S = 0. Repeat into the allocated string.
-(define char {usize --> usize --> usize --> usize}
+(define char {value --> usize --> usize --> usize}
   S I C -> (do (unless (= S 0) (objects.put S I C)) (wrap+ I 1)))
 
-(define literal {usize --> usize --> (slice u8) --> usize}
+(define literal {value --> usize --> (slice u8) --> usize}
   S I B -> (do (unless (= S 0) (io.suffix B S I 0)) (wrap+ I (length B))))
 
-(define decimal {usize --> usize --> usize --> usize}
+(define decimal {value --> usize --> usize --> usize}
   S I N ->
     (let Q (quot N 10)
          At (if (= Q 0) I (decimal S I Q))
       (char S At (wrap+ 48 (wrap- N (wrap* Q 10))))))
 
-(define label {usize --> usize --> usize --> usize}
+(define label {value --> usize --> value --> usize}
   S I X ->
     (if (= (value.tag X) #tag.symbol)
         (let Text (value.sym.name (value.sym.make (value.ptr X)))
@@ -343,7 +343,7 @@
           (copy S I Text 0 N))
         (char S I 63)))
 
-(define copy {usize --> usize --> usize --> usize --> usize --> usize}
+(define copy {value --> usize --> value --> usize --> usize --> usize}
   _ I _ N N -> I
   S I Text K N -> (copy S (char S I (objects.byte Text K)) Text (wrap+ K 1) N))
 
@@ -356,7 +356,7 @@
         (run P (wrap+ I 1) End Name Files File)
         I))
 
-(define render {usize --> usize --> usize --> usize --> usize --> usize --> boolean --> usize --> usize}
+(define render {value --> usize --> usize --> usize --> usize --> usize --> boolean --> usize --> usize}
   S At P I End Lines NL Files ->
     (let Start (if (and NL (< (wrap- I 2) (shr (vm.load P 1) 2))) (char S At 10) At)
       (if (or (= I End) (= Lines #lines))
@@ -377,7 +377,7 @@
                         (copy S (literal S After (bytes " @ ")) File 0 (value.size (vm.load File 0))))
             (render S Path P Next End (wrap+ Lines 1) true Files)))))
 
-(define text {(handle state) --> usize --> usize}
+(define text {(handle state) --> value --> value}
   VM Message ->
     (let T (state.trace VM)
       (if (primitives.is? T #type.vector)
@@ -392,7 +392,7 @@
                 (do (render S 0 (value.ptr (state.trace VM)) 2 End 0 NL Files) S)))
           (objects.string (state.base VM) (bytes "")))))
 
-(define invoke {(handle state) --> usize --> usize --> usize --> usize}
+(define invoke {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (= Id #prim.mark-toplevel)
              (do (state.floor-> VM (wrap+ (state.fp VM) 1))
@@ -405,7 +405,7 @@
            (= Id #prim.backtrace) (collect VM false)
            true (text VM A)))
 
-(define tracking {(handle state) --> usize --> usize --> usize --> usize}
+(define tracking {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (= Id #prim.track-depth) (shl (state.trace-base VM) 2)
            (= Id #prim.track-body) (track.body VM A)
@@ -424,10 +424,10 @@
 \\ wrapper calls a private closure with the original code and entry.
 (layout tracking words proc wrapper body words)
 
-(define code {usize --> usize}
+(define code {value --> usize}
   Proc -> (value.ptr (vm.load (value.ptr Proc) #clo.code)))
 
-(define find {(handle state) --> usize --> usize --> usize}
+(define find {(handle state) --> value --> usize --> slots}
   VM Proc I ->
     (if-builder
       (if (= I (storage.used VM #space.tracks)) 0
@@ -436,7 +436,7 @@
                 (find VM Proc (wrap+ I #tracking.words)))))
       0))
 
-(define enter {(handle state) --> usize}
+(define enter {(handle state) --> value}
   VM ->
     (let FP (state.raw-fp VM)
          F (vm.load FP 1)
@@ -445,22 +445,22 @@
           (let Wrapper (tracking.wrapper T)
             (do (vm.store FP 1 Wrapper) (value.ptr Wrapper))))))
 
-(define cell {usize --> usize}
+(define cell {value --> usize}
   Name -> (bit-and (value.sym.cell (value.sym.make (value.ptr Name))) #storage.sym-cell-mask))
 
-(define list {(handle state) --> usize}
+(define list {(handle state) --> slots}
   VM -> (let S (objects.lookup VM (bytes "shen.*tracking*"))
           (if (or (= S #vm.cleared) (= (objects.global-index S) 0)) 0
               (storage.address VM #space.globals (objects.global-index S)))))
 
-(define wrapper? {(handle state) --> usize --> boolean}
+(define wrapper? {(handle state) --> value --> boolean}
   VM F -> (and (= (value.tag F) #tag.proc)
                (= (value.type (vm.load (value.ptr F) 0)) #type.closure)
                (not (storage.permanent? VM (value.ptr F)))
                (objects.name? (value.code.name (value.code.make (code F)))
                               (bytes "shen-jit.track-wrapper"))))
 
-(define start {(handle state) --> usize --> usize --> usize}
+(define start {(handle state) --> fixed --> fixed --> fixed}
   VM Name Proc ->
     (let List (list VM)
          I (storage.used VM #space.tracks)
@@ -486,7 +486,7 @@
 
 \\ Rebuild newest first without changing a previous result of (tracked).
 \\ One allocation before changing entries or patching any call.
-(define remove {(handle state) --> usize --> usize --> usize --> usize --> usize}
+(define remove {(handle state) --> usize --> usize --> value --> value --> value}
   VM Omit I P List ->
     (if (= I (storage.used VM #space.tracks)) List
         (let T (tracking.make (storage.address VM #space.tracks I))
@@ -515,7 +515,7 @@
                                (if (= Native 0) (state.compile-stub VM) Native))
                      true))))))
 
-(define change {(handle state) --> usize --> usize --> usize}
+(define change {(handle state) --> value --> value --> usize}
   VM Name Wrapper ->
     (let Proc (primitives.function VM Name)
       (cases (not (= (value.tag Name) #tag.symbol))
@@ -538,7 +538,7 @@
                (start VM Name Proc)
              true (runtime.error VM (bytes "tracking arity mismatch")))))
 
-(define body {(handle state) --> usize --> usize}
+(define body {(handle state) --> value --> value}
   VM Name ->
     (let T (tracking.make (find VM (primitives.function VM Name) 0))
          N (storage.used VM #space.handlers)
@@ -549,7 +549,7 @@
           (do (trace.through VM (wrap- N 2)) (tracking.body T))
           (runtime.error VM (bytes "missing tracking target")))))
 
-(define exit {(handle state) --> usize --> usize --> usize}
+(define exit {(handle state) --> value --> value --> value}
   VM Saved Failed ->
     (let X (primitives.arg VM 2)
       (if (and (value.fix? Saved) (<= (shr Saved 2) (state.trace-base VM))

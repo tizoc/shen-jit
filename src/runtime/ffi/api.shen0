@@ -63,7 +63,7 @@
           (if-static (linux.syscall (if (= (usize.of #outgoing.sysv) 1) 231 94) 70 0 0 0 0 0)
                      (ffi.call (ffi.symbol (io.libc 0) (bytes "_Exitc#0;")) 70 0 0 0 0 0)))))
 
-(define valid? {(handle state) --> usize --> boolean}
+(define valid? {(handle state) --> value --> boolean}
   VM X ->
     (let P (value.ptr X)
       (or (not (value.pointer? X))
@@ -72,85 +72,85 @@
           (heap.contains? VM P)
           (and (>= P (heap.area-from VM)) (< P (state.hp VM))))))
 
-(define check-pointer {(handle state) --> usize --> (slice u8) --> usize}
+(define check-pointer {(handle state) --> value --> (slice u8) --> value}
   VM X Who -> (if (valid? VM X) X
                   (misuse VM Who (bytes "a value from before a collection: see rule 1 in shen.h"))))
 
-(define checked {(handle state) --> usize --> (slice u8) --> usize}
+(define checked {(handle state) --> value --> (slice u8) --> value}
   VM X Who ->
     (cases (= X #value.vm.none) (misuse VM Who (bytes "SHEN_NONE, from a read of the wrong type"))
            (= X #value.vm.cleared)
              (misuse VM Who (bytes "SHEN_ERROR, which must be returned, not passed on"))
            true (check-pointer VM X Who)))
 
-(define read {usize --> usize --> (slice u8) --> usize}
+(define read {usize --> value --> (slice u8) --> value}
   SV X Who -> (let VM (state.make (vm SV))
                 (if (= (state.stress VM) 0) X (check-pointer VM X Who))))
 
 (define bool {boolean --> usize}
   B -> (if B 1 0))
 
-(define is-string {usize --> usize --> usize}
+(define is-string {usize --> value --> usize}
   SV X -> (bool (primitives.is? (read SV X (bytes "shen_is_string was given")) #type.string)))
 
-(define is-pair {usize --> usize --> usize}
+(define is-pair {usize --> value --> usize}
   SV X -> (bool (= (value.tag (read SV X (bytes "shen_is_pair was given"))) #tag.pair)))
 
-(define is-vector {usize --> usize --> usize}
+(define is-vector {usize --> value --> usize}
   SV X -> (bool (primitives.is? (read SV X (bytes "shen_is_vector was given")) #type.vector)))
 
-(define is-symbol {usize --> usize --> usize}
+(define is-symbol {usize --> value --> usize}
   SV X -> (bool (= (value.tag (read SV X (bytes "shen_is_symbol was given"))) #tag.symbol)))
 
-(define is-float {usize --> usize --> usize}
+(define is-float {usize --> value --> usize}
   SV X -> (bool (primitives.is? (read SV X (bytes "shen_is_float was given")) #type.float)))
 
-(define is-bytes {usize --> usize --> usize}
+(define is-bytes {usize --> value --> usize}
   SV X -> (bool (primitives.is? (read SV X (bytes "shen_is_bytes was given")) #type.bytes)))
 
-(define is-procedure {usize --> usize --> usize}
+(define is-procedure {usize --> value --> usize}
   SV X -> (bool (= (value.tag (read SV X (bytes "shen_is_procedure was given"))) #tag.proc)))
 
-(define number {usize --> usize --> usize}
+(define number {usize --> value --> usize}
   SV Value -> (let X (read SV Value (bytes "shen_number was given"))
                 (if (numbers.number? X) (usize.bits-float (numbers.value X))
                     (usize.of-halves 2146959360 0))))
 
-(define head {usize --> usize --> usize}
+(define head {usize --> value --> value}
   SV X -> (if (= (value.tag (read SV X (bytes "shen_head was given"))) #tag.pair)
               (vm.load (value.ptr X) 0) #value.vm.none))
 
-(define tail {usize --> usize --> usize}
+(define tail {usize --> value --> value}
   SV X -> (if (= (value.tag (read SV X (bytes "shen_tail was given"))) #tag.pair)
               (vm.load (value.ptr X) 1) #value.vm.none))
 
-(define vector-length {usize --> usize --> usize}
+(define vector-length {usize --> value --> usize}
   SV X -> (if (primitives.is? (read SV X (bytes "shen_vector_length was given")) #type.vector)
               (data.size X) (wrap- (usize.of 0) 1)))
 
-(define vector-ref {usize --> usize --> usize --> usize}
+(define vector-ref {usize --> value --> usize --> value}
   SV X I -> (if (and (primitives.is? (read SV X (bytes "shen_vector_ref was given")) #type.vector)
                      (< I (data.size X)))
                 (vm.load (value.ptr X) (wrap+ I 1)) #value.vm.none))
 
-(define symbol-name {usize --> usize --> usize}
+(define symbol-name {usize --> value --> value}
   SV X -> (if (= (value.tag (read SV X (bytes "shen_symbol_name was given"))) #tag.symbol)
               (sym.name (sym.make (value.ptr X))) #value.vm.none))
 
-(define data {usize --> usize --> usize --> usize}
+(define data {value --> usize --> usize --> value}
   X Length Type ->
     (if (primitives.is? X Type)
         (do (when (> Length 0) (vm.store Length 0 (data.size X)))
             (wrap+ (value.ptr X) 8))
         0))
 
-(define string-bytes {usize --> usize --> usize --> usize}
+(define string-bytes {usize --> value --> usize --> value}
   SV X Length -> (data (read SV X (bytes "shen_string_bytes was given")) Length #type.string))
 
-(define bytes-data {usize --> usize --> usize --> usize}
+(define bytes-data {usize --> value --> usize --> value}
   SV X Length -> (data (read SV X (bytes "shen_bytes_data was given")) Length #type.bytes))
 
-(define string-copy {usize --> usize --> usize --> usize --> usize}
+(define string-copy {usize --> value --> usize --> usize --> usize}
   SV X To Size ->
     (let VM (state.make (vm SV))
       (if (primitives.is? (read SV X (bytes "shen_string_copy was given")) #type.string)
@@ -162,10 +162,10 @@
                       N))))
           (wrap- (usize.of 0) 1))))
 
-(define pointer {usize --> usize --> usize --> usize}
+(define pointer {usize --> value --> usize --> value}
   SV X Kind -> (pointer.pointer (vm SV) (read SV X (bytes "shen_pointer was given")) Kind))
 
-(define memory {usize --> usize --> usize --> usize}
+(define memory {usize --> value --> usize --> value}
   SV X Length -> (pointer.memory (vm SV) (read SV X (bytes "shen_memory was given")) Length))
 
 (define get-length {(handle state) --> usize --> usize}
@@ -181,7 +181,7 @@
 (define binding {usize --> usize}
   X -> (if (= X #value.vm.cleared) #value.vm.none X))
 
-(define global {usize --> usize --> usize}
+(define global {usize --> usize --> value}
   SV P ->
     (let VM (state.make (vm SV))
          X (lookup VM P)
@@ -191,10 +191,10 @@
 (define function {usize --> usize --> usize}
   SV P -> (let VM (state.make (vm SV)) (binding (primitives.function VM (lookup VM P)))))
 
-(define made {(handle state) --> usize --> usize}
+(define made {(handle state) --> value --> value}
   VM X -> (if (= X #value.vm.cleared) (runtime.error VM (bytes "out of memory")) X))
 
-(define make-float {usize --> usize --> usize}
+(define make-float {usize --> usize --> value}
   SV Bits -> (let VM (state.make (vm SV)) (made VM (numbers.box VM (float.bits-usize Bits)))))
 
 \\ An interior pointer into the last block starting below P is a
@@ -219,7 +219,7 @@
              (io.copy VM (storage.base VM #space.borrowed) P N)
            true 0))
 
-(define make {(handle state) --> usize --> usize --> usize --> usize}
+(define make {(handle state) --> usize --> usize --> usize --> value}
   VM P N T ->
     (cases (> N (shl (state.maximum VM) 3)) (objects.oom VM)
            (or (= P 0) (= N 0)) (made VM (objects.allocate VM T N true))
@@ -231,22 +231,22 @@
                              (io.copy VM (wrap+ (value.ptr X) 8) From N))
                          X))))))
 
-(define text {(handle state) --> usize --> usize}
+(define text {(handle state) --> usize --> value}
   VM P -> (make VM P (get-length VM P) #type.string))
 
-(define make-string {usize --> usize --> usize --> usize}
+(define make-string {usize --> usize --> usize --> value}
   SV P N -> (make (state.make (vm SV)) P N #type.string))
 
-(define make-bytes {usize --> usize --> usize --> usize}
+(define make-bytes {usize --> usize --> usize --> value}
   SV P N -> (make (state.make (vm SV)) P N #type.bytes))
 
-(define cons {usize --> usize --> usize --> usize}
+(define cons {usize --> value --> value --> value}
   SV A B ->
     (let VM (state.make (vm SV))
          Who (bytes "shen_cons was given")
       (made VM (objects.pair VM (checked VM A Who) (checked VM B Who)))))
 
-(define make-vector {usize --> usize --> usize --> usize}
+(define make-vector {usize --> usize --> value --> value}
   SV N Value ->
     (let VM (state.make (vm SV))
          I (storage.used VM #space.roots)
@@ -261,19 +261,19 @@
                      X))
              true (runtime.error VM (bytes "out of memory")))))
 
-(define intern {(handle state) --> usize --> usize}
+(define intern {(handle state) --> usize --> value}
   VM P -> (let Hit (lookup VM P)
             (if (> Hit 0) Hit
                 (let Text (text VM P)
                   (if (= Text #value.vm.cleared) Text (made VM (objects.intern VM Text)))))))
 
-(define intern-name {usize --> usize --> usize}
+(define intern-name {usize --> usize --> value}
   SV P -> (intern (state.make (vm SV)) P))
 
-(define make-pointer {usize --> usize --> usize --> usize}
+(define make-pointer {usize --> usize --> usize --> value}
   SV Address Kind -> (pointer.make-pointer (vm SV) Address Kind))
 
-(define vector-set {usize --> usize --> usize --> usize --> usize}
+(define vector-set {usize --> value --> usize --> value --> usize}
   SV X I Value ->
     (let VM (state.make (vm SV))
          Y (checked VM Value (bytes "shen_vector_set was given"))
@@ -296,7 +296,7 @@
 \\ save the rest of the chain for the next drain without waiting.
 \\ The directory can move. C receives the address of a box in a
 \\ nonmoving block and deletion publishes its immutable directory index.
-(define fresh-box {(handle state) --> usize}
+(define fresh-box {(handle state) --> slots}
   VM ->
     (let I (storage.used VM #space.boxes)
          End (wrap+ I 1)
@@ -321,7 +321,7 @@
               (state.free-box-> VM (storage.box.base P))
               (drain VM (wrap- (usize.from-u32 (u32.bits-i32 State)) 1))))))
 
-(define box {(handle state) --> usize}
+(define box {(handle state) --> slots}
   VM ->
     (let Table (table.make (storage.base VM #space.api))
          Pending (drain VM (table.pending Table))
@@ -333,7 +333,7 @@
       (if (= (storage.box.base P) 0) (fresh-box VM)
           (do (state.free-box-> VM (storage.box.next P)) (storage.box.base P)))))
 
-(define root-new {usize --> usize --> usize}
+(define root-new {usize --> value --> usize}
   SV X ->
     (let VM (state.make (vm SV))
          P (storage.box.make (box VM))
@@ -344,16 +344,16 @@
               (vm.release (storage.box.state-address P) 0)
               (storage.box.base P)))))
 
-(define root-get {usize --> usize}
+(define root-get {slots --> value}
   P -> (storage.box.value (storage.box.make P)))
 
-(define root-set {usize --> usize --> usize}
+(define root-set {slots --> value --> usize}
   P X -> (do (storage.box.value-> (storage.box.make P)
                                   (checked (state.make (storage.box.next (storage.box.make P)))
                                            X (bytes "shen_root_set was given")))
              (usize.of 0)))
 
-(define root-delete {usize --> usize}
+(define root-delete {slots --> usize}
   P ->
     (let VM (state.make (storage.box.next (storage.box.make P)))
          I (storage.box.index (storage.box.make P))
@@ -361,7 +361,7 @@
       (do (vm.release (storage.box.state-address (storage.box.make P)) (wrap+ Prev 1))
           (usize.of 0))))
 
-(define call {usize --> usize --> usize --> usize --> usize}
+(define call {usize --> value --> usize --> usize --> usize}
   SV F N Args -> (foreign.call (state.make (vm SV)) F N Args))
 
 (define raise {usize --> usize --> usize}
@@ -369,7 +369,7 @@
                      X (text VM Message)
                   (if (= X #value.vm.cleared) X (runtime.raise VM X))))
 
-(define raise-value {usize --> usize --> usize --> usize}
+(define raise-value {usize --> usize --> value --> usize}
   SV Message Value ->
     (let VM (state.make (vm SV))
          I (storage.used VM #space.roots)
@@ -381,11 +381,11 @@
                   (if (= Text #value.vm.cleared) Text (runtime.raise-root VM Text Root)))))
           (runtime.raise VM #value.vm.nil))))
 
-(define exception {usize --> usize}
+(define exception {usize --> value}
   SV -> (let Ex (state.exception (state.make (vm SV)))
           (if (= Ex #value.vm.nil) #value.vm.none Ex)))
 
-(define exception-message {usize --> usize}
+(define exception-message {usize --> value}
   SV -> (let Ex (exception SV)
           (if (primitives.is? Ex #type.exception)
               (message.exception (state.make (vm SV)) Ex) #value.vm.none)))

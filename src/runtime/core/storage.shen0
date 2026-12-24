@@ -1,5 +1,5 @@
 (namespace storage
-  (export address allocate base bound box capacity chunk dispose-worker pinned constant constant-limit constants contains? destroy ensure
+  (export address allocate base bound box capacity chunk dispose-worker pinned promoted word constant constant-limit constants contains? destroy ensure
           failed forget fill fixed?
           free-symbol function gib-words hashes header heap-size holes keyword layout lock mark
           map-heap maximum names names-base objects owner owner-fixed owner-shift pages permanent?
@@ -35,12 +35,13 @@
 \\ Only the base of a movable area can change at a growth point.
 (layout state words
   limit worker-size free-symbol free-constants failed-run published-count
-  hp limit-hp live other next-hp capacity maximum large-words scan-large
-  top args nargs exception fail chars messages invalid-index templates trace dead
+  (hp : value) (limit-hp : value) live other (next-hp : value) capacity maximum large-words (scan-large : value)
+  top (args : slots) nargs (exception : value) (fail : fixed) (chars : value) (messages : value)
+  (invalid-index : value) (templates : value) (trace : value) (dead : value)
   fp max-frame stress semispace large-raw fault rejection native-sweep collections
   compile-stub foreign-stub stdin stdout stderr
   emit adapter primitive bounds alloc arity unwind count
-  raw-fp word-stub stack-max stack-end high compiled native-bytes
+  (raw-fp : slots) word-stub stack-max stack-end high compiled native-bytes
   unsupported raised caught retired unindexed sealing file-sweep
   private-count floor trace-base site free-site api free-box deleted-box
   outgoing errno error-slot error-function dl open find root-floor c-limit interrupted repl-depth listening
@@ -110,7 +111,7 @@
 (define heap-size {usize --> usize}
   N -> (wrap+ (wrap* 3 (pages N)) (shl #stagger 4)))
 
-(define layout {(handle state) --> usize --> usize --> i32}
+(define layout {(handle state) --> raw --> usize --> i32}
   VM Base Words ->
     (let Step (wrap+ (pages Words) (shl #stagger 3))
       (do (state.heap-map-> VM Base)
@@ -328,7 +329,7 @@
     (let Old (capacity VM Area)
       (or (<= End Old) (grow VM Area Old End))))
 
-(define fill {usize --> usize --> usize --> usize --> i32}
+(define fill {usize --> usize --> usize --> value --> i32}
   Base I End Value ->
     (if (>= I End) 0
         (vm.fill (wrap+ Base (shl I 3)) Value (wrap- End I))))
@@ -341,7 +342,14 @@
                  (publish VM Area End)
                  true))))
 
-(define function {(handle state) --> usize --> usize}
+\\ The loader has promoted X out of the collected space.
+(define promoted {value --> fixed} X -> X)
+
+\\ Slots that can hold values also hold numbers and native addresses.
+\\ The caller knows that X is one of those.
+(define word {value --> raw} X -> X)
+
+(define function {(handle state) --> usize --> table}
   VM Cell -> (address VM #space.cells (shl Cell 1)))
 
 \\ Cell zero is unused. Reserve both the function and its adjacent
@@ -349,7 +357,7 @@
 \\ Free slots use the name word to link to the next one-based cell.
 \\ Only the collector, after proving the private symbol dead, or the
 \\ owner of a failed construction can release a slot.
-(define symbol-at {(handle state) --> usize --> usize}
+(define symbol-at {(handle state) --> usize --> slots}
   VM Cell -> (address VM #space.symbols (wrap* (wrap- Cell 1) #sym.words)))
 
 (define free-symbol {(handle state) --> (handle sym) --> boolean}
@@ -370,19 +378,19 @@
                     (state.free-symbol-> VM Cell)
                     true)))))
 
-(define symbol {(handle state) --> usize}
+(define symbol {(handle state) --> slots}
   VM ->
     (let Cell (state.free-symbol VM)
          _ (state.unindexed-> VM 1)
       (if (= Cell 0)
           (new-symbol VM)
           (let P (sym.make (symbol-at VM Cell))
-            (do (state.free-symbol-> VM (sym.name P))
+            (do (state.free-symbol-> VM (word (sym.name P)))
                 (sym.name-> P 0)
                 (sym.cell-> P Cell)
                 (sym.base P))))))
 
-(define new-symbol {(handle state) --> usize}
+(define new-symbol {(handle state) --> slots}
   VM ->
     (let I (used VM #space.symbols)
          Cell (wrap+ (shr I 2) 1)
@@ -395,7 +403,7 @@
                 (sym.base P)))
           0)))
 
-(define objects {(handle state) --> usize --> usize}
+(define objects {(handle state) --> usize --> fixed}
   VM N ->
     (let I (used VM #space.objects)
          End (wrap+ I N)
@@ -404,16 +412,16 @@
               (address VM #space.objects I))
           0)))
 
-(define contains? {(handle state) --> usize --> usize --> boolean}
+(define contains? {(handle state) --> usize --> value --> boolean}
   VM Area P -> (< (wrap- P (base VM Area)) (shl (used VM Area) 3)))
 
-(define symbol? {(handle state) --> usize --> boolean}
+(define symbol? {(handle state) --> value --> boolean}
   VM P -> (contains? VM #space.symbols P))
 
-(define permanent? {(handle state) --> usize --> boolean}
+(define permanent? {(handle state) --> value --> boolean}
   VM P -> (or (symbol? VM P) (contains? VM #space.objects P)))
 
-(define constant {(handle state) --> usize --> usize}
+(define constant {(handle state) --> usize --> slots}
   VM I -> (address VM #space.consts I))
 
 (define owner {(handle state) --> usize --> usize}
@@ -561,5 +569,5 @@
 (define program-lock {(handle state) --> usize}
   VM -> (lock VM #pthread.lock 64))
 
-(define unlock {(handle state) --> usize --> usize}
+(define unlock {(handle state) --> value --> value}
   VM X -> (do (lock VM #pthread.unlock 64) X))

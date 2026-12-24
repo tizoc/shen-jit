@@ -9,7 +9,7 @@
   (use shen0.runtime-input => input)
   (use shen0.machine => machine)
   (use shen0.mac => mac)
-  (externals [*argv* c-export bundled embed standalone payload host-macros builder runner dynamic raw-linux raw-workers signals files input linux macos windows jit args file-in
+  (externals [check-values.main define defstruct usize value fixed slots table work raw *argv* c-export bundled embed standalone payload host-macros builder runner dynamic raw-linux raw-workers signals files input linux macos windows jit args file-in
               file-out file-table layout buffer-in file-exact stream branches words decimal
               region ffi vm-memory])
 
@@ -46,7 +46,34 @@
     (mapcan (read-unit Target) Names)
   _ _ _ [Site Form] -> (error "~S: invalid runtime declaration ~S" (core.site Site) Form))
 
+\\ Signatures, record fields and layout fields say which words hold Shen
+\\ values, for tools/check-values.shen. To the compiler all are words.
+(define erase
+  [Site [define F Open | Rest]] -> [Site [define F Open | (erase-signature Rest)]] where (= (str Open) "{")
+  [Site [defstruct T | Fields]] -> [Site [defstruct T | (map (function erase-field) Fields)]]
+  [Site [layout T | Fields]] -> [Site [layout T | (map (function erase-word) Fields)]]
+  Form -> Form)
+
+(define holds?
+  T -> (element? T [value fixed slots table work raw]))
+
+(define erase-signature
+  [Close | Rest] -> [Close | Rest] where (= (str Close) "}")
+  [T | Rest] -> [(if (holds? T) usize T) | (erase-signature Rest)]
+  Rest -> Rest)
+
+(define erase-field
+  [X Colon T] -> [X Colon usize] where (holds? T)
+  Field -> Field)
+
+(define erase-word
+  [X _ T] -> X where (holds? T)
+  Field -> Field)
+
 (define assemble
+  Role Static Target IdFile -> (map (function erase) (sources Role Static Target IdFile)))
+
+(define sources
   Role Static Target IdFile ->
     (let Head (cases (= Target "macos-arm64") [macos] (= Target "windows-x86-64") [windows] true [linux jit])
          Services (append (if Static (append Head [raw-linux raw-workers signals]) Head) [args files file-in file-out file-table layout buffer-in
@@ -96,6 +123,31 @@
          Name (core.basename (reverse (explode Out)) "")
       (core.write-image Out (core.shared-build Target Forms Flags Name))))
 
+\\ What tools/check-values.shen reads: the runtime of a role, as command
+\\ below builds it. A library has no main, so it is given one, and what it
+\\ exports is called from outside like any function that nothing calls.
+(define checked
+  Id Target "builder" -> (row Id Target "builder" builder false [])
+  Id Target "static" -> (row Id Target "static" builder true [])
+  Id Target "runner" -> (row Id Target "runner" runner false [])
+  Id Target "static-runner" -> (row Id Target "static-runner" runner true [])
+  Id Target "embedded" -> (row Id Target "embedded" embed false (input.forms "library-main" Target Id))
+  Id Target "library" -> (row Id Target "library" bundled false (input.forms "library-main" Target Id))
+  _ _ Name -> (error "unknown runtime role ~A" Name))
+
+(define row
+  Id Target Name Role Static Main ->
+    (let Sources (append (mapcan (function private-entry) (sources Role Static Target Id))
+                          (map (/. F [["library" 0 [] []] F]) Main))
+      [(cn Target (cn " " Name)) Sources (prepare Target (map (function erase) Sources))]))
+
+(define prepare
+  "macos-arm64" Forms -> (do (core.load-module "macos.shenmod") (mac.prepare Forms true))
+  "windows-x86-64" Forms -> (do (core.load-module "windows.shenmod") (core.prepare Forms 34404 true))
+  "linux-arm64" Forms -> (core.prepare Forms 183 true)
+  "linux-x86-64" Forms -> (core.prepare Forms 62 true)
+  Target _ -> (error "unsupported runtime target ~A" Target))
+
 (define command
   ["--unsafe" "--smt" "--closed-library" T Id Image Wrappers Out] ->
     (library T (append (assemble bundled false T Id) (core.read-source Wrappers))
@@ -106,6 +158,10 @@
   ["--unsafe" "--smt" "--static" T I O] -> (compile-runtime builder true T I O)
   ["--unsafe" "--smt" "--runner" T I O] -> (compile-runtime runner false T I O)
   ["--unsafe" "--smt" T I O] -> (compile-runtime builder false T I O)
+  ["--check-values" Target Role Id] ->
+    (do (module.load "tools/check-values.shenmod")
+        (if ((shen-jit.function check-values.main) (checked Id Target Role)) true
+            (error "values held across a collection: see tools/check-values.shen")))
   ["--unsafe" T I O] -> (core.write-image O (build T (assemble builder false T I) ["--unsafe" "--strip"]))
   _ -> (error "usage: runtime.shen --unsafe [--smt [--static] [--runner]] TARGET ID-FILE OUTPUT"))
 

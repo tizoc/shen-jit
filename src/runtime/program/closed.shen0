@@ -1,7 +1,7 @@
 (namespace closed
   (export area build byte-data call check constants current-code declared error function global
           index keep map moved node path refuse sealed? show state current-state substitute symbol target
-          write)
+          unscanned write)
   (import data decode flow heap image install (inventory op) objects primitives promote report
           save (storage space) (value vm type code sym clo)))
 
@@ -14,7 +14,7 @@
   table collect inline objects heap names all codes visited count)
 (layout node words value parent outer escapes summary made tag owner subject body words)
 
-(define current-state {(handle storage.state) --> usize}
+(define current-state {(handle storage.state) --> work}
   VM -> (storage.base VM #space.closed))
 
 (define map {usize --> usize --> usize}
@@ -45,13 +45,16 @@
              (and (= End (range S (storage.state.live VM) E))
                   (= (storage.publish VM #space.closed End) 0))))))
 
-(define area {(handle storage.state) --> usize --> usize}
+\\ The collector does not look at this memory.
+(define unscanned {usize --> work} P -> P)
+
+(define area {(handle storage.state) --> value --> usize}
   VM X ->
     (cases (= (value.tag X) #value.tag.symbol) #space.symbols
            (storage.contains? VM #space.objects (value.ptr X)) #space.objects
            true (storage.state.live VM)))
 
-(define index {(handle state) --> usize --> usize}
+(define index {(handle state) --> value --> value}
   S X ->
     (let VM (storage.state.make (state.vm S))
          Area (area VM X)
@@ -59,7 +62,7 @@
           (wrap- (value.ptr X) 8)
           (wrap+ (map (state.base S) Area) (wrap- (value.ptr X) (storage.base VM Area))))))
 
-(define replace {usize --> usize --> usize}
+(define replace {value --> value --> value}
   Rows X ->
     (if (= (value.tag Rows) #value.tag.pair)
         (let Row (install.nth Rows 0)
@@ -67,13 +70,13 @@
               (replace (vm.load (value.ptr Rows) 1) X)))
         X))
 
-(define substitute {(handle state) --> usize --> usize}
+(define substitute {(handle state) --> value --> value}
   S X -> (if (= (value.tag X) #value.tag.proc) (replace (state.replaces S) X) X))
 
-(define moved {(handle state) --> usize --> usize}
+(define moved {(handle state) --> value --> value}
   S X -> (vm.load (index S (substitute S X)) 0))
 
-(define keep {(handle state) --> usize --> boolean}
+(define keep {(handle state) --> value --> boolean}
   S Value ->
     (let X (substitute S Value)
       (or (not (value.pointer? X))
@@ -81,7 +84,7 @@
             (or (> (vm.load Index 0) 0)
                 (let VM (storage.state.make (state.vm S))
                      I (storage.used VM #space.nodes)
-                     P (node.make (storage.pinned VM #node.words))
+                     P (node.make (unscanned (storage.pinned VM #node.words)))
                   (and (> (node.base P) 0)
                        (storage.ensure VM #space.nodes (wrap+ I 1))
                        (do (vm.store (storage.base VM #space.nodes) I (node.base P))
@@ -115,13 +118,13 @@
            (slot S #space.cells (wrap+ K 1))
            (or Arity (slot S #space.cells K)))))
 
-(define function {(handle state) --> usize --> boolean --> boolean}
+(define function {(handle state) --> value --> boolean --> boolean}
   S X Arity ->
     (and (= (value.tag X) #value.tag.symbol)
          (bind S (bit-and (sym.cell (sym.make (value.ptr X))) #storage.sym-cell-mask) Arity)
          (or Arity (flow.escape S (primitives.function (storage.state.make (state.vm S)) X)))))
 
-(define global {(handle state) --> usize --> boolean}
+(define global {(handle state) --> fixed --> boolean}
   S X -> (and (= (value.tag X) #value.tag.symbol) (keep S X)
               (slot S #space.globals (objects.global-index X))))
 
@@ -135,7 +138,7 @@
 (define byte-data {(span u8) --> i32}
   B -> (error (read-only B)))
 
-(define show {usize --> i32}
+(define show {value --> i32}
   X -> (if (= (value.tag X) #value.tag.symbol)
            (let Text (sym.name (sym.make (value.ptr X)))
              (vm.with-bytes (vm.range.make (wrap+ (value.ptr Text) 8) (data.size Text)) (fn byte-data)))
@@ -152,7 +155,7 @@
               (do (show (code.name (code.make (value.ptr X))))
                   (error (bytes " -> "))) 0))))
 
-(define refuse {(handle state) --> (slice u8) --> usize --> boolean}
+(define refuse {(handle state) --> (slice u8) --> value --> boolean}
   S Why Name ->
     (do (error (bytes "shen-jit: closed build: "))
         (path (state.current S) 32)
@@ -163,7 +166,7 @@
         (error (bytes "c#10;"))
         false))
 
-(define check {(handle state) --> usize --> boolean}
+(define check {(handle state) --> value --> boolean}
   S Name ->
     (cases (or (objects.name? Name (bytes "eval")) (objects.name? Name (bytes "eval-kl"))
                (objects.name? Name (bytes "shen-jit.eval-kl")))
@@ -172,7 +175,7 @@
              (refuse S (bytes "what was not prepared before it was saved") #vm.nil)
            true true))
 
-(define option {(handle storage.state) --> usize --> boolean --> boolean}
+(define option {(handle storage.state) --> value --> boolean --> boolean}
   VM X Rows ->
     (or (= (value.tag (primitives.function VM X)) #value.tag.proc)
         (do (error (if Rows (bytes "shen-jit: closed build: --dispatch ")
@@ -181,7 +184,7 @@
             (error (bytes ": there is no such functionc#10;"))
             false)))
 
-(define options {usize --> usize --> boolean --> boolean}
+(define options {work --> value --> boolean --> boolean}
   _ #vm.nil _ -> true
   S Names Rows ->
     (let Item (install.nth Names 0)
@@ -192,7 +195,7 @@
            (or Rows (function (state.make S) X false))
            (options S (vm.load (value.ptr Names) 1) Rows))))
 
-(define start {(handle state) --> usize --> boolean}
+(define start {(handle state) --> value --> boolean}
   S Options ->
     (let VM (storage.state.make (state.vm S))
          Kernel (objects.global VM (bytes "shen-jit.*closed*"))
@@ -237,7 +240,7 @@
              (let X (symbol S I) (and (check S X) (keep S X)))
            true (bind S I false)))
 
-(define constants {usize --> usize --> usize --> boolean}
+(define constants {work --> usize --> usize --> boolean}
   _ _ 0 -> true
   S I N -> (and (slot (state.make S) #space.consts I)
                 (constants S (wrap+ I 1) (wrap- N 1))))
@@ -245,7 +248,7 @@
 (define current-code {(handle state) --> usize}
   S -> (value.ptr (node.value (node.make (state.current S)))))
 
-(define declared {usize --> usize --> usize --> boolean --> boolean --> boolean}
+(define declared {work --> value --> value --> boolean --> boolean --> boolean}
   _ #vm.nil _ _ Found -> Found
   S Rows Caller Arity Found ->
     (let Row (install.nth Rows 0)
@@ -253,7 +256,7 @@
       (and (or (not Hit) (function (state.make S) (install.nth Row 1) Arity))
            (declared S (vm.load (value.ptr Rows) 1) Caller Arity (or Hit Found)))))
 
-(define fields {usize --> usize --> usize --> usize --> boolean}
+(define fields {work --> usize --> usize --> usize --> boolean}
   _ _ _ 0 -> true
   S P I N -> (and (flow.escape (state.make S) (vm.load P I))
                   (fields S P (wrap+ I 1) (wrap- N 1))))
@@ -442,7 +445,7 @@
 
 \\ User-defined vector printers are selected by the first element and
 \\ declared arity. Keep those functions only when printing is reachable.
-(define tag {(handle state) --> usize --> boolean}
+(define tag {(handle state) --> value --> boolean}
   S X ->
     (or (not (= (value.tag X) #value.tag.symbol))
         (and (keep S X)
@@ -453,7 +456,7 @@
                        (state.tags-> S (node.base Node))
                        true))))))
 
-(define printers {(handle state) --> usize --> boolean}
+(define printers {(handle state) --> work --> boolean}
   _ #vm.nil -> true
   S Node ->
     (let VM (storage.state.make (state.vm S))
@@ -464,12 +467,12 @@
 
 \\ The property table may only pass to the kernel accessors. Record
 \\ the requested attributes before exploring their values.
-(define member? {usize --> usize --> boolean}
+(define member? {value --> value --> boolean}
   List X ->
     (and (= (value.tag List) #value.tag.pair)
          (or (= X (vm.load (value.ptr List) 0)) (member? (vm.load (value.ptr List) 1) X))))
 
-(define wants? {usize --> usize --> usize --> usize --> boolean}
+(define wants? {work --> usize --> value --> value --> boolean}
   _ 0 _ _ -> false
   Base I Key Attr ->
     (let Subject (vm.load Base (wrap- I 2))
@@ -478,7 +481,7 @@
           (and (= Subject #vm.cleared) (= Name Attr))
           (wants? Base (wrap- I 2) Key Attr))))
 
-(define request {(handle state) --> usize --> usize --> boolean}
+(define request {(handle state) --> value --> value --> boolean}
   S X Y ->
     (let VM (storage.state.make (state.vm S))
          I (storage.used VM #space.props)
@@ -494,7 +497,7 @@
                         (state.changed-> S 1)
                         true))))))
 
-(define properties {(handle state) --> usize --> usize --> usize --> boolean}
+(define properties {(handle state) --> value --> usize --> usize --> boolean}
   S F Args N ->
     (if (and (>= N 3) (= (vm.load Args (wrap- N 1)) #vm.forward)
              (member? (state.accessors S) F))
@@ -502,13 +505,13 @@
              (request S (vm.load Args 0) (vm.load Args 1)))
         (flow.safe-range (state.base S) Args N)))
 
-(define wanted? {(handle state) --> usize --> usize --> boolean}
+(define wanted? {(handle state) --> value --> value --> boolean}
   S Key Attr ->
     (let VM (storage.state.make (state.vm S))
       (and (not (objects.name? Attr (bytes "shen.lambda-form")))
            (wants? (storage.base VM #space.props) (storage.used VM #space.props) Key Attr))))
 
-(define attributes {usize --> usize --> usize --> boolean --> boolean}
+(define attributes {work --> value --> value --> boolean --> boolean}
   _ _ #vm.nil _ -> true
   S Key Link Trim ->
     (let List (vm.load Link 0)
@@ -525,7 +528,7 @@
                           (do (vm.store Link 0 (vm.load Next 0)) (attributes S Key Link Trim))
                           (attributes S Key Next Trim))))))))
 
-(define bucket {(handle state) --> usize --> boolean --> boolean}
+(define bucket {(handle state) --> value --> boolean --> boolean}
   S Link Trim ->
     (let List (vm.load Link 0)
       (or (= List #vm.nil)
@@ -542,7 +545,7 @@
                                 (bucket S Link Trim)))
                           (bucket S Next Trim))))))))
 
-(define buckets {usize --> usize --> usize --> boolean --> boolean}
+(define buckets {work --> value --> usize --> boolean --> boolean}
   _ _ 0 _ -> true
   S B I Trim ->
     (and (bucket (state.make S) (heap.after (value.ptr B) I) Trim)
@@ -550,7 +553,7 @@
 
 \\ Folding high buckets onto the low mask is equivalent to rehashing
 \\ every key. The terminal writer follows the shortened vector header.
-(define fold {usize --> usize --> usize --> i32}
+(define fold {value --> usize --> value --> i32}
   _ _ #vm.nil -> 0
   P Slot List ->
     (let Next (vm.load (value.ptr List) 1)
@@ -558,7 +561,7 @@
           (vm.store P Slot List)
           (fold P Slot Next))))
 
-(define shrink {usize --> usize --> usize --> i32}
+(define shrink {value --> usize --> usize --> i32}
   P Size I ->
     (if (<= I Size) (vm.store P 0 (value.header #value.type.vector I))
         (do (fold P (wrap+ 1 (bit-and (wrap- I 1) (wrap- Size 1))) (vm.load P I))
@@ -616,7 +619,7 @@
                                   (visit S Tail))))))))
 
 
-(define foreign {(handle state) --> usize --> boolean}
+(define foreign {(handle state) --> value --> boolean}
   S F ->
     (let D (foreign.desc.make (foreign.descriptor F))
          Name (foreign.name F)
@@ -651,10 +654,10 @@
   #kind.code -> (closed.error (bytes "  code      "))
   _ -> (closed.error (bytes "  data      ")))
 
-(define text {usize --> usize}
+(define text {value --> usize}
   X -> (if (= (value.tag X) #tag.symbol) (value.sym.name (value.sym.make (value.ptr X))) #vm.nil))
 
-(define show {usize --> i32}
+(define show {value --> i32}
   X -> (if (primitives.is? X #value.type.string)
            (vm.with-bytes (vm.range.make (wrap+ (value.ptr X) 8) (data.size X)) (fn closed.byte-data))
            (closed.error (bytes "?"))))
@@ -697,7 +700,7 @@
           (row.parent-> P 0)
           P)))
 
-(define slots {usize --> usize --> usize --> usize --> i32}
+(define slots {work --> usize --> usize --> usize --> i32}
   _ _ End End -> 0
   S Area I End ->
     (let VM (storage.state.make (state.vm (state.make S)))
@@ -722,7 +725,7 @@
                         (if (= (node.owner Node) 0) (node.owner-> Node (row.base Row)) 0)) 0))))
           (slots S Area (wrap+ I 1) End))))
 
-(define names {usize --> usize --> usize --> i32}
+(define names {work --> usize --> usize --> i32}
   _ End End -> 0
   Base Node End ->
     (let X (node.value (node.make (vm.load Node 0)))

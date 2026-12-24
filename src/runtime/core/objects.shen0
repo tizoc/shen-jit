@@ -86,7 +86,7 @@
           (do (vm.store Base I 0) (repair Base Mask Next))
           (remove Base Mask Next X))))
 
-(define transfer {(handle state) --> usize --> i32}
+(define transfer {(handle state) --> fixed --> i32}
   VM X ->
     (let Hash (sym.hash (sym.make (value.ptr X)))
          Mask (wrap- (storage.used VM #space.private) 1)
@@ -106,10 +106,10 @@
 
 \\ Raw byte access is confined to validated payloads. The caller
 \\ checks I against the length in the header before accessing the byte.
-(define byte {usize --> usize --> usize}
+(define byte {value --> usize --> usize}
   X I -> (vm.load-byte (wrap+ (value.ptr X) I 8)))
 
-(define put {usize --> usize --> usize --> i32}
+(define put {value --> usize --> usize --> i32}
   X I Byte -> (vm.store-byte (wrap+ (value.ptr X) I 8) Byte))
 
 \\ Avoid calling rt.new recursively when even the reserve is exhausted.
@@ -128,13 +128,13 @@
 
 \\ A caller of rt.fresh must initialize the entire payload before
 \\ publishing it or allocating again. Keep padding deterministic.
-(define new {(handle state) --> usize --> usize --> usize}
+(define new {(handle state) --> usize --> usize --> value}
   VM T N -> (allocate VM T N (not (= T #type.string))))
 
-(define fresh {(handle state) --> usize --> usize --> usize}
+(define fresh {(handle state) --> usize --> usize --> value}
   VM T N -> (allocate VM T N false))
 
-(define allocate {(handle state) --> usize --> usize --> boolean --> usize}
+(define allocate {(handle state) --> usize --> usize --> boolean --> value}
   VM T N Clear ->
     (let H (value.header T N)
          Words (value.words H)
@@ -145,7 +145,7 @@
               (if Clear (storage.fill A 1 Words 0) (vm.store A (wrap- Words 1) 0))
               (bit-or A #tag.object)))))
 
-(define pair {(handle state) --> usize --> usize --> usize}
+(define pair {(handle state) --> value --> value --> value}
   VM X Y ->
     (let I (storage.used VM #space.roots)
          Roots (storage.address VM #space.roots I)
@@ -159,73 +159,73 @@
                     (bit-or A #tag.pair))))
           (runtime.raise VM #vm.nil))))
 
-(define copy {usize --> (slice u8) --> usize --> usize --> i32}
+(define copy {value --> (slice u8) --> usize --> usize --> i32}
   X B I N ->
     (if (or (>= I N) (>= I (length B))) 0
         (do (put X I (usize.from-u8 (at B I)))
             (copy X B (wrap+ I 1) N))))
 
-(define prefix {(handle state) --> (slice u8) --> usize --> usize}
+(define prefix {(handle state) --> (slice u8) --> usize --> value}
   VM B N ->
     (let X (new VM #type.string N)
       (do (unless (= X #vm.cleared) (copy X B 0 N)) X)))
 
-(define string {usize --> (slice u8) --> usize}
+(define string {usize --> (slice u8) --> value}
   VM B -> (prefix (state.make VM) B (length B)))
 
-(define matches? {usize --> (slice u8) --> usize --> boolean}
+(define matches? {value --> (slice u8) --> usize --> boolean}
   X B I ->
     (if (>= I (length B)) true
         (and (= (byte X I) (usize.from-u8 (at B I)))
              (matches? X B (wrap+ I 1)))))
 
-(define text? {usize --> (slice u8) --> boolean}
+(define text? {value --> (slice u8) --> boolean}
   X B -> (and (primitives.is? X #type.string) (= (length B) (value.size (vm.load (value.ptr X) 0)))
               (matches? X B 0)))
 
-(define name? {usize --> (slice u8) --> boolean}
+(define name? {value --> (slice u8) --> boolean}
   X B -> (and (= (value.tag X) #tag.symbol) (text? (sym.name (sym.make (value.ptr X))) B)))
 
-(define hash-bytes {usize --> usize --> usize --> usize}
+(define hash-bytes {usize --> value --> usize --> usize}
   _ P N -> (vm.with-input (vm.range.make P N) (fn xxhash.hash3)))
 
 \\ Probe the same two tables as intern without allocating a string.
-(define named {usize --> usize --> (slice u8) --> usize --> usize}
+(define named {table --> usize --> (slice u8) --> usize --> fixed}
   Base Mask Name I ->
     (let X (vm.load Base (bit-and I Mask))
       (if (= X 0) #vm.cleared
           (if (name? X Name) X (named Base Mask Name (wrap+ I 1))))))
 
-(define search {(handle state) --> usize --> (slice u8) --> usize --> usize}
+(define search {(handle state) --> usize --> (slice u8) --> usize --> fixed}
   VM Area Name Hash ->
     (let N (storage.used VM Area)
       (if (= N 0) #vm.cleared
           (named (storage.base VM Area) (wrap- N 1) Name Hash))))
 
-(define lookup {(handle state) --> (slice u8) --> usize}
+(define lookup {(handle state) --> (slice u8) --> fixed}
   VM Name -> (if (= (isolates.group-of VM) 0) (lookup-name VM Name)
                  (isolates.lookup (state.make (isolates.builder VM)) Name)))
 
-(define lookup-name {(handle state) --> (slice u8) --> usize}
+(define lookup-name {(handle state) --> (slice u8) --> fixed}
   VM Name ->
     (let Hash (xxhash.hash3 Name)
          X (search VM #space.published Name Hash)
       (if (= X #vm.cleared) (search VM #space.private Name Hash) X)))
 
-(define global-index {usize --> usize}
+(define global-index {fixed --> usize}
   X -> (bit-and (shr (sym.cell (sym.make (value.ptr X))) #heap.cell-bits) #storage.sym-cell-mask))
 
-(define global {(handle state) --> (slice u8) --> usize}
+(define global {(handle state) --> (slice u8) --> value}
   VM Name ->
     (let X (lookup VM Name)
       (if (= X #vm.cleared) #vm.cleared
           (vm.load (storage.base VM #space.globals) (global-index X)))))
 
 \\ False after an error, which it raises: a caller must not go on.
-(define set {(handle state) --> usize --> usize --> boolean}
+(define set {(handle state) --> fixed --> value --> boolean}
   VM X Y -> (if (> (isolates.group-of VM) 0) (isolates.set VM X Y) (private-set VM X Y)))
 
-(define private-set {(handle state) --> usize --> usize --> boolean}
+(define private-set {(handle state) --> fixed --> value --> boolean}
   VM X Y ->
     (let P (sym.make (value.ptr X))
          I (global-index X)
@@ -236,7 +236,7 @@
               true)
           (do (runtime.error VM (bytes "out of memory")) false))))
 
-(define probe {usize --> usize --> usize --> usize --> usize --> usize}
+(define probe {table --> usize --> usize --> value --> usize --> fixed}
   Base Mask Hash Name I ->
     (let X (vm.load Base (bit-and I Mask))
       (if (= X 0) 0
@@ -249,7 +249,7 @@
                             (data.word-equal? A B (shr (wrap+ (value.size H) 7) 3)))))
                 X (probe Base Mask Hash Name (wrap+ I 1)))))))
 
-(define find {(handle state) --> usize --> usize --> usize --> usize}
+(define find {(handle state) --> usize --> usize --> value --> fixed}
   VM Area Hash Name ->
     (let N (storage.used VM Area)
       (if (= N 0) 0 (probe (storage.base VM Area) (wrap- N 1) Hash Name Hash))))
@@ -258,7 +258,7 @@
   B X I -> (and (< I (length B))
                 (or (= (usize.from-u8 (at B I)) X) (contains? B X (wrap+ I 1)))))
 
-(define letters? {usize --> usize --> usize --> boolean}
+(define letters? {value --> usize --> usize --> boolean}
   _ N N -> true
   X I N ->
     (let C (byte X I)
@@ -267,7 +267,7 @@
                (contains? (bytes "=-*/+_?$!@~.><&%'#`") C 0))
            (letters? X (wrap+ I 1) N))))
 
-(define kind {usize --> usize --> usize}
+(define kind {value --> usize --> usize}
   _ 0 -> 0
   X N -> (let C (byte X 0)
            (cases (and (= N 1) (contains? (bytes "{}:;,") C 0)) 1
@@ -275,7 +275,7 @@
                   (and (>= C 65) (<= C 90)) 2
                   true 1)))
 
-(define insert {(handle state) --> usize --> usize --> usize --> usize}
+(define insert {(handle state) --> value --> usize --> usize --> fixed}
   VM Name Hash N ->
     (let P (sym.make (storage.symbol VM))
          Count (wrap+ 1 (state.private-count VM))
@@ -294,7 +294,7 @@
                     (state.private-count-> VM Count)
                     X))))))
 
-(define intern {(handle state) --> usize --> usize}
+(define intern {(handle state) --> value --> fixed}
   VM Name ->
     (cases (not (primitives.is? Name #type.string)) (message.message VM (bytes "intern: ") Name (bytes " is not a string"))
            (and (= (data.size Name) 4) (= (vm.load (value.ptr Name) 1) (hex "65757274"))) #vm.true
@@ -303,10 +303,10 @@
            (> (isolates.group-of VM) 0) (isolates.remember VM Name)
            true (private-symbol VM Name)))
 
-(define symbol {(handle state) --> usize --> usize}
+(define symbol {(handle state) --> value --> fixed}
   VM Name -> (if (> (isolates.group-of VM) 0) (isolates.intern VM Name) (private-symbol VM Name)))
 
-(define private-symbol {(handle state) --> usize --> usize}
+(define private-symbol {(handle state) --> value --> fixed}
   VM Name ->
     (cases (not (symbols.prepare VM)) (runtime.raise VM #vm.nil)
            true (let N (value.size (vm.load (value.ptr Name) 0))
@@ -317,7 +317,7 @@
                   (if (> X 0) X
                       (let Y (find VM #space.private Hash Name)
                         (if (> Y 0) Y (insert VM Name Hash N)))))))
-(define byte-data {(slice u8) --> usize --> usize --> i32}
+(define byte-data {(slice u8) --> value --> usize --> i32}
   B A I ->
     (if (>= I (length B)) 0
         (let K (wrap+ 1 (shr I 3))

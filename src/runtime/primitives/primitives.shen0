@@ -6,23 +6,23 @@
 
 \\ Shared primitive stub. Values staged in VM.args are live for just
 \\ this callback. Reload them after any operation that may collect.
-(define arg {(handle state) --> usize --> usize}
+(define arg {(handle state) --> usize --> value}
   VM I -> (vm.load (state.args VM) I))
 
-(define bool {boolean --> usize}
+(define bool {boolean --> fixed}
   X -> (if X #vm.true #vm.false))
 
-(define is? {usize --> usize --> boolean}
+(define is? {value --> usize --> boolean}
   X T -> (and (= (value.tag X) #tag.object) (= (value.type (vm.load (value.ptr X) 0)) T)))
 
-(define function {(handle state) --> usize --> usize}
+(define function {(handle state) --> value --> fixed}
   VM X ->
     (if (= (value.tag X) #tag.symbol)
         (vm.load (storage.function VM (bit-and (value.sym.cell (value.sym.make (value.ptr X)))
                                                #storage.sym-cell-mask)) 0)
         #vm.cleared))
 
-(define resolve {(handle state) --> usize --> usize}
+(define resolve {(handle state) --> slots --> value}
   VM Slot ->
     (let X (vm.load Slot 0)
          F (if (= (value.tag X) #tag.symbol) (function VM X) X)
@@ -32,12 +32,12 @@
 
 \\ The compiled continuation writes the return label and jumps to
 \\ this window. No callback stays on the native stack for the call.
-(define copy-list {usize --> usize --> usize --> i32}
+(define copy-list {slots --> value --> usize --> i32}
   _ #vm.nil _ -> 0
   Frame X I -> (do (vm.store Frame I (vm.load (value.ptr X) 0))
                    (copy-list Frame (vm.load (value.ptr X) 1) (wrap+ I 1))))
 
-(define apply-list {(handle state) --> usize --> usize --> usize --> usize --> usize --> usize}
+(define apply-list {(handle state) --> slots --> value --> value --> value --> usize --> value}
   VM Frame F Args X N ->
     (cases (= X #vm.nil)
              (let End (heap.after Frame (wrap+ N 2))
@@ -51,7 +51,7 @@
            (= N #runtime.rt-arguments) (runtime.error VM (bytes "shen-jit.apply: more than 256 arguments"))
            true (apply-list VM Frame F Args (vm.load (value.ptr X) 1) (wrap+ N 1))))
 
-(define apply {(handle state) --> usize --> usize --> usize}
+(define apply {(handle state) --> value --> value --> value}
   VM X Args ->
     (let F (if (= (value.tag X) #tag.symbol) (function VM X) X)
          Frame (storage.address VM #space.stack (state.top VM))
@@ -59,14 +59,14 @@
           (if (= (value.tag X) #tag.symbol) (message.message VM (bytes "undefined function ") X (bytes ""))
               (message.message VM (bytes "") X (bytes " is not a function"))))))
 
-(define cons {(handle state) --> usize}
+(define cons {(handle state) --> value}
   VM -> (let A (heap.alloc VM 2)
           (if (= A 0) (objects.oom VM)
               (do (vm.store A 0 (arg VM 0))
                   (vm.store A 1 (arg VM 1))
                   (bit-or A #tag.pair)))))
 
-(define fix-result {(handle state) --> i64 --> usize}
+(define fix-result {(handle state) --> i64 --> fixed}
   VM X -> (if (= (value.fixval (value.fix X)) X) (value.fix X)
               (runtime.error VM (bytes "integer overflow"))))
 
@@ -77,7 +77,7 @@
           (fix-result VM Z)
           (runtime.error VM (bytes "integer overflow")))))
 
-(define numeric {(handle state) --> usize --> usize --> usize --> usize}
+(define numeric {(handle state) --> usize --> value --> value --> usize}
   VM Id A B ->
     (if (and (value.fix? A) (value.fix? B))
         (let X (value.fixval A) Y (value.fixval B)
@@ -91,7 +91,7 @@
 (define supports? {usize --> boolean}
   Id -> (and (< Id #prim.count) (not (= Id #prim.eval-kl))))
 
-(define inlined? {(handle state) --> usize --> usize --> boolean}
+(define inlined? {(handle state) --> value --> value --> boolean}
   VM Name Body ->
     (let F (function VM Name)
       (and (= (value.tag F) #tag.proc)
@@ -101,7 +101,7 @@
 
 \\ The builder cannot be killed. Single-threaded socket waits poll
 \\ this operation even before a worker exists.
-(define invoke {(handle state) --> usize --> usize --> usize --> usize}
+(define invoke {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (jump-table Id
       Op -> (numbers.invoke VM Op A B)
@@ -179,7 +179,7 @@
       #prim.raise-cond -> (runtime.error VM (bytes "cond: no clause applies"))
       _ -> (runtime.error VM (bytes "unknown primitive"))))
 
-(define helper {(handle state) --> usize --> usize --> usize --> usize}
+(define helper {(handle state) --> usize --> raw --> raw --> value}
   VM Id A B ->
     (jump-table Id
       #runtime.helper.equality-limit -> (runtime.error VM (bytes "=: cyclic or oversized term"))
@@ -201,15 +201,15 @@
                                                  (= (track.find VM (function VM (arg VM 0)) 0) 0)))
       _ -> (scalar.helper VM Id A B)))
 
-(define primitive {usize --> usize --> usize}
+(define primitive {usize --> usize --> value}
   Address Request ->
     (let VM (state.make Address)
          Id (bit-and Request #runtime.request-mask)
          Frame (shr Request #runtime.request-shift)
          Stack (= Id #runtime.helper.stack)
          _ (runtime.note VM (if Stack 2 Frame))
-         A (if Stack Frame (arg VM 0))
-         B (arg VM 1)
+         A (if Stack Frame (storage.word (arg VM 0)))
+         B (storage.word (arg VM 1))
       (if (>= Id #runtime.helper.push) (helper VM Id A B)
           (let _ (state.nargs-> VM (bit-and (shr Request #runtime.request-bits) #runtime.request-mask))
                Result (invoke VM Id (arg VM 0) (arg VM 1))
@@ -324,13 +324,13 @@
   (import heap install (inventory prim) isolates message objects primitives runtime
           (storage state) (value vm type tag code sym)))
 
-(define arity-cell {(handle state) --> usize --> usize}
+(define arity-cell {(handle state) --> value --> usize}
   VM X -> (if (= (value.tag X) #tag.symbol)
               (wrap+ (storage.function VM (bit-and (sym.cell (sym.make (value.ptr X)))
                                                    #storage.sym-cell-mask)) 8)
               0))
 
-(define binding {(handle state) --> usize --> usize --> usize --> usize}
+(define binding {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (let P (arity-cell VM A)
          Arity (if (= P 0) #vm.cleared (vm.load P 0))
@@ -362,7 +362,7 @@
                       true (message.message VM (bytes "") A (bytes " is not a boolean")))
              true (if (= P 0) 0 (shl (bit-and (shr (sym.cell (sym.make (value.ptr A))) 56) 3) 2)))))
 
-(define global-op {(handle state) --> usize --> usize --> usize --> usize}
+(define global-op {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (not (= (value.tag A) #tag.symbol))
              (message.message VM (if (= Id #prim.set) (bytes "set: ") (bytes "value: "))
@@ -373,10 +373,10 @@
                       (message.raise VM #state.messages (bytes "~S has no value") 0)
                       X))))
 
-(define pvar? {usize --> boolean}
+(define pvar? {value --> boolean}
   X -> (= (bit-and X 255) #value.vm-pvar-tag))
 
-(define deref {(handle state) --> usize --> usize --> usize --> usize}
+(define deref {(handle state) --> value --> value --> value --> value}
   VM X Vector Unbound ->
     (if (pvar? X)
         (let I (shr X 8)
@@ -386,7 +386,7 @@
               (message.message VM (bytes "shen-jit.deref: ") X (bytes " has no binding here"))))
         X))
 
-(define variables {(handle state) --> usize --> usize --> usize --> usize}
+(define variables {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (let GC (or (= Id #prim.gc) (= Id #prim.gc-pvars))
          Count (if (or (= Id #prim.gc) (= Id #prim.newpv)) (value.fix 1) (primitives.arg VM 2))

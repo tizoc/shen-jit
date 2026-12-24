@@ -3,14 +3,14 @@
   (import binary data heap (inventory prim) message objects primitives runtime (storage state)
           (value type)))
 
-(define number? {usize --> boolean}
+(define number? {value --> boolean}
   X -> (or (value.fix? X) (primitives.is? X #type.float)))
 
-(define value {usize --> float}
+(define value {value --> float}
   X -> (if (value.fix? X) (float.from-i64 (value.fixval X))
            (float.bits-usize (vm.load (value.ptr X) #value.float.value))))
 
-(define box {(handle state) --> float --> usize}
+(define box {(handle state) --> float --> value}
   VM F ->
     (let A (heap.alloc VM #value.float.words)
       (if (= A 0) (objects.oom VM)
@@ -21,12 +21,12 @@
 (define digits {usize --> usize}
   N -> (if (< N 10) 1 (wrap+ 1 (digits (quot N 10)))))
 
-(define write {usize --> usize --> usize --> i32}
+(define write {value --> usize --> usize --> i32}
   X N I ->
     (do (objects.put X I (wrap+ 48 (rem N 10)))
         (if (< N 10) 0 (write X (quot N 10) (wrap- I 1)))))
 
-(define str {(handle state) --> usize --> usize}
+(define str {(handle state) --> value --> value}
   VM X ->
     (if (value.fix? X)
         (let Negative (> (shr X 63) 0)
@@ -54,10 +54,10 @@
 (define parse {i64 --> (slice u8) --> usize}
   E B -> (converted (linux.decimal B E)))
 
-(define upper? {usize --> usize --> usize --> boolean}
+(define upper? {value --> usize --> usize --> boolean}
   X I N -> (and (< I N) (or (= (objects.byte X I) 69) (upper? X (wrap+ I 1) N))))
 
-(define decimal {(handle state) --> usize --> usize --> usize}
+(define decimal {(handle state) --> value --> value --> value}
   VM X Y ->
     (if (and (primitives.is? X #type.string) (value.fix? Y))
         (let N (data.size X)
@@ -70,13 +70,13 @@
 \\ The reader supplies well-formed numerals. Direct calls from the
 \\ kernel can also pass a nonnumeric atom. Like strtod, consume the
 \\ decimal prefix, or return zero when there is none.
-(define space {usize --> usize --> usize --> usize}
+(define space {value --> usize --> usize --> usize}
   X I N -> (if (= I N) I
                (let C (objects.byte X I)
                  (if (or (= C 32) (and (>= C 9) (<= C 13)))
                      (space X (wrap+ I 1) N) I))))
 
-(define prefix-end {usize --> usize --> usize --> boolean --> usize}
+(define prefix-end {value --> usize --> usize --> boolean --> usize}
   X I N Dot ->
     (if (= I N) N
         (let C (objects.byte X I)
@@ -86,14 +86,14 @@
 
 \\ The C reader adds its explicit exponent to the prefix after a
 \\ lowercase e. Uppercase E is consumed by strtod before that suffix.
-(define exponent {usize --> usize --> usize --> i64 --> i64}
+(define exponent {value --> usize --> usize --> i64 --> i64}
   X I N E ->
     (if (or (= I N) (> E 300000000000000000)) E
         (let C (objects.byte X I)
           (if (and (>= C 48) (<= C 57))
               (exponent X (wrap+ I 1) N (wrap+ (wrap* E 10) (i64.bits-usize (wrap- C 48)))) E))))
 
-(define extra {usize --> usize --> usize --> i64 --> i64}
+(define extra {value --> usize --> usize --> i64 --> i64}
   X End N E ->
     (cases (= End N) E
            (or (= (objects.byte X End) 101) (= (objects.byte X End) 69))
@@ -108,7 +108,7 @@
                       true Sum))
            true 0))
 
-(define fallback {(handle state) --> usize --> usize --> i64 --> usize}
+(define fallback {(handle state) --> value --> usize --> i64 --> value}
   VM X N E ->
     (let Start (space X 0 N)
          C (if (< Start N) (objects.byte X Start) (usize.of 0))
@@ -127,17 +127,17 @@
                          (if (= V (invalid 0)) (usize.of 0) V)))
       (box VM (float.bits-usize Bits))))
 
-(define equal? {usize --> usize --> boolean}
+(define equal? {value --> value --> boolean}
   A B -> (and (number? A) (number? B) (= (compare A B) 0)))
 
-(define compare {usize --> usize --> i32}
+(define compare {value --> value --> i32}
   A B -> (cases (and (value.fix? A) (value.fix? B))
                   (cases (= A B) 0 (< (value.fixval A) (value.fixval B)) -1 true 1)
                 (value.fix? A) (mixed A (value B))
                 (value.fix? B) (wrap- (i32.of 0) (mixed B (value A)))
                 true (order (value A) (value B))))
 
-(define integer? {usize --> boolean}
+(define integer? {value --> boolean}
   X -> (or (value.fix? X)
            (and (primitives.is? X #type.float)
                 (let Bits (vm.load (value.ptr X) #value.float.value)
@@ -149,7 +149,7 @@
                                     (word.shl (word.bits-usize Bits)
                                               (i32.truncate-usize (wrap- E 1011)))) 0))))))))
 
-(define math {(handle state) --> usize --> usize --> usize --> usize}
+(define math {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (not (number? A)) (message.message VM (bytes "") A (bytes " is not a number"))
            (not (number? B)) (message.message VM (bytes "") B (bytes " is not a number"))
@@ -170,7 +170,7 @@
                                  (= Id #prim.mul) (fl* X Y)
                                  true (fl/ X Y))))))
 
-(define invoke {(handle state) --> usize --> usize --> usize --> usize}
+(define invoke {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (<= Id #prim.ge) (math VM Id A B)
            (= Id #prim.decimal) (decimal VM A B)
@@ -196,7 +196,7 @@
 \\ Rounding a fixnum to binary64 is monotone but can hide a difference
 \\ above 2^53. On a tie, split the integer into two exactly representable
 \\ parts. Subtracting its high part from the tied double is exact.
-(define mixed {usize --> float --> i32}
+(define mixed {value --> float --> i32}
   X D ->
     (let I (value.fixval X)
          Order (order (float.from-i64 I) D)
@@ -231,7 +231,7 @@
   X -> (shl (bit-or (shl (bit-and X 255) 24) (shl (bit-and X 65280) 8)
                     (shr (bit-and X 16711680) 8) (shr X 24)) 2))
 
-(define bits {(handle state) --> usize --> usize --> usize --> usize}
+(define bits {(handle state) --> usize --> value --> value --> fixed}
   VM Op X Y ->
     (let A (shr X 2)
          K (i32.truncate-usize (shr Y 2))
@@ -261,7 +261,7 @@
 \\ The unbiased exponent of a normal double is E - 1023. Align the
 \\ significand at bit 61, then discard the fractional part before
 \\ restoring the sign. Only -2^61 is representable at E = 1084.
-(define truncate {(handle state) --> usize --> usize}
+(define truncate {(handle state) --> value --> fixed}
   VM X ->
     (cases (value.fix? X) X
            (not (number? X)) (message.message VM (bytes "") X (bytes " is not a number"))
@@ -278,7 +278,7 @@
                              Tagged (shl N 2)
                           (if (= (shr Bits 63) 0) Tagged (wrap- (usize.of 0) Tagged)))))))
 
-(define fix-op {(handle state) --> usize --> usize --> usize --> usize}
+(define fix-op {(handle state) --> usize --> value --> value --> value}
   VM Op X Y ->
     (cases (<= Op #prim.ctz) (bits VM Op X Y)
            (= Op #prim.truncate) (truncate VM X)
@@ -291,7 +291,7 @@
              (let Q (i64.checked-quot (value.fixval X) (value.fixval Y))
                (primitives.fix-result VM Q))))
 
-(define sqrt {(handle state) --> usize --> usize}
+(define sqrt {(handle state) --> value --> value}
   VM X -> (box VM (vm.sqrt (value X))))
 
 (namespace words
@@ -300,18 +300,18 @@
 
 \\ Untyped word operations use an eight-byte buffer. Typed functions
 \\ keep the same bits in an unboxed register home.
-(define word? {usize --> boolean}
+(define word? {value --> boolean}
   X -> (and (primitives.is? X #value.type.bytes) (= (data.size X) 8)))
 
-(define word {(handle state) --> usize --> usize}
+(define word {(handle state) --> raw --> value}
   VM Bits ->
     (let X (objects.new VM #value.type.bytes 8)
       (if (= X #value.vm.cleared) X (do (vm.store (value.ptr X) 1 Bits) X))))
 
-(define invalid {(handle state) --> usize --> usize}
+(define invalid {(handle state) --> value --> usize}
   VM Op -> (message.message VM (bytes "shen-jit.word-op: ") Op (bytes " is not an operation")))
 
-(define binary {(handle state) --> usize --> usize --> usize --> usize}
+(define binary {(handle state) --> value --> usize --> usize --> value}
   VM Op X Y ->
     (cases (objects.name? Op (bytes "w+")) (word VM (wrap+ X Y))
            (objects.name? Op (bytes "w-")) (word VM (wrap- X Y))
@@ -325,7 +325,7 @@
            (objects.name? Op (bytes "wu<=")) (primitives.bool (<= X Y))
            true (invalid VM Op)))
 
-(define shift {(handle state) --> usize --> usize --> usize --> usize}
+(define shift {(handle state) --> value --> usize --> value --> value}
   VM Op X B ->
     (if (value.fix? B)
         (let W (word.bits-usize X)
@@ -338,7 +338,7 @@
           (word VM (usize.bits-word.t Bits)))
         (message.message VM (bytes "") B (bytes " is not an integer"))))
 
-(define invoke {(handle state) --> usize --> usize --> usize --> usize}
+(define invoke {(handle state) --> value --> value --> value --> value}
   VM Op A B ->
     (cases (not (= (value.tag Op) #value.tag.symbol)) (invalid VM Op)
            (objects.name? Op (bytes "wof"))

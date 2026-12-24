@@ -270,7 +270,7 @@
 (define report {(handle state) --> i32}
   _ -> 0)
 
-(define profile-code {(handle state) --> usize --> usize --> usize --> i32}
+(define profile-code {(handle state) --> usize --> usize --> value --> i32}
   _ _ _ _ -> 0)
 
 (namespace threads

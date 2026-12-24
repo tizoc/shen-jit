@@ -115,7 +115,40 @@ the result. The stack grows in guest memory.
 A helper that can collect first publishes the heap pointer, active
 stack and movable roots. Reload movable values after returning. Native
 code may embed the address of a permanent object or a stable root slot.
-The value inside a root slot can move. [The collector](core/heap.shen0)
+The value inside a root slot can move.
+
+Every word is a `usize` to the compiler, so signatures, record fields and
+the state's layout name those that hold Shen values or lead to them:
+
+| Name | Meaning |
+| --- | --- |
+| `value` | A Shen value or an address inside an object. It may move at a collection. |
+| `fixed` | A value that never moves: a symbol, a permanent object or what a function cell holds. |
+| `slots` | The address of words that the collector updates, such as roots. A load from it gives a `value`. |
+| `table` | The address of words that hold only `fixed` values. |
+| `work` | The address of work memory, which the collector neither updates nor scans. |
+| `raw` | Bits that are no value, though they may come from inside an object. |
+| `usize` | Any other word: a size, an index or an address outside the heap. |
+
+The build turns the names into `usize`, so they do not change the code.
+`make check-values` walks the checked program of every target and kind of
+runtime (the builder, the runner, the embedded one, closed libraries and
+the static ones) from its entry points, along every path. It reports a
+value that is used after a collection, stored where the collector does not
+look, or given a name that denies it. It also reports a root read after its
+window closed, and a failure that is lost or used as an object. It has no
+list of exceptions.
+
+When it reports code that is right, say in the source what the code knows:
+a function that only returns its argument, such as `storage.promoted`,
+gives a word another name. The check believes it, so keep those few, and
+say why each holds.
+
+[The check](../../tools/check-values.shen) lists what it does not see. The
+main limits are memory that a caller chooses, values that nothing keeps
+alive, the code that the JIT emits and the collector's own correctness.
+
+[The collector](core/heap.shen0)
 copies live data into survivor space and tracks large blocks separately.
 It first clears the slots that suspended calls never read again, which
 [the JIT](jit/liveness.shen0) records before each return address.

@@ -146,12 +146,12 @@
       (and (or (= V #vm.cleared) (objects.set VM (isolates.tag VM K) V))
            (constants VM (wrap+ I 1)))))
 
-(define set {(handle state) --> (slice u8) --> usize --> boolean}
+(define set {(handle state) --> (slice u8) --> value --> boolean}
   VM Name X -> (and (not (= X #vm.cleared))
                     (let S (objects.lookup VM Name)
                       (or (= S #vm.cleared) (objects.set VM S X)))))
 
-(define stream {(handle state) --> usize --> usize --> usize}
+(define stream {(handle state) --> usize --> usize --> value}
   VM Kind Field ->
     (let X (objects.new VM #type.stream 0)
          Extra (if (= Kind #image.stream-kind.stdin) (usize.of 0) #io.stream-output)
@@ -174,10 +174,10 @@
           (isolates.unlock VM 0)
           Ok)))
 
-(define call {(handle state) --> usize --> usize --> usize}
+(define call {(handle state) --> value --> value --> value}
   VM F X -> (do (vm.store (storage.base VM #space.stack) 2 X) (runtime.call VM F 1)))
 
-(define proc {(handle state) --> (slice u8) --> usize}
+(define proc {(handle state) --> (slice u8) --> fixed}
   VM B -> (primitives.function VM (objects.lookup VM B)))
 
 (define execute {(handle state) --> (handle actor) --> boolean}
@@ -200,7 +200,7 @@
            (and (not (= Value #vm.cleared))
                 (not (= (call VM (actor.entry P) Value) #vm.cleared))))))
 
-(define round {(handle state) --> usize --> usize}
+(define round {(handle state) --> fixed --> usize}
   VM Run ->
     (do (state.exception-> VM #vm.nil)
         (if (and (heap.collect VM 0) (not (= (state.dead VM) #vm.nil)))
@@ -225,7 +225,7 @@
           (round VM Run)
           0)))
 
-(define reason {(handle state) --> usize}
+(define reason {(handle state) --> value}
   VM ->
     (let X (state.exception VM)
       (if (primitives.is? X #type.exception) (message.exception VM X) X)))
@@ -314,15 +314,15 @@
 \\ Plan the graph in private scratch before reserving one contiguous
 \\ block. Mapping entries are (source, word offset). No collection
 \\ until the plan is either copied or abandoned.
-(defstruct sharing (vm : usize) (failure : usize) (offender : usize)
+(defstruct sharing (vm : usize) (failure : usize) (offender : value)
            (words : usize) (large : usize) (spawn : usize) (given : usize))
 (mutable sharing)
 (enum share-error ok space stream procedure receiver given other)
 
-(define fail {(ref sharing) --> usize --> usize --> usize}
+(define fail {(ref sharing) --> usize --> value --> usize}
   S Why X -> (do (sharing.failure-> S Why) (sharing.offender-> S X) #value.vm.cleared))
 
-(define discover {(ref sharing) --> usize --> boolean}
+(define discover {(ref sharing) --> value --> boolean}
   S X ->
     (let VM (state.make (sharing.vm S))
          I (storage.used VM #space.mapping)
@@ -340,7 +340,7 @@
                         (= (value.tag X) #tag.pair) (discover S (data.get X 1))
                         true true)))))
 
-(define record {(ref sharing) --> usize --> usize --> usize --> boolean}
+(define record {(ref sharing) --> usize --> value --> usize --> boolean}
   S Slot X I ->
     (let VM (state.make (sharing.vm S))
          Given (isolates.valid? X (isolates.tag VM #group.given))
@@ -369,7 +369,7 @@
                      (when Given (sharing.given-> S (wrap+ (sharing.given S) 1)))
                      true)))))
 
-(define fields {(ref sharing) --> usize --> usize --> usize --> boolean}
+(define fields {(ref sharing) --> value --> usize --> usize --> boolean}
   _ _ _ 0 -> true
   S P I N -> (and (discover S (vm.load P I))
                   (fields S P (wrap+ I 1) (wrap- N 1))))
@@ -384,7 +384,7 @@
                      (discover S H))
                  (scan S (wrap+ I 2)))))))
 
-(define plan {(ref sharing) --> (handle state) --> usize --> boolean --> boolean}
+(define plan {(ref sharing) --> (handle state) --> value --> boolean --> boolean}
   S VM X Spawn ->
     (do (sharing.vm-> S (state.base VM))
         (sharing.spawn-> S (if Spawn 1 0))
@@ -443,7 +443,7 @@
         #share-error.other -> (message.message VM (bytes "") X (bytes " cannot be sent"))
         _ -> (runtime.error VM (bytes "out of memory")))))
 
-(define copy {(handle state) --> usize --> usize}
+(define copy {(handle state) --> value --> value}
   VM Root ->
     (let S (stack-record sharing)
       (cases (not (plan S VM Root false)) (error S)

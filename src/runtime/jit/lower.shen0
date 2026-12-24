@@ -155,13 +155,13 @@
 (define set {(handle build) --> usize --> usize --> usize}
   E I N -> (encoder.op E #machine.store-imm #r.vm (shl I 3) N))
 
-(define constant {(handle build) --> usize --> usize}
+(define constant {(handle build) --> usize --> slots}
   E I -> (storage.constant (state.make (build.vm E)) (wrap+ (decode.field E #code.cbase) I)))
 
-(define indirect {(handle build) --> usize --> usize --> usize}
+(define indirect {(handle build) --> usize --> slots --> usize}
   E R Address -> (encoder.op E #machine.absolute R Address 0))
 
-(define movable? {usize --> boolean}
+(define movable? {value --> boolean}
   V -> (and (value.pointer? V) (not (= (value.tag V) #tag.symbol))))
 
 \\ Only pointers need the stable slot after a collection. Return
@@ -558,7 +558,7 @@
           (store E (vm.load P 1) #r.r0)
           true)))
 
-(define arity-literal {(handle build) --> usize --> usize}
+(define arity-literal {(handle build) --> usize --> value}
   E X -> (vm.load (constant E (bit-and X 2147483647)) 0))
 
 (define arity? {(handle build) --> usize --> boolean}
@@ -704,7 +704,7 @@
 
 \\ Resolve a sealed symbol without raising at compile time. An
 \\ unbound name may never execute, or may be installed by then.
-(define sealed {(handle state) --> usize --> usize}
+(define sealed {(handle state) --> slots --> value}
   VM Slot ->
     (let X (vm.load Slot 0)
       (if (= (value.tag X) #tag.symbol)

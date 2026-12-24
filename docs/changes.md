@@ -28,5 +28,6 @@ Press Ctrl-C to stop the server.
 ## Check the analysis
 
 `make check-roots` checks C code for values held across calls that can trigger garbage
-collection. `make test-change-map` tests the report and history server in a temporary
-repository. Both use the Tree-sitter dependencies above.
+collection. `make check-values` does so for the Shen/0 runtime and needs no Tree-sitter.
+`make test-change-map` tests the report and history server in a temporary
+repository. The first and last use the Tree-sitter dependencies above.

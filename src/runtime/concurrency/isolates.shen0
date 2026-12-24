@@ -28,7 +28,7 @@
   VM -> (if (worker? VM) (state.program VM) (state.base VM)))
 (define worker? {(handle state) --> boolean}
   VM -> (> (state.program VM) 0))
-(define tag {(handle state) --> usize --> usize}
+(define tag {(handle state) --> usize --> fixed}
   VM K -> (vm.load (group-of VM) K))
 \\ Match the release stores used by the production JIT. A reader can
 \\ still see the old compile stub, which rechecks under the mutex.
@@ -76,19 +76,19 @@
   VM -> (and (> (group-of VM) 0)
              (do (lock VM) (> (unlock VM (tag VM #group.running)) 0))))
 
-(define valid? {usize --> usize --> boolean}
+(define valid? {value --> usize --> boolean}
   X Tag -> (and (primitives.is? X #type.vector) (= (data.size X) 3)
                 (= (data.get X 1) Tag) (value.fix? (data.get X 2))
                 (>= (value.fixval (data.get X 2)) 0) (value.fix? (data.get X 3))))
 
-(define identify {usize --> usize --> usize --> usize --> usize}
+(define identify {value --> usize --> usize --> usize --> value}
   X Tag I Gen ->
     (do (vm.store (value.ptr X) 1 Tag)
         (vm.store (value.ptr X) 2 (shl I 2))
         (vm.store (value.ptr X) 3 (shl Gen 2))
         X))
 
-(define resource {(handle state) --> usize --> usize --> usize --> usize}
+(define resource {(handle state) --> usize --> usize --> usize --> value}
   VM Tag I Gen ->
     (let X (objects.new VM #type.vector 3)
       (if (= X #vm.cleared) X (identify X Tag I Gen))))
@@ -151,7 +151,7 @@
                    (publish VM P))
                (publish-all VM (wrap+ I #sym.words))))))
 
-(define name {(handle state) --> (slice u8) --> usize}
+(define name {(handle state) --> (slice u8) --> fixed}
   VM Name ->
     (let X (objects.lookup VM Name)
          S (if (= X #vm.cleared) (objects.intern VM (objects.string (state.base VM) Name)) X)
@@ -249,7 +249,7 @@
 \\ Keep each power-of-two table at its capacity's word offset. Readers
 \\ acquire one capacity and probe that immutable generation plus any
 \\ slots appended before the next resize. A slot is a 32-bit cell ID.
-(define cell {usize --> usize}
+(define cell {value --> usize}
   X -> (bit-and (sym.cell (sym.make (value.ptr X))) #storage.sym-cell-mask))
 
 (define index-copy {usize --> usize --> usize --> i32}
@@ -291,7 +291,7 @@
     (let I (bit-and Hash Mask)
       (if (= (vm.load Base I) 0) I (slot Base Mask (wrap+ I 1)))))
 
-(define insert {(handle state) --> usize --> usize --> usize --> i32}
+(define insert {(handle state) --> usize --> usize --> fixed --> i32}
   B Cap Hash X ->
     (let Base (storage.base B #space.published)
          I (slot Base (wrap- Cap 1) Hash)
@@ -352,7 +352,7 @@
                    true (cached Table P N (bit-and (wrap+ I 1) (wrap- #storage.names 1))
                                 (wrap- Left 1)))))))
 
-(define hit {usize --> usize --> usize}
+(define hit {usize --> value --> usize}
   Table Name ->
     (if (primitives.is? Name #type.string)
         (let P (value.ptr Name)
@@ -370,7 +370,7 @@
              true (place Table X First (bit-and (wrap+ I 1) (wrap- #storage.names 1))
                          (wrap- Left 1)))))
 
-(define intern {(handle state) --> usize --> usize}
+(define intern {(handle state) --> value --> usize}
   VM Name ->
     (let B (state.make (builder VM))
          G (generation B)
@@ -381,7 +381,7 @@
          Hit (find-name B (vm.load G 1) (wrap- (vm.load G 0) 1) P N Hash)
       (if (= Hit #vm.cleared) (miss VM Name) Hit)))
 
-(define remember {(handle state) --> usize --> usize}
+(define remember {(handle state) --> value --> usize}
   VM Name ->
     (let P (value.ptr Name)
          N (value.size (vm.load P 0))
@@ -392,7 +392,7 @@
               (place Table X I I #probes)))
           X)))
 
-(define miss {(handle state) --> usize --> usize}
+(define miss {(handle state) --> value --> usize}
   VM Name ->
     (let _ (storage.program-lock VM)
          B (state.make (builder VM))
@@ -473,7 +473,7 @@
                       true 0)
       (storage.unlock VM Index)))
 
-(define set {(handle state) --> usize --> usize --> boolean}
+(define set {(handle state) --> fixed --> value --> boolean}
   VM X Y ->
     (let I (objects.global-index X)
          K (if (= I 0) (number VM X) I)
@@ -510,7 +510,7 @@
                               (actor.next-> P (actor.base A))))
                         (actor.base A))))))
 
-(define unary? {(handle state) --> usize --> boolean}
+(define unary? {(handle state) --> value --> boolean}
   VM F ->
     (and (= (value.tag F) #value.tag.proc) (storage.permanent? VM (value.ptr F))
          (let H (vm.load (value.ptr F) 0)
@@ -520,7 +520,7 @@
                            4294967295) 1)
                (= H (value.header #type.foreign 1))))))
 
-(define spawn {(handle state) --> usize --> usize --> usize}
+(define spawn {(handle state) --> value --> value --> value}
   VM Name X ->
     (let Entry (primitives.function VM Name)
       (if (unary? VM Entry)
@@ -534,7 +534,7 @@
 
 \\ Reserve the handle before locking. The worker cannot attach until
 \\ we have committed all the receiver transfers and released the lock.
-(define begin {(handle state) --> usize --> (handle fragments.message) --> usize --> usize}
+(define begin {(handle state) --> usize --> (handle fragments.message) --> value --> value}
   VM Entry F H ->
     (let G (group-of VM)
          Valid (fragments.give? VM F)
@@ -562,7 +562,7 @@
                     (fragments.free VM (fragments.message.base F))
                     (runtime.error VM (bytes "isolate.spawn: cannot start a thread"))))))))
 
-(define dispatch {(handle state) --> usize --> usize --> usize --> usize}
+(define dispatch {(handle state) --> usize --> value --> value --> value}
   VM Op A B ->
     (let P (actor.make (self VM))
       (cases (= Op #isolate.self)
@@ -581,7 +581,7 @@
              true (channels.invoke VM Op A B))))
 
 \\ Refuse other values first: starting isolates collects, and Op has no root.
-(define invoke {(handle state) --> usize --> usize}
+(define invoke {(handle state) --> value --> value}
   VM Op ->
     (cases (not (and (value.fix? Op) (<= Op (value.fix #isolate.since))))
              (message.message VM (bytes "shen-jit.isolate: ") Op (bytes " is not an operation"))

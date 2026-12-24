@@ -56,7 +56,7 @@
              (state.dead-> VM #vm.nil)
              true)))
 
-(define restore {(handle state) --> usize --> usize --> usize}
+(define restore {(handle state) --> usize --> usize --> value}
   VM Words Fallback ->
     (let Goal (wrap* Words 5)
          Size (state.semispace VM)
@@ -72,7 +72,7 @@
                 (storage.base VM #space.from)))
           0)))
 
-(define track {(handle state) --> (handle value.code) --> usize --> i32}
+(define track {(handle state) --> (handle value.code) --> value --> i32}
   VM Code Owner ->
     (let I (value.code.cbase Code)
          Frame (value.code.frame Code)
@@ -129,7 +129,7 @@
          I (find Base (block.base P) 0 N)
       (and (< I N) (= (vm.load Base I) (block.base P)) (not (= (block.state P) #large.free)))))
 
-(define contains? {(handle state) --> usize --> boolean}
+(define contains? {(handle state) --> value --> boolean}
   VM A -> (indexed? (storage.base VM #space.large) (storage.used VM #space.large) A))
 
 (define insert {usize --> usize --> usize --> i32}
@@ -168,7 +168,7 @@
              0)))
 
 \\ Copy the head before testing the tail. A cycle can point back at A.
-(define head {usize --> usize --> i32}
+(define head {value --> value --> i32}
   A B -> (do (vm.store B 0 (vm.load A 0))
              (vm.store A 0 #vm.forward)
              (vm.store A 1 (bit-or B #tag.pair))))
@@ -176,7 +176,7 @@
 \\ Copy a list spine while its source is hot. A forwarded tail may
 \\ close a cycle or join an earlier spine. Leave that edge to the scan,
 \\ as for a dotted tail or a pair in permanent storage.
-(define spine {usize --> usize --> usize --> usize --> usize}
+(define spine {usize --> usize --> value --> value --> value}
   Base Bytes A B ->
     (let Tail (vm.load A 1)
          P (wrap- Tail #tag.pair)
@@ -191,7 +191,7 @@
 
 \\ Inline the first cell in the scan. Only a fresh pair tail needs
 \\ the loop above. Keep forwarding order identical to heap.c.
-(define pair {(handle state) --> usize --> usize --> usize --> usize}
+(define pair {(handle state) --> value --> usize --> usize --> value}
   VM A Base Bytes ->
     (if (= (vm.load A 0) #vm.forward)
         (vm.load A 1)
@@ -209,7 +209,7 @@
                     (do (vm.store B 1 Tail) Next)))
               (bit-or B #tag.pair)))))
 
-(define copy {usize --> usize --> usize --> usize}
+(define copy {usize --> value --> usize --> value}
   A B H ->
     (let T (value.type H)
          K (value.size H)
@@ -223,7 +223,7 @@
               (vm.copy B A N))
           (after B N))))
 
-(define reach {(handle state) --> usize --> usize --> usize --> usize}
+(define reach {(handle state) --> value --> usize --> usize --> value}
   VM X Large Size ->
     (let A (value.ptr X)
       (cases (and (> Size 0) (>= (value.words (vm.load A 0)) #large)
@@ -239,7 +239,7 @@
                         New)))))
 
 \\ A filled vector can contain the same pointer in every slot.
-(define repeat {usize --> usize --> usize --> usize --> usize}
+(define repeat {value --> value --> value --> value --> value}
   P End X New ->
     (if (and (< P End) (= (vm.load P 0) X))
         (do (vm.store P 0 New)
@@ -266,7 +266,7 @@
 \\ After symbols and headers, even words are immediate. A linked tail
 \\ points at the following pair. Word-aligned permanent bounds work
 \\ equally well on the tagged pointer and its underlying address.
-(define trace {(handle state) --> usize --> usize --> usize --> usize --> usize --> usize --> i32}
+(define trace {(handle state) --> usize --> usize --> usize --> usize --> usize --> value --> i32}
   VM End Base Bytes Large Size P ->
     (if (>= P End) 0
         (let X (vm.load P 0)
@@ -314,7 +314,7 @@
                                (repeat Next End X New)
                                Next))))))))
 
-(define scan {(handle state) --> usize --> usize --> usize --> i32}
+(define scan {(handle state) --> slots --> usize --> usize --> i32}
   VM A I End ->
     (trace VM (after A End)
            (storage.base VM #space.objects) (shl (storage.used VM #space.objects) 3)
@@ -332,7 +332,7 @@
 
 \\ Headers in survivor space. Vectors, closures and exceptions
 \\ end with managed values. Resume the linear scan at the first one.
-(define payload {(handle state) --> usize --> usize --> usize}
+(define payload {(handle state) --> value --> usize --> value}
   VM A H ->
     (jump-table (value.type H)
       #type.exception -> (after A 1)
@@ -415,7 +415,7 @@
 
 \\ As in ffi.c, guard only a fresh copy of a pointer, once. When that
 \\ pointer dies, the pair on the dead list fits in the space it left.
-(define guard {(handle state) --> usize --> usize --> boolean}
+(define guard {(handle state) --> value --> value --> boolean}
   VM Pointer Value ->
     (let I (storage.used VM #space.guards)
          End (wrap+ I 2)
@@ -494,11 +494,11 @@
 
 (define prune-free {(handle state) --> usize --> usize --> i32}
   VM Link N ->
-    (let I (vm.load Link 0)
+    (let I (storage.word (vm.load Link 0))
       (if (= I 0) 0
           (let Next (after (storage.symbol-at VM I) #sym.name)
             (if (> I N)
-                (do (vm.store Link 0 (vm.load Next 0)) (prune-free VM Link N))
+                (do (vm.store Link 0 (storage.word (vm.load Next 0))) (prune-free VM Link N))
                 (prune-free VM Next N))))))
 
 (define trim-symbols {(handle state) --> usize --> i32}
@@ -529,7 +529,7 @@
 
 \\ Native bodies of movable code are weak. The retire callback must
 \\ not allocate or reenter. Sweep before either old region is reused.
-(define native {(handle state) --> usize --> usize --> boolean}
+(define native {(handle state) --> value --> usize --> boolean}
   VM Code Body ->
     (let I (storage.used VM #space.natives)
          End (wrap+ I 2)
@@ -604,7 +604,7 @@
 
 \\ Under stress, retain the first word of this allocation window
 \\ separately so a stale pointer cannot silently hit a new object.
-(define area-from {(handle state) --> usize}
+(define area-from {(handle state) --> value}
   VM -> (storage.address VM #space.area (storage.used VM #space.area)))
 
 (define poison {(handle state) --> usize --> i32}
@@ -760,7 +760,7 @@
          Stress (state.stress VM)
       (and (<= N Left) (or (= Stress 0) (<= Left Stress)))))
 
-(define alloc {(handle state) --> usize --> usize}
+(define alloc {(handle state) --> usize --> value}
   VM N ->
     (if (or (room? VM N) (collect VM N))
         (let A (state.hp VM)
@@ -778,7 +778,7 @@
 
 \\ Fall back to the reopened reserve when raising an exception after
 \\ the usable budget is exhausted or GC stress forced a failed collect.
-(define reserve-alloc {(handle state) --> usize --> usize}
+(define reserve-alloc {(handle state) --> usize --> value}
   VM N ->
     (let A (alloc VM N)
       (if (> A 0) A
@@ -788,7 +788,7 @@
                 (do (state.hp-> VM (after HP N)) HP)
                 0)))))
 
-(define spare {(handle state) --> usize --> usize --> usize}
+(define spare {(handle state) --> usize --> usize --> value}
   VM I N ->
     (if (= I (storage.used VM #space.large)) 0
         (let P (block.make (vm.load (storage.base VM #space.large) I))
@@ -827,7 +827,10 @@
           true
           (do (open-reserve VM) false))))
 
-(define object {(handle state) --> usize --> usize}
+\\ An object in a mapping of its own dies like any other.
+(define mapped {usize --> value} P -> P)
+
+(define object {(handle state) --> usize --> value}
   VM N -> (alloc VM N) where (< N #large)
   VM N ->
     (if (reserve-fragment? VM 0 N)
@@ -836,5 +839,5 @@
           (if (= P 0) (do (open-reserve VM) (usize.of 0))
               (do (when (= Spare 0) (register VM (block.make P)))
                   (charge VM N)
-                  (after P #block.payload))))
+                  (mapped (after P #block.payload)))))
         0))

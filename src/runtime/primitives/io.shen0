@@ -144,14 +144,14 @@
             (one VM #stdio.fflush (state.stdout VM))
             (if-static (i32.of 0) (if (isolates.worker? VM) 0 (ffi.close (service VM #stdio.library))))))
 
-(define resource {usize --> usize --> usize}
+(define resource {value --> usize --> usize}
   X Direction ->
     (if (and (primitives.is? X #type.stream)
              (= (bit-and (vm.load (value.ptr X) #stream.flags) (bit-or #image.stream-open #stream-output))
                 (bit-or #image.stream-open Direction)))
         (vm.load (value.ptr X) #stream.handle) 0))
 
-(define shut {(handle state) --> usize --> usize}
+(define shut {(handle state) --> value --> usize}
   VM X ->
     (if (primitives.is? X #type.stream)
         (let P (value.ptr X)
@@ -176,7 +176,7 @@
               (copy VM (wrap+ (value.ptr Message) 8 (length Prefix)) Text N)
               (runtime.raise VM Message)))))
 
-(define read-unit {(handle state) --> usize --> usize}
+(define read-unit {(handle state) --> value --> fixed}
   VM X ->
     (let F (resource X 0)
       (cases (= F 0) (message.message VM (bytes "read-byte: ") X (bytes " is not an open input stream"))
@@ -189,10 +189,10 @@
                         (= (one VM #stdio.ferror F) 0) (value.fix -1)
                         true (failed VM (bytes "read-byte: ") (foreign.errno VM)))))))
 
-(define byte? {usize --> boolean}
+(define byte? {value --> boolean}
   X -> (and (value.fix? X) (<= X (value.fix 255))))
 
-(define write-byte {(handle state) --> usize --> usize --> usize}
+(define write-byte {(handle state) --> value --> value --> value}
   VM X S ->
     (let F (resource S #stream-output)
       (cases (= F 0) (message.message VM (bytes "write-byte: ") S (bytes " is not an open output stream"))
@@ -201,7 +201,7 @@
                (failed VM (bytes "write-byte: ") (foreign.errno VM))
              true X)))
 
-(define write-bytes {(handle state) --> usize --> usize --> usize}
+(define write-bytes {(handle state) --> value --> value --> usize}
   VM X Index ->
     (let Count (primitives.arg VM 2)
          F (resource (primitives.arg VM 3) #stream-output)
@@ -215,7 +215,7 @@
 
 \\ open and get-time include the original argument in their diagnostics.
 \\ Reload its name from the root array after allocating the message.
-(define time {(handle state) --> usize --> usize}
+(define time {(handle state) --> value --> value}
   VM X ->
     (cases (objects.name? X (bytes "run"))
              (let T (ffi.call (service VM #stdio.clock) 0 0 0 0 0 0)
@@ -232,7 +232,7 @@
 
 \\ Both source strings stay rooted while the scratch region grows.
 \\ The last word is zeroed before copying to ensure a terminator.
-(define path {(handle state) --> usize --> usize --> usize}
+(define path {(handle state) --> value --> usize --> usize}
   VM Path Mode ->
     (let Home (objects.global VM (bytes "*home-directory*"))
          H (if (primitives.is? Home #type.string) (value.size (vm.load (value.ptr Home) 0)) 0)
@@ -249,7 +249,7 @@
                   0))
           0)))
 
-(define file {(handle state) --> usize --> usize --> usize}
+(define file {(handle state) --> value --> value --> value}
   VM Path Direction ->
     (let Out (objects.name? Direction (bytes "out"))
       (cases (not (primitives.is? Path #type.string)) (message.message VM (bytes "open: ") Path (bytes " is not a string"))
@@ -283,7 +283,7 @@
                  true (slurp VM F End)))
         (wrap- (usize.of 0) 2)))
 
-(define list {usize --> usize --> usize --> usize --> usize}
+(define list {value --> value --> usize --> value --> value}
   _ _ 0 Tail -> Tail
   S P N Tail ->
     (let I (wrap- N 1)
@@ -292,7 +292,7 @@
           (vm.store Pair 1 Tail)
           (list S P I (bit-or Pair #value.tag.pair)))))
 
-(define contents {(handle state) --> usize --> boolean --> usize}
+(define contents {(handle state) --> usize --> boolean --> value}
   VM N List ->
     (let P (scratch VM)
       (cases List
@@ -305,7 +305,7 @@
                  (if (= S #vm.cleared) #vm.cleared
                      (do (copy VM (wrap+ (value.ptr S) 8) P N) S))))))
 
-(define whole {(handle state) --> usize --> usize --> usize}
+(define whole {(handle state) --> value --> value --> value}
   VM Path Mode ->
     (if (primitives.is? Path #type.string)
         (let F (path VM Path #stdio.rb)
@@ -318,7 +318,7 @@
                        true (contents VM N (= Mode #vm.true))))))
         (message.message VM (bytes "open: ") Path (bytes " is not a string"))))
 
-(define invoke {(handle state) --> usize --> usize --> usize --> usize}
+(define invoke {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (= Id #prim.exit)
              (if (byte? A) (if-embedded (message.message VM (bytes "exit: ") A (bytes ""))
@@ -335,7 +335,7 @@
                #prim.write-byte -> (write-byte VM A B)
                #prim.char-streamp -> #vm.false
                _ -> (runtime.error VM (bytes "character streams are not supported")))))
-(define suffix {(slice u8) --> usize --> usize --> usize --> i32}
+(define suffix {(slice u8) --> value --> usize --> usize --> i32}
   B S Start I ->
     (if (>= I (length B)) 0
         (do (objects.put S (wrap+ Start I) (usize.from-u8 (at B I)))
@@ -353,7 +353,7 @@
 
 \\ Keep the program lock until _exit. The winning VM can collect
 \\ and read shared program statistics without racing publication.
-(define exit {(handle state) --> usize --> usize}
+(define exit {(handle state) --> usize --> fixed}
   VM Status ->
     (let Exit (paths.lib VM (bytes "_exitc#0;"))
       (do (when (> (isolates.group-of VM) 0) (storage.program-lock VM))
@@ -385,7 +385,7 @@
         (do (storage.publish VM #space.bodies J)
             (storage.publish VM #space.natives 0))
         (do (vm.store (storage.base VM #space.bodies) J
-                      (vm.load (storage.base VM #space.natives) (wrap+ I 1)))
+                      (storage.word (vm.load (storage.base VM #space.natives) (wrap+ I 1))))
             (retain VM (wrap+ I 2) (wrap+ J 1)))))
 
 (define reset {usize --> usize --> usize --> i32}

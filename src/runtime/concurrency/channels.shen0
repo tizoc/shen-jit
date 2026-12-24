@@ -9,10 +9,10 @@
 (layout chan words
   owner generation next queue limit head count closed monitor version waiting senders words)
 
-(define index {usize --> usize}
+(define index {value --> usize}
   X -> (shr (vm.load (value.ptr X) 2) 2))
 
-(define generation {usize --> usize}
+(define generation {value --> usize}
   X -> (bit-and (shr (vm.load (value.ptr X) 3) 2) 4294967295))
 
 (define slot {(handle group) --> usize --> usize}
@@ -26,7 +26,7 @@
             (if (and (> (chan.owner C) 0) (= Gen (chan.generation C))) (chan.base C) 0))
           0)))
 
-(define find {(handle state) --> usize --> usize}
+(define find {(handle state) --> value --> usize}
   VM X -> (position VM (index X) (generation X)))
 
 (define give? {(handle state) --> usize --> usize --> boolean}
@@ -142,7 +142,7 @@
           (group.free-channel-> G (wrap+ I 1))
           (usize.of 0))))
 
-(define new {(handle state) --> usize --> usize}
+(define new {(handle state) --> usize --> value}
   VM Limit ->
     (let X (objects.new VM #value.type.vector 3)
          Q (if (= X #vm.cleared) 0 (isolates.allocate VM Limit))
@@ -171,7 +171,7 @@
         (if (and (> F 0) (= (push VM C F) 0)) (drop VM F) (usize.of 0))
         (stop VM C)))
 
-(define monitor {(handle state) --> usize --> usize --> usize}
+(define monitor {(handle state) --> usize --> usize --> value}
   VM I Gen ->
     (let X (new VM 1)
       (if (= X #vm.cleared) X
@@ -207,7 +207,7 @@
                  true 0)
           (sweep VM Actor I))))
 
-(define close {(handle state) --> usize --> usize}
+(define close {(handle state) --> value --> value}
   VM X ->
     (let Receiver (isolates.valid? X (isolates.tag VM #group.receiver))
       (if (or Receiver (isolates.valid? X (isolates.tag VM #group.sender)))
@@ -222,7 +222,7 @@
                                           (bytes " belongs to another isolate")))))
           (message.message VM (bytes "channel.close: ") X (bytes " is not an endpoint")))))
 
-(define send {(handle state) --> usize --> usize --> usize}
+(define send {(handle state) --> value --> value --> value}
   VM X Value ->
     (if (isolates.valid? X (isolates.tag VM #group.sender))
         (let I (index X) Gen (generation X)
@@ -231,7 +231,7 @@
               (do (isolates.lock VM) (offer VM I Gen F Value))))
         (message.message VM (bytes "channel.send: ") X (bytes " is not a send endpoint"))))
 
-(define offer {(handle state) --> usize --> usize --> usize --> usize --> usize}
+(define offer {(handle state) --> usize --> usize --> usize --> value --> value}
   VM I Gen F Value ->
     (let C (chan.make (position VM I Gen)) Stop (isolates.stopped VM)
       (cases (> Stop 0) (do (isolates.unlock VM 0) (drop VM F) (isolates.raise-stop VM Stop))
@@ -240,12 +240,12 @@
              (> (push VM C F) 0) (isolates.unlock VM Value)
              true (do (block VM C I Gen) (offer VM I Gen F Value)))))
 
-(define error {(handle state) --> usize --> usize --> (slice u8) --> usize}
+(define error {(handle state) --> usize --> value --> (slice u8) --> usize}
   VM #isolate.receive X Why -> (message.message VM (bytes "channel.receive: ") X Why)
   VM #isolate.receive-any X Why -> (message.message VM (bytes "channel.receive-any: ") X Why)
   VM _ X Why -> (message.message VM (bytes "channel.wait-any: ") X Why))
 
-(define check {(handle state) --> usize --> usize --> usize}
+(define check {(handle state) --> usize --> value --> value}
   VM Op X ->
     (if (isolates.valid? X (isolates.tag VM #group.receiver))
         (let C (chan.make (find VM X))
@@ -256,7 +256,7 @@
                  true #vm.nil))
         (do (isolates.unlock VM 0) (error VM Op X (bytes " is not a receive endpoint")))))
 
-(define ready {(handle state) --> usize --> usize --> usize}
+(define ready {(handle state) --> usize --> value --> value}
   VM #isolate.receive X -> (check VM #isolate.receive X)
   VM Op L ->
     (if (= (value.tag L) #tag.pair)
@@ -267,7 +267,7 @@
 \\ No record address escapes the critical section. From here on the
 \\ dequeued fragment belongs to the receiver, including on allocation
 \\ failure. Root a receive-any endpoint before materializing its graph.
-(define take {(handle state) --> usize --> usize --> usize}
+(define take {(handle state) --> usize --> value --> value}
   VM Op X ->
     (let C (chan.make (find VM X))
       (cases (= Op #isolate.wait-any) (isolates.unlock VM X)
@@ -280,11 +280,11 @@
                      (if (= Op #isolate.receive) (read VM F)
                          (take-any VM X F)))))))
 
-(define read {(handle state) --> usize --> usize}
+(define read {(handle state) --> usize --> value}
   VM 0 -> (isolates.tag VM #group.end)
   VM F -> (if (= (bit-and F 1) 0) (fragments.in VM (fragments.message.make F)) (wrap- F 1)))
 
-(define take-any {(handle state) --> usize --> usize --> usize}
+(define take-any {(handle state) --> value --> usize --> value}
   VM X F ->
     (let I (storage.used VM #space.roots) Root (storage.address VM #space.roots I)
       (if (storage.ensure VM #space.roots (wrap+ I 1))
@@ -297,7 +297,7 @@
 
 \\ Only mark a validated list for the duration of the actual wait.
 \\ Recompute each slot afterwards as the table may have grown.
-(define listen {(handle state) --> usize --> usize --> usize --> i32}
+(define listen {(handle state) --> usize --> value --> usize --> i32}
   VM #isolate.receive X On -> (chan.waiting-> (chan.make (find VM X)) On)
   VM Op L On ->
     (if (= (value.tag L) #tag.pair)
@@ -305,7 +305,7 @@
             (listen VM Op (vm.load (value.ptr L) 1) On))
         0))
 
-(define wait {(handle state) --> usize --> usize --> usize --> usize}
+(define wait {(handle state) --> usize --> value --> usize --> value}
   VM Op L Deadline ->
     (let Stop (isolates.stopped VM)
       (if (> Stop 0) (isolates.raise-stop VM (isolates.unlock VM Stop))
@@ -322,7 +322,7 @@
                             (listen VM Op L 0)
                             (wait VM Op L Deadline)))))))
 
-(define invoke {(handle state) --> usize --> usize --> usize --> usize}
+(define invoke {(handle state) --> usize --> value --> value --> value}
   VM #isolate.channel A _ ->
     (if (and (value.fix? A) (> A 0) (<= (shr A 2) 16777216)) (new VM (shr A 2))
         (message.message VM (bytes "channel.new: ") A (bytes " is not a capacity from 1 to 2^24")))
@@ -397,7 +397,7 @@
               (do (vm.store Entry 1 Offset)
                   (layout VM F (wrap+ I 2) (wrap+ Offset Words)))))))
 
-(define out {(handle state) --> usize --> boolean --> usize}
+(define out {(handle state) --> value --> boolean --> usize}
   VM X Spawn ->
     (let S (stack-record sharing)
       (if (share.plan S VM X Spawn)
@@ -441,7 +441,7 @@
             (vm.store P 0 (wrap+ X Delta)))
           (fields (wrap+ P 8) (wrap- N 1) Start Bytes Delta))))
 
-(define scan {usize --> usize --> usize --> usize --> usize --> i32}
+(define scan {value --> value --> usize --> usize --> usize --> i32}
   End End _ _ _ -> 0
   P End Start Bytes Delta ->
     (let H (vm.load P 0)
@@ -457,7 +457,7 @@
 
 \\ Reserve both budgets before taking ownership. On failure the
 \\ fragment still owns all blocks. Nothing below commit can collect.
-(define receive {(handle state) --> (handle message) --> usize}
+(define receive {(handle state) --> (handle message) --> value}
   VM F ->
     (let N (message.size F)
          X (message.root F)
@@ -478,7 +478,7 @@
                      (scan A End Start (shl N 3) Delta)
                      (if (= N 0) X (wrap+ X Delta)))))))
 
-(define in {(handle state) --> (handle message) --> usize}
+(define in {(handle state) --> (handle message) --> value}
   VM F -> (let X (receive VM F)
             (do (free VM (message.base F)) X)))
 

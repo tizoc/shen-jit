@@ -6,6 +6,73 @@ Cheney semispace copying with inline bump allocation and no write barrier; a gue
 maps; an image is the live heap after a collection, with relative pointers. Ratios are new time over old. "Kernel suite"
 is the Shen kernel's own test suite, which mostly loads and typechecks code, and "`tak`" is Prolog `tak`.
 
+## Checking values held across a collection (2026-12-24)
+
+`make check-values` reports Shen values in `src/runtime` that are used
+after a call that may collect, or that are where the collector does not
+look. About 940 parameters, results and fields are named for what they
+hold, and the build turns the names into `usize`.
+
+The first version followed each function alone, with names for values,
+fixed values and root slots. It needed a list of 61 reports with reasons,
+because what makes most of them right is known only at the call: a word is
+no pointer there, the call collects only to raise an error, or work memory
+is empty. A list hides the next mistake in the same function, so it was
+dropped.
+
+A type that the compiler enforces was tried next, in a copy: an abstract
+word with loads, casts and roots of its own. It moved the collector's
+rules into Shen/0, or needed a conversion wherever a test shows that a
+value cannot move.
+
+The check now walks the whole program from its entry points. It walks a
+call once for each set of words and state that it is given and remembers
+what came out, about 9,500 times for the 2,037 functions of the Linux
+ARM64 runtime. So it knows inside a call what the caller knew: the tags of
+a word, whether it has moved, how many roots there are, whether a failure
+waits and which work memory holds values. Three more names, for tables of
+fixed values, work memory and raw bits, say where values may not go. There
+are no reports and no list. What the check knows by name, such as the areas
+of memory and the few functions that collect or publish roots, is in its
+own source.
+
+At first it covered nine runtimes and left out the runner, the embedded
+runtime and the Linux x86-64 closed library. It now covers all 20 that the
+build makes. The embedded one gave a report, for an error left set when
+`embed.initialize` returned its status. That did no harm, as the runtime
+was then destroyed.
+
+The runtime was changed first, so that its source says what it relied on, as
+described below.
+
+In 20 places the source still says what the check cannot find out, and is
+believed: `storage.promoted` (8), for what the loader has moved out of the
+collected space, `storage.word` (9), for numbers in slots that also hold
+values, `closed.unscanned` (2) and `heap.mapped` (1). Each only returns
+its argument under another name.
+
+Of 97 planted mistakes, such as reading an argument before an allocation,
+closing a root's window early or ignoring a failed allocation, 6 turned
+out to do no harm. The check reports 84 and misses 7: two values made from
+numbers, two wrong tag tests before a load, a number stored in an object,
+the address of a string's text given out as if it were outside the heap,
+and a value that nothing keeps alive. `tests/check_values.py` keeps 27, at
+least one for each kind of report. It checks the 20 runtimes and the copies
+with mistakes side by side, 12 at a time, in 13 s on the M3 Max while a
+backup ran. Nine runtimes and 24 copies, 8 at a time, then took 14 s, and
+7 s on a quiet machine.
+
+A value stored in the second word of a permanent object was let through at
+first, wherever it was, for the names of new symbols. A symbol's cell is now
+`slots`, as the collector updates its name, and the link that a free one
+keeps there is a `storage.word`. A store through an address that still has
+its tag is reported too, where the tag is known: in 3 of the 28 places that
+could forget `value.ptr`.
+
+A name for each function that only returns its argument was considered for
+the check, so that only those would be believed. It would be a list to keep,
+and there are only the four functions above.
+
 ## Reading values from their roots (2026-12-24)
 
 Found while checking which words in `src/runtime` hold values across a call
@@ -42,9 +109,8 @@ use of isolates, `(shen-jit.isolate [alpha beta gamma] 1 2)` reported
 `[#<value> alpha beta gamma]` and crashed when every allocation collects.
 The C reference was right. Other values are now refused before the start.
 
-The probe is not kept. Shen values and sizes are both `usize`, so it
-cannot tell them apart. A separate type for values that expire at such a
-call would, but most signatures would need a decision. Not tried.
+That probe could not tell Shen values from sizes, as both are `usize`.
+The check described above replaced it.
 
 ## Reusing worker mappings on macOS (2026-12-23)
 

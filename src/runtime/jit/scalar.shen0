@@ -83,7 +83,7 @@
           (if Store (usize.of 1)
               (do (lower.vm E #r.r0 #state.args) (load E D 32))))))
 
-(define run {(handle state) --> usize --> usize --> usize --> usize}
+(define run {(handle state) --> usize --> value --> raw --> value}
   VM Op X I ->
     (let P (state.args VM)
       (cases (not (pointer.memory? X))
@@ -835,14 +835,14 @@
                    (= Op #op.fix-store32) (= Op #op.fix-store-s32)) 4
                true 8))
 
-(define memory {(handle state) --> usize --> usize --> usize --> usize}
+(define memory {(handle state) --> usize --> value --> raw --> value}
   VM Op X I ->
     (let Units (or (= Op #op.float-load-index) (= Op #op.float-store-index)
                    (= Op #op.word-load-index) (= Op #op.word-store-index))
          N (width Op)
          Index (if (tagged? Op) I (shl I 2))
          P (if Units (shl I 3) (if (tagged? Op) (shr I 2) I))
-         V (primitives.arg VM 2)
+         V (storage.word (primitives.arg VM 2))
          Tagged (tagged? Op)
          ReadOnly (and (store? Op) (pointer.memory? X) (pointer.read-only? X))
       (cases (op? Op) (lanes.run VM Op X I)
@@ -870,7 +870,7 @@
                        Result (if Signed (wrap- Bits 4294967296) Bits)
                     (do (vm.store (state.args VM) 0 Result) #vm.nil)))))
 
-(define bad-index {(handle state) --> usize --> boolean --> usize}
+(define bad-index {(handle state) --> raw --> boolean --> usize}
   VM I Units ->
     (let P (shl I 3)
          RoundTrip (usize.bits-word.t (word.sar (word.bits-usize P) (i32.of 3)))
@@ -878,7 +878,7 @@
           (signed-error VM I (bytes "bytes: element ") (bytes " is not a valid index"))
           (signed-error VM (if Units P I) (bytes "bytes: ") (bytes " is not a valid index")))))
 
-(define signed-error {(handle state) --> usize --> (slice u8) --> (slice u8) --> usize}
+(define signed-error {(handle state) --> raw --> (slice u8) --> (slice u8) --> usize}
   VM Bits Prefix Suffix ->
     (let Negative (> (shr Bits 63) 0)
          Magnitude (if Negative (wrap- (usize.of 0) Bits) Bits)
@@ -911,7 +911,7 @@
           (encoder.op E #machine.f-call N #r.r1 0)
           (return E (vm.load P 1)))))
 
-(define resolve {(handle state) --> usize --> usize --> usize}
+(define resolve {(handle state) --> value --> raw --> usize}
   VM F N ->
     (if (and (= (value.tag F) #tag.proc)
              (= (value.type (vm.load (value.ptr F) 0)) #type.foreign))
@@ -920,7 +920,7 @@
               (do (vm.store (state.args VM) 0 Address) #vm.nil)))
         (runtime.error VM (bytes "expected foreign function"))))
 
-(define helper {(handle state) --> usize --> usize --> usize --> usize}
+(define helper {(handle state) --> usize --> raw --> raw --> value}
   VM #runtime.helper.not-number _ _ -> (message.message VM (bytes "") (primitives.arg VM 0) (bytes " is not a number"))
   VM #runtime.helper.not-integer _ _ -> (message.message VM (bytes "") (primitives.arg VM 0) (bytes " is not an integer"))
   VM #runtime.helper.too-big X _ -> (signed-error VM X (bytes "the word ")

@@ -5,7 +5,7 @@
 
 \\ Compare a short literal by value. The header must match before
 \\ reading payload words, including the final word's zero padding.
-(define literal {(handle build) --> usize --> usize}
+(define literal {(handle build) --> usize --> value}
   E X ->
     (if (= (shr X 31) 0) 0
         (let S (vm.load (lower.constant E (bit-and X 2147483647)) 0)

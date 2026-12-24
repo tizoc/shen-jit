@@ -6,20 +6,20 @@
 \\ made by the loader. No collection during promotion.
 
 (defstruct plan
-  (vm : usize) (borrowed : usize) (next : usize) (words : usize) (base : usize)
+  (vm : usize) (borrowed : value) (next : usize) (words : usize) (base : fixed)
   (publishing : usize) (invalid : usize))
 (mutable plan)
 
 \\ Each entry holds a source and its copy, in discovery order. Buckets
 \\ point into this queue, so growing the index never moves an entry.
-(define bucket {usize --> usize --> usize --> usize --> usize}
+(define bucket {usize --> usize --> value --> usize --> usize}
   Table Mask X Hash ->
     (let Slot (wrap+ Table (shl (bit-and Mask Hash) 3))
          Entry (vm.load Slot 0)
       (if (or (= Entry 0) (= X (vm.load Entry 0)))
           Slot (bucket Table Mask X (wrap+ Hash 1)))))
 
-(define locate {(handle state) --> usize --> usize}
+(define locate {(handle state) --> value --> usize}
   VM X -> (bucket (storage.base VM #space.share) (wrap- (storage.used VM #space.share) 1)
                   X (bit-xor (shr X 3) (shr X 16))))
 
@@ -41,10 +41,10 @@
 
 \\ A private symbol keeps its slot. Like program_publish in objects.c,
 \\ give its name a separate copy even if it also occurs as a literal.
-(define source {usize --> usize}
+(define source {value --> value}
   X -> (if (= (value.tag X) #tag.symbol) (value.ptr (sym.name (sym.make (value.ptr X)))) (value.ptr X)))
 
-(define add {(ref plan) --> usize --> boolean}
+(define add {(ref plan) --> value --> boolean}
   P X ->
     (let VM (state.make (plan.vm P))
          I (plan.next P)
@@ -65,12 +65,12 @@
                             (plan.words-> P (wrap+ (plan.words P) N))
                             true))))))))
 
-(define type? {usize --> usize --> boolean}
+(define type? {value --> usize --> boolean}
   X Type -> (and (= (value.tag X) #tag.object) (= (value.type (vm.load (value.ptr X) 0)) Type)))
 
 \\ Check every edge before looking up the object. Packed bytes may
 \\ appear only through CODE_BYTECODE.
-(define edge {(ref plan) --> usize --> boolean}
+(define edge {(ref plan) --> value --> boolean}
   P X ->
     (let A (value.ptr X)
       (cases (not (value.pointer? X)) true
@@ -105,7 +105,7 @@
                (<= N (wrap- Limit Start))
                (<= (code.ncode A) (wrap- (wrap- Limit Start) N))))))
 
-(define reuse? {(handle state) --> usize --> usize --> boolean}
+(define reuse? {(handle state) --> value --> fixed --> boolean}
   VM Code Old ->
     (let A (code.make (value.ptr Code))
          B (code.make (value.ptr Old))
@@ -130,12 +130,12 @@
            (constants P (wrap+ I 1) (wrap- N 1)))))
 
 \\ Only validated foreign descriptions may introduce a vector here.
-(define description {(ref plan) --> usize --> usize --> boolean}
+(define description {(ref plan) --> value --> usize --> boolean}
   _ _ 0 -> true
   P A N -> (and (edge P (vm.load A 0))
                 (description P (wrap+ A 8) (wrap- N 1))))
 
-(define children {(ref plan) --> usize --> boolean}
+(define children {(ref plan) --> value --> boolean}
   P X ->
     (let A (code.make (value.ptr X))
       (cases (= (value.tag X) #tag.pair)
@@ -162,14 +162,14 @@
              (and (children P (vm.load (storage.base (state.make (plan.vm P)) #space.mapping) I))
                   (walk P (wrap+ I 2)))))
 
-(define address {(ref plan) --> usize --> usize}
+(define address {(ref plan) --> usize --> fixed}
   P Entry -> (wrap+ (plan.base P) (shl (vm.load Entry 1) 3)))
 
-(define move {(ref plan) --> usize --> usize}
+(define move {(ref plan) --> value --> fixed}
   P X ->
     (if (and (value.pointer? X) (not (= (value.tag X) #tag.symbol)))
         (let Entry (vm.load (locate (state.make (plan.vm P)) X) 0)
-          (if (= Entry 0) X (bit-or (address P Entry) (value.tag X))))
+          (if (= Entry 0) (storage.promoted X) (bit-or (address P Entry) (value.tag X))))
         X))
 
 (define transfer {(ref plan) --> usize --> usize --> i32}
@@ -179,7 +179,7 @@
       (do (vm.store Slot 0 (move P (vm.load Slot 0)))
           (transfer P (wrap+ I 1) (wrap- N 1)))))
 
-(define copy {(ref plan) --> usize --> usize --> usize --> usize --> i32}
+(define copy {(ref plan) --> value --> fixed --> usize --> usize --> i32}
   P A B H I ->
     (if (= I (value.words H))
         0
@@ -197,7 +197,7 @@
              (and (symbols.prepare VM)
                   (storage.ensure VM #space.published (symbols.capacity Count 1024))))))
 
-(define publish {(handle sym) --> usize --> i32}
+(define publish {(handle sym) --> fixed --> i32}
   A Name ->
     (let Bits (sym.cell A)
          Mark (shl (usize.of 1) #storage.sym-mark)
@@ -216,7 +216,7 @@
              Kept (storage.permanent? (state.make (plan.vm P)) Source)
           (do (unless Kept (copy P Source B (vm.load Source 0) 0))
               (when (= (value.tag X) #tag.symbol) (do (symbols.transfer (state.make (plan.vm P)) X)
-                                                      (publish (sym.make A) (if Kept Source B))))
+                                                      (publish (sym.make A) (if Kept (storage.promoted Source) B))))
               (when (and (type? X #type.code) (not (= X (plan.borrowed P))))
                 (let Start (code.cbase (code.make A))
                      N (slots (code.make A))
@@ -226,10 +226,10 @@
 
 \\ Reused is zero or the previous permanent code chosen by the loader.
 \\ A fresh inline body borrows that code's packed bytes, slots and entry.
-(define closure {(handle state) --> usize --> usize --> usize}
+(define closure {(handle state) --> value --> fixed --> fixed}
   VM Root Reused -> (let P (stack-record plan) (run P VM Root Reused)))
 
-(define run {(ref plan) --> (handle state) --> usize --> usize --> usize}
+(define run {(ref plan) --> (handle state) --> value --> fixed --> fixed}
   P VM Root Reused ->
     (let Code (vm.load (value.ptr Root) #value.clo.code)
          Borrow (and (> Reused 0) (not (= Reused Code)))

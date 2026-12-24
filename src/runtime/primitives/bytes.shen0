@@ -4,7 +4,7 @@
           (storage state) (value vm type tag) xxhash))
 
 \\ Immutable strings and mutable byte buffers share a byte layout.
-(define copy {usize --> usize --> usize --> usize --> usize --> usize --> i32}
+(define copy {value --> usize --> value --> usize --> usize --> usize --> i32}
   D I S J N Step ->
     (copy-bytes (wrap+ (value.ptr D) 8 I) (wrap+ (value.ptr S) 8 J) N Step))
 
@@ -15,26 +15,26 @@
         (copy-bytes (wrap+ D Step) (wrap+ S Step) (wrap- N 1) Step)))
 
 \\ Only disjoint payloads. Minimal test drivers can run without libc.
-(define transfer {(handle state) --> usize --> usize --> usize --> usize --> usize --> i32}
+(define transfer {(handle state) --> value --> usize --> value --> usize --> usize --> i32}
   VM D I S J N ->
     (if (= (state.file-sweep VM) 0)
         (copy D I S J N 1)
         (do (io.copy VM (wrap+ (value.ptr D) 8 I) (wrap+ (value.ptr S) 8 J) N) 0)))
 
-(define join {(handle state) --> usize --> usize --> usize --> usize}
+(define join {(handle state) --> value --> value --> value --> value}
   VM S A B ->
     (let N (data.size A)
       (do (transfer VM S 0 A 0 N)
           (transfer VM S N B 0 (data.size B))
           S)))
 
-(define substring {(handle state) --> usize --> usize --> usize --> usize}
+(define substring {(handle state) --> usize --> usize --> usize --> value}
   VM T Start N ->
     (let S (objects.new VM T N)
       (if (= S #vm.cleared) S
           (do (transfer VM S 0 (primitives.arg VM 0) Start N) S))))
 
-(define concat {(handle state) --> usize --> usize --> usize}
+(define concat {(handle state) --> usize --> usize --> value}
   VM N M ->
     (let S (objects.new VM #type.string (wrap+ N M))
       (if (= S #vm.cleared) S
@@ -63,7 +63,7 @@
            (do (state.chars-> VM V)
                (characters VM 0)))))
 
-(define character {(handle state) --> usize --> usize}
+(define character {(handle state) --> usize --> value}
   VM N ->
     (if (or (not (= (state.chars VM) #vm.nil)) (cache VM))
         (vm.load (value.ptr (state.chars VM)) (wrap+ N 1))
@@ -78,7 +78,7 @@
       (if (= S #vm.cleared) S
           (do (vm.store (value.ptr S) 1 (bit-or Prefix (utf8 N K 0))) S))))
 
-(define string {(handle state) --> usize --> usize --> usize --> usize}
+(define string {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (= Id #prim.n-string)
              (let N (shr A 2)
@@ -101,7 +101,7 @@
            (and (value.fix? B) (< (shr B 2) (data.size A))) (character VM (objects.byte A (shr B 2)))
            true (message.message VM (bytes "pos: ") B (bytes " is not a valid index"))))
 
-(define quote {(handle state) --> usize --> usize}
+(define quote {(handle state) --> usize --> value}
   VM N ->
     (let S (objects.new VM #type.string (wrap+ N 2))
       (if (= S #vm.cleared) S
@@ -110,7 +110,7 @@
               (objects.put S (wrap+ N 1) 34)
               S))))
 
-(define str {(handle state) --> usize --> usize}
+(define str {(handle state) --> value --> value}
   VM A ->
     (cases (= (value.tag A) #tag.symbol) (data.get A #value.sym.name)
            (data.number? A) (numbers.str VM A)
@@ -119,11 +119,11 @@
                      N (message.atom B 0 A)
                   (objects.prefix VM (read-only B) N))))
 
-(define range? {usize --> usize --> usize --> boolean}
+(define range? {value --> value --> usize --> boolean}
   X Index N -> (and (value.fix? Index) (<= (shr Index 2) (pointer.size X))
                     (<= N (wrap- (pointer.size X) (shr Index 2)))))
 
-(define move {(handle state) --> usize --> usize --> usize --> usize}
+(define move {(handle state) --> value --> value --> value --> value}
   VM A B C ->
     (let From (primitives.arg VM 3)
          Count (primitives.arg VM 4)
@@ -147,7 +147,7 @@
 
 \\ Guest memory can start at any byte, including a foreign page edge.
 \\ Only the decimal prefix reader uses a three-byte field.
-(define read {usize --> usize --> usize --> usize --> usize}
+(define read {value --> usize --> usize --> usize --> usize}
   X I N _ ->
     (let P (wrap+ (pointer.base X) I)
       (cases (= N 1) (vm.load-byte P)
@@ -156,7 +156,7 @@
              (= N 4) (vm.load32 P)
              true (vm.load64 P))))
 
-(define write {usize --> usize --> usize --> usize --> usize}
+(define write {value --> usize --> usize --> usize --> value}
   X I N Bits ->
     (let P (wrap+ (pointer.base X) I)
       (do (cases (= N 1) (vm.store-byte P Bits)
@@ -211,7 +211,7 @@
                   true (usize.of (hex "7F800000")))
       (bit-or Sign Magnitude)))
 
-(define fits? {usize --> usize --> boolean}
+(define fits? {usize --> value --> boolean}
   Op X ->
     (and (value.fix? X)
          (cases (= Op #prim.set-u8) (<= (shr X 2) 255)
@@ -240,7 +240,7 @@
               (message.copy S End Suffix 0 (length Suffix))
               (runtime.raise VM S)))))
 
-(define load-field {(handle state) --> usize --> usize --> usize}
+(define load-field {(handle state) --> usize --> usize --> value}
   VM Id Bits ->
     (cases (= Id #prim.f32) (numbers.box VM (float.bits-usize (widen32 Bits)))
            (= Id #prim.f64) (numbers.box VM (float.bits-usize Bits))
@@ -249,7 +249,7 @@
              (wide-error VM Bits)
            true (shl Bits 2)))
 
-(define byte-data {(handle state) --> usize --> usize --> usize --> usize}
+(define byte-data {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (let C (primitives.arg VM 2)
          I (shr B 2)
@@ -286,7 +286,7 @@
              true (message.message VM (bytes "bytes: ") C (bytes " does not fit")))))
 
 
-(define keys {usize --> usize --> usize --> usize --> usize --> usize}
+(define keys {value --> usize --> usize --> usize --> usize --> value}
   To _ _ I I -> To
   To P N I Count ->
     (let Bits (vm.with-input (vm.range.make P N) (fn xxhash.hash64))
@@ -294,7 +294,7 @@
                (vm.store (value.ptr To) (wrap+ I 1) Bits))
       (keys To (wrap+ P N) N (wrap+ I 1) Count)))
 
-(define xxh64 {(handle state) --> usize --> usize --> usize}
+(define xxh64 {(handle state) --> value --> value --> value}
   VM To From ->
     (let Start (primitives.arg VM 2)
          Width (primitives.arg VM 3)

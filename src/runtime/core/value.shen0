@@ -22,17 +22,17 @@
 (enum stream (flags 1) handle words)
 (enum pointer (kind 1) owner address length words)
 
-(define tag {usize --> usize}
+(define tag {value --> usize}
   X -> (bit-and X 7))
 
-(define ptr {usize --> usize}
+(define ptr {value --> value}
   X -> (shl (shr X 3) 3))
 
-(define pointer? {usize --> boolean}
+(define pointer? {value --> boolean}
   X -> (let T (tag X)
          (or (= T #tag.object) (= T #tag.pair) (= T #tag.proc) (= T #tag.symbol))))
 
-(define fix? {usize --> boolean}
+(define fix? {value --> boolean}
   X -> (= (bit-and X 3) 0))
 
 \\ The caller checks the signed 62-bit range before encoding.
