@@ -1711,6 +1711,31 @@ EOF
     "$SHEN" eval -m ffi -l "$dir/ffi3.shen" > "$dir/ffi3.out" 2>&1 < /dev/null
     check ffi-backtrace "$dir/ffi3.out" "  in ffi.strlen"
     check ffi-backtrace-caller "$dir/ffi3.out" "  in ffi.outer"
+    # A missing function called with the heap full to within 40 pairs of the most that fits, so that
+    # some calls find no room for the error's text: they run out of memory, and the error has a text.
+    cat > "$dir/absent.shen" <<'EOF'
+(shen-jit.library absent.none ["./no-such-library.so" "no-such-library.dll"])
+(define-foreign absent.f absent.none "a_function_with_a_name_long_enough_to_need_more_room_than_a_few_pairs" () --> void)
+(define absent.pairs 0 L -> L
+                     N L -> (absent.pairs (- N 1) [N | L]))
+(define absent.beside
+  N F -> (let Why (trap-error (do (set absent.kept (absent.pairs N [])) (thaw F))
+                              (/. E (do (set absent.kept []) (error-to-string E))))
+              _ (set absent.kept [])
+           Why))
+(define absent.most
+  N 0 -> N
+  N Step -> (absent.most (if (= (absent.beside (+ N Step) (freeze fits)) fits) (+ N Step) N)
+                         (if (= Step 1) 0 (/ Step 2))))
+(define absent.reasons
+  _ 0 Whys -> Whys
+  N K Whys -> (absent.reasons (- N 1) (- K 1) (adjoin (absent.beside N (freeze (absent.f))) Whys)))
+(map (/. Why (output "~A~%" Why)) (absent.reasons (absent.most 0 262144) 40 []))
+EOF
+    SHEN_JIT_GC_STRESS= SHEN_JIT_MAX_HEAP=8M "$SHEN" eval -m ffi -l "$dir/absent.shen" > "$dir/absent.out" 2>&1 < /dev/null
+    check ffi-absent-no-room "$dir/absent.out" "out of memory"
+    check ffi-absent "$dir/absent.out" \
+        "foreign: cannot find a_function_with_a_name_long_enough_to_need_more_room_than_a_few_pairs in absent.none"
 
     # Ctrl-C at a REPL that runs an HTTP server returns to the prompt, as the program's handlers
     # cannot hold it back, and leaves the server as it was: listening, until a stop and a run

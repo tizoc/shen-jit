@@ -468,6 +468,12 @@
                               H))))
           0)))
 
+\\ Running out of memory for the text has raised its own error.
+(define refuse {(handle state) --> (slice u8) --> usize --> usize}
+  VM B N ->
+    (let Text (objects.prefix VM B (heap.minimum N 256))
+      (do (unless (= Text #vm.cleared) (runtime.raise VM Text)) (usize.of 0))))
+
 (define missing {(handle state) --> (handle desc) --> usize}
   VM D ->
     (let B (stack-bytes 256)
@@ -475,7 +481,7 @@
          J (message.string B I (desc.symbol D) 0)
          K (message.text B J (bytes " in ") 0)
          N (message.string B K (data.get (desc.library D) #value.sym.name) 0)
-      (do (runtime.raise VM (objects.prefix VM (read-only B) (heap.minimum N 256))) (usize.of 0))))
+      (refuse VM (read-only B) N)))
 
 (define version {(handle state) --> (handle desc) --> i32 --> usize}
   VM D Version ->
@@ -487,7 +493,7 @@
          M (message.text B L (bytes ", and this runtime's is ") 0)
          N (message.string B M (numbers.str VM (shl #api.version 2)) 0)
          End (message.text B N (bytes ": build it again") 0)
-      (do (runtime.raise VM (objects.prefix VM (read-only B) (heap.minimum End 256))) (usize.of 0))))
+      (refuse VM (read-only B) End)))
 
 \\ The address is cached on a program object. The builder owns its
 \\ dlopen reference even when a worker first resolves the function.
@@ -515,16 +521,21 @@
                    (= Address 0) (missing VM D)
                    true Address)))))
 
+(define unresolved {(handle state) --> usize}
+  VM -> (do (runtime.error VM (bytes "cannot resolve foreign function")) (usize.of 0)))
+
+\\ The address of a C function of N doubles that returns a double. Every
+\\ failure raises its own error and returns 0, so callers raise none.
 (define double {(handle state) --> usize --> usize --> usize}
   VM F N ->
     (let D (desc.make (descriptor F))
       (if (and (= (data.size F) N) (= (desc.flags D) 0)
                (= (desc.result D) (shl #ctype.double 2))
                (= (doubles (desc.types-address D) N 0 false) N))
-          (if-static (usize.of 0)
-            (if-embedded (if (= (pre.get session ffi) 1) (address VM F) 0)
+          (if-static (unresolved VM)
+            (if-embedded (if (= (pre.get session ffi) 1) (address VM F) (unresolved VM))
                          (address VM F)))
-          0)))
+          (unresolved VM))))
 
 \\ C owns these locations. Only addresses live on this stack, and
 \\ unroot may never cross the floor of the current procedure.

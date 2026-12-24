@@ -916,7 +916,7 @@
     (if (and (= (value.tag F) #tag.proc)
              (= (value.type (vm.load (value.ptr F) 0)) #type.foreign))
         (let Address (foreign.double VM F N)
-          (if (= Address 0) (runtime.error VM (bytes "cannot resolve foreign function"))
+          (if (= Address 0) #vm.cleared
               (do (vm.store (state.args VM) 0 Address) #vm.nil)))
         (runtime.error VM (bytes "expected foreign function"))))
 

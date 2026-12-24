@@ -353,3 +353,24 @@ under GC stress cost 12.9% on empty calls and missed ordinary misuse. Kept the u
 check. The C adapter, plain FFI and memory suites showed no slowdown. Peak occupied heap
 for the two loops together stayed at 9,949 KB. All 91 C adapter checks also passed with
 collection on every allocation.
+
+## An error raised over another (2026-12-24, macOS arm64)
+
+Typed code that called a missing C function of doubles in registers
+reported `cannot resolve foreign function`. The C reference names the
+function and its library. `foreign.double` returned 0 both after
+`foreign.address` had raised that error and where nothing had been
+raised, so its caller raised a second error over the first.
+
+Now every failure in `foreign.double` raises its own error and the caller
+raises none. Successful calls keep their path.
+
+The errors for a missing C function and for a library built for another
+version of the C API had a related fault. If memory ran out while
+`foreign.missing` or `foreign.version` made the error's text, it raised a
+second error whose text was the internal cleared word. Asking that error
+for its text failed as well, so a handler could not report it and the
+program ended with an empty `uncaught error:`. The out-of-memory error now
+stands. A test in `tests/cli.sh` calls a missing function with the heap
+full to within 40 pairs of its limit. Found while checking which values
+the runtime holds across a collection.

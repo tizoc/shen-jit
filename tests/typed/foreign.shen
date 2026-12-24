@@ -6,6 +6,9 @@
 (define foreign-power {float --> float --> float}
   X Y -> (fl* (float (foreign-pow (fl->number X) (fl->number Y))) 2.5))
 
+(define foreign-missing-plus {float --> float}
+  X -> (fl+ (float (foreign-missing (fl->number X))) 1.5))
+
 \\ Memory as typed code sees it, with the types numbers and memory give, and no declarations here.
 (define foreign-memory {fixnum --> float}
   N -> (let B (memory.alloc (fx* N 8))

@@ -762,6 +762,11 @@
                                            (* (foreign-pow 1.5 2) 2.5)]
            [(foreign-sum 3 0.5) (foreign-power 1.5 2.0)])
          (typed.check "two arguments" true (typed.has? float-call2 foreign-power))
+         (typed.check "a C function that is not there"
+           [true "foreign: cannot find no_such_function in foreign-libm" "foreign: cannot find no_such_function in foreign-libm"]
+           [(typed.has? float-call1 foreign-missing-plus)
+            (trap-error (foreign-missing-plus 1.5) (/. E (error-to-string E)))
+            (trap-error (foreign-missing-plus 1.5) (/. E (error-to-string E)))])
          (typed.check "no arguments, an ordinary call" [-1 (+ 1 (foreign-rounding))]
            [(tl (get foreign-rounding shen-jit.foreign-floats)) (foreign-rounding-plus 1)])
          (typed.check "memory, typed" 2.5 (foreign-memory 4))

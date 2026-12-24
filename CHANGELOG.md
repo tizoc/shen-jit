@@ -42,6 +42,11 @@ All notable changes to this project are documented in this file. The format is b
 - Startup, saving an executable and a closed build now stop if memory runs
   out while they set a global. A saved executable could run the launcher
   instead of its program.
+- A failed large or oversized allocation near `SHEN_JIT_MAX_HEAP` now reopens
+  the out-of-memory reserve so the runtime constructs the `out of memory`
+  exception instead of raising `[]`.
+- Calling a missing C function when no memory is left for the error's text
+  now raises `out of memory`. The program could end with an empty error.
 
 ## [0.21] - 2026-12-17
 
