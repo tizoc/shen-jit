@@ -45,8 +45,8 @@
          Moves (map (/. A [direct mov (interval.reg (nth 3 A)) (home (nth 2 A) Words)]) Args)
          Loads (map (/. H [r-param (nth 2 H) (+ Frame (- Parameters (hd H)))]) Homes)
          Shared (and Share (nth 3 Pools))
-         _ (prologue C Saved Moves (and Shared (not (= Return leaf-return))))
-         _ (map (/. Op (emit C Op)) Loads)
+         _ (save-registers C Saved)
+         _ (map (/. Op (emit C Op)) (append Moves Loads))
          _ (vector-> Labels 1 (position C))
          Registers (if Framed (map (/. A [(nth 2 A) (interval.reg (nth 3 A))]) Args) (append Incoming Homes))
          Ready (map (/. Entry [(hd Entry) (operand (nth 2 Entry) Registers (nth 3 Pools))]) Ops)
@@ -162,15 +162,6 @@
   Op -> (error "unclassified register effect ~S" Op))
 
 \\ Save two words per aligned stack slot on both targets.
-\\ ARM64 enter already saved LR. Intern longer save-and-bind
-\\ sequences as local subroutines with the other generated entries.
-(define prologue
-  C Saved Bind true ->
-    (let At (emit C [hole call])
-      (code.targets-> C [[call [r-save Saved Bind] At] | (code.targets C)]))
-    where (>= (+ (length Saved) (length Bind)) 2)
-  C Saved Bind _ -> (do (save-registers C Saved) (map (/. Op (emit C Op)) Bind)))
-
 (define save-registers
   C Saved -> (map (/. R (emit C [r-save R])) Saved))
 

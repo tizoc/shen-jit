@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [r-save c-entry main reachable root skip startup unreachable])
+  (externals [c-entry main reachable root skip startup unreachable])
 
 \\ Walk backwards through both lists. Literals belong to the function
 \\ containing their reference.
@@ -13,7 +13,6 @@
     (spans Rest Strings At 0 [[F At (- End At) N] | Rows]))
 
 (define report-key
-  [r-save _ _] -> [startup]
   [c-entry F _] -> F
   F -> F)
 

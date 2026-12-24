@@ -405,11 +405,10 @@ logical slots.
 
 On ARM64 a framed entry saves the final argument and link register
 together. The padding register for a final aggregate can be unspecified
-on a private call. After saving the link, functions with fewer than
-ten static calls can share a register-save routine and jump to an
-identical restore sequence. The save routine uses the link register
-without another stack frame. On x86-64 the call pushes an 8-byte return address and a
-framed entry pushes the argument. An unframed leaf can still spill.
+on a private call. Functions with fewer than ten static calls can jump
+to an identical restore sequence in another function. On x86-64 the call
+pushes an 8-byte return address and a framed entry pushes the argument.
+An unframed leaf can still spill.
 A macOS write or `openat` can temporarily consume another 16 bytes
 before entering libSystem.
 
