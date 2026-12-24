@@ -367,7 +367,7 @@
     (cases (not (= (value.tag A) #tag.symbol))
              (message.message VM (if (= Id #prim.set) (bytes "set: ") (bytes "value: "))
                               A (bytes " is not a symbol"))
-           (= Id #prim.set) (objects.set VM A B)
+           (= Id #prim.set) (if (objects.set VM A B) B #vm.cleared)
            true (let X (vm.load (storage.base VM #storage.space.globals) (objects.global-index A))
                   (if (= X #vm.cleared)
                       (message.raise VM #state.messages (bytes "~S has no value") 0)

@@ -228,7 +228,7 @@
                         (split (state.base VM) (wrap- Copy 8) N)))))
            (let Key (objects.intern VM (objects.string (state.base VM) (bytes "shen-jit.*module-roots*")))
              (and (= (value.tag Key) #value.tag.symbol)
-                  (= (objects.set VM Key (vm.load R 0)) (vm.load R 0))
+                  (objects.set VM Key (vm.load R 0))
                   (= (vm.store R 0 #vm.nil) 0))))))
 
 (namespace foreign

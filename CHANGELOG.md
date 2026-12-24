@@ -39,6 +39,9 @@ All notable changes to this project are documented in this file. The format is b
 
 - Saving an executable now reports an allocation failure while preparing
   the entry point as out of memory and leaves the destination intact.
+- Startup, saving an executable and a closed build now stop if memory runs
+  out while they set a global. A saved executable could run the launcher
+  instead of its program.
 
 ## [0.21] - 2026-12-17
 

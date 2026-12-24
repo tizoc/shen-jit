@@ -220,10 +220,11 @@
       (if (= X #vm.cleared) #vm.cleared
           (vm.load (storage.base VM #space.globals) (global-index X)))))
 
-(define set {(handle state) --> usize --> usize --> usize}
+\\ False after an error, which it raises: a caller must not go on.
+(define set {(handle state) --> usize --> usize --> boolean}
   VM X Y -> (if (> (isolates.group-of VM) 0) (isolates.set VM X Y) (private-set VM X Y)))
 
-(define private-set {(handle state) --> usize --> usize --> usize}
+(define private-set {(handle state) --> usize --> usize --> boolean}
   VM X Y ->
     (let P (sym.make (value.ptr X))
          I (global-index X)
@@ -231,8 +232,8 @@
       (if (and (<= K #storage.sym-cell-mask) (storage.roots VM #space.globals (wrap+ K 1)))
           (do (sym.cell-> P (bit-or (sym.cell P) (shl K #heap.cell-bits)))
               (vm.store (storage.base VM #space.globals) K Y)
-              Y)
-          (runtime.error VM (bytes "out of memory")))))
+              true)
+          (do (runtime.error VM (bytes "out of memory")) false))))
 
 (define probe {usize --> usize --> usize --> usize --> usize --> usize}
   Base Mask Hash Name I ->

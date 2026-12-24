@@ -1,4 +1,4 @@
-"""Force each entry allocation to fail after creating the temporary executable."""
+"""Force each allocation and global assignment to fail after creating the temporary executable."""
 import os
 from pathlib import Path
 import runpy
@@ -12,13 +12,17 @@ with TemporaryDirectory() as directory:
     root = Path(directory)
     output = root / "program"
     output.write_bytes(b"original")
-    for slot, text in (("Text", "shen-jit.*entry*"), ("Empty", "")):
+    string = '{} (objects.string (storage.state.base VM) (bytes "{}"))'
+    for name, call, failure in (
+            ("text", string.format("Text", "shen-jit.*entry*"), "Text (objects.oom VM)"),
+            ("empty", string.format("Empty", ""), "Empty (objects.oom VM)"),
+            ("home", '(global VM (bytes "*home-directory*") Empty)', "(do (objects.oom VM) false)"),
+            ("entry", "(objects.set VM Name Entry)", "(do (objects.oom VM) false)")):
         # Exercise the allocator's real exception path without exhausting
         # the heap needed by the error handler and the following evaluation.
-        call = f'{slot} (objects.string (storage.state.base VM) (bytes "{text}"))'
         assert source.count(call) == 1
-        exe = root / slot
-        fixture["compile_guest"](exe, source.replace(call, f"{slot} (objects.oom VM)"), True)
+        exe = root / name
+        fixture["compile_guest"](exe, source.replace(call, failure), True)
         result = subprocess.run([
             exe, "--image", image, "eval",
             "-e", '(trap-error (shen-jit.save-executable "missing/app" []) (/. E (error-to-string E)))',
@@ -28,4 +32,4 @@ with TemporaryDirectory() as directory:
         assert result.stdout.splitlines() == ['save-executable: cannot write "missing/app"',
                                               "out of memory", "42"], result
         assert output.read_bytes() == b"original" and not list(root.glob("program.*"))
-print("save path errors, entry allocation failures and temporary file cleanup passed")
+print("save path errors, entry failures and temporary file cleanup passed")

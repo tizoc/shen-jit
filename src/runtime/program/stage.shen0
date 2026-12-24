@@ -223,7 +223,7 @@
          _ (vm.store R 0 Value)
          Name (symbol VM Text)
       (and (not (= Value #vm.cleared)) (= (value.tag Name) #tag.symbol)
-           (not (= (objects.set VM Name (vm.load R 0)) #vm.cleared)))))
+           (objects.set VM Name (vm.load R 0)))))
 
 (define stream {(handle state) --> usize --> usize --> usize}
   VM Kind Field ->

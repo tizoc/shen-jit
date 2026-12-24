@@ -57,7 +57,7 @@
              (and (not (= X #vm.cleared))
                   (let Key (objects.intern VM X)
                     (and (= (value.tag Key) #tag.symbol)
-                         (= (objects.set VM Key (vm.load R 0)) (vm.load R 0))))))
+                         (objects.set VM Key (vm.load R 0))))))
            (= (storage.publish VM #space.roots 0) 0))))
 
 \\ The host chose this thread's stack, and may have used part of it.

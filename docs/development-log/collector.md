@@ -2403,3 +2403,30 @@ the ten workloads. With 5,000 closures still live, fifty collections took
 16.04 ms with the bit. Extra constants added 7.4% and scanning added 14.4%.
 Kept the bit. Revisit if a long-running application repeatedly compiles
 fresh unresolved targets and retention becomes material.
+
+## A failed assignment to a global was ignored (2026-12-24, Apple M3 Max, macOS arm64)
+
+`objects.set` returned the value it stored, or the cleared word after an
+error. `save.global` dropped that result and always returned 0, so
+startup, saving and the closed build went on after running out of memory.
+Numbering a global for the first time can collect before it fails, and
+some of them could then use addresses read before the collection. Found while
+checking by types which values the runtime holds across a collection.
+
+Forced a collection and an error at each assignment. Before, saving with
+a failed entry point reported success and wrote an executable that ran
+the launcher. A closed build that failed to set `shen-jit.*isolate*` also
+reported success. Now both exit with 1 and leave no file, and a failure at
+startup prints that the launcher cannot start.
+
+`objects.set` now returns a boolean. Only the `set` primitive needs the
+value, which it already has. Returning a status from `save.global` alone
+left two problems: unbinding stores the cleared word, which looks like the
+error, and comparing the result with the stored value reads that value
+after a possible collection. Reading everything before the assignment, or
+in another order, would only have hidden the stale addresses.
+
+In six alternating runs, 20 million compiled assignments took 11.2 ms
+before and after, and 1,094 / 1,060 ms through the primitive's helper.
+Numbering 100,000 new globals took 23.1 / 23.0 ms. The macOS runtime kept
+its size.

@@ -32,7 +32,7 @@
                (and (storage.ensure VM #space.origins N)
                     (= (storage.fill (storage.base VM #space.origins) 0 N 0) 0)
                     (= (storage.publish VM #space.origins N) 0)))
-           (= (save.global VM (bytes "shen-jit.module.*track-sources*") (primitives.bool Active)) 0))))
+           (save.global VM (bytes "shen-jit.module.*track-sources*") (primitives.bool Active)))))
 
 (define settings {(handle state) --> boolean}
   VM ->
@@ -45,7 +45,7 @@
       (and (= (state.sealing-> VM (if (or Active (= (pre.get launch seal) 1)) 1 0)) 0)
            (origins VM)
            (= (value.tag Key) #value.tag.symbol)
-           (not (= (objects.set VM Key (if (= Types #vm.cleared) #vm.nil Types)) #vm.cleared)))))
+           (objects.set VM Key (if (= Types #vm.cleared) #vm.nil Types)))))
 
 (define run {(handle state) --> i32}
   VM ->
@@ -68,15 +68,16 @@
                _ (vm.store R 0 (objects.global VM (bytes "*hush*")))
                _ (vm.store R 1 (objects.global VM (bytes "*argv*")))
                \\ Reserve both slots even when the launcher takes its arguments directly.
-               _ (save.global VM (bytes "*hush*") (vm.load R 0))
-               _ (save.global VM (bytes "*argv*") (if Program Args (vm.load R 1)))
-               Result (runtime.call VM F (if Program 0 1))
-               _ (io.one VM #stdio.fflush (state.stdout VM))
-               _ (when (= (isolates.group-of VM) 0) (stats.roots VM))
-            (cases (= Result #vm.cleared) (failed VM)
-                   (and (not Program) (> (pre.get launch save) 0))
-                     (if-builder (do (save.restore VM) (save.image VM (pre.get launch save))) 1)
-                   true 0))
+            (if (and (save.global VM (bytes "*hush*") (vm.load R 0))
+                     (save.global VM (bytes "*argv*") (if Program Args (vm.load R 1))))
+                (let Result (runtime.call VM F (if Program 0 1))
+                     _ (io.one VM #stdio.fflush (state.stdout VM))
+                     _ (when (= (isolates.group-of VM) 0) (stats.roots VM))
+                  (cases (= Result #vm.cleared) (failed VM)
+                         (and (not Program) (> (pre.get launch save) 0))
+                           (if-builder (if (save.restore VM) (save.image VM (pre.get launch save)) 1) 1)
+                         true 0))
+                (unable 0)))
           (unable 0))))
 
 \\ A failed launch no longer saves the image. Reuse its first root

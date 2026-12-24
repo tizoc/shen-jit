@@ -257,15 +257,14 @@
         (io.with-arg I (raw VM))
         1))
 
-(define global {(handle storage.state) --> (slice u8) --> usize --> i32}
+(define global {(handle storage.state) --> (slice u8) --> usize --> boolean}
   VM Name X -> (let Sym (objects.lookup VM Name)
-                 (if (= Sym #vm.cleared) 0
-                     (do (objects.set VM Sym X) 0))))
+                 (or (= Sym #vm.cleared) (objects.set VM Sym X))))
 
-(define restore {(handle storage.state) --> i32}
+(define restore {(handle storage.state) --> boolean}
   VM -> (let R (storage.base VM #space.roots)
-          (do (global VM (bytes "*hush*") (vm.load R 0))
-              (global VM (bytes "*argv*") (vm.load R 1)))))
+          (and (global VM (bytes "*hush*") (vm.load R 0))
+               (global VM (bytes "*argv*") (vm.load R 1)))))
 
 \\ The native prefix is already signed on macOS. As in image.c, append
 \\ outside that prefix and strip the previous trailer on another save.
@@ -492,10 +491,11 @@
                     _ (storage.publish VM #space.roots Root)
                  (cases (= Empty #vm.cleared) (do (abandon VM Out) #vm.cleared)
                         (not (prefix VM Out Program Closed)) (do (abandon VM Out) (cannot-write VM))
-                        true (do (restore VM)
-                                 (global VM (bytes "*home-directory*") Empty)
-                                 (objects.set VM Name Entry)
-                                 (finish VM Out Program Closed)))))))
+                        (and (restore VM)
+                             (global VM (bytes "*home-directory*") Empty)
+                             (objects.set VM Name Entry))
+                          (finish VM Out Program Closed)
+                        true (do (abandon VM Out) #vm.cleared))))))
 
 (define executable {(handle storage.state) --> usize --> usize --> boolean --> usize}
   VM Path Entry Closed ->

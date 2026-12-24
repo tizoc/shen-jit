@@ -474,12 +474,12 @@
                       true 0)
       (storage.unlock VM Index)))
 
-(define set {(handle state) --> usize --> usize --> usize}
+(define set {(handle state) --> usize --> usize --> boolean}
   VM X Y ->
     (let I (objects.global-index X)
          K (if (= I 0) (number VM X) I)
-      (if (= K 0) (objects.oom VM)
-          (do (vm.store (storage.base VM #space.globals) K Y) Y))))
+      (if (= K 0) (do (objects.oom VM) false)
+          (do (vm.store (storage.base VM #space.globals) K Y) true))))
 
 \\ The worker has released the group lock, but may still be returning
 \\ through its callback. Join before recycling a record or unloading code.

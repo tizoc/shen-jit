@@ -143,13 +143,13 @@
   VM I ->
     (let K (wrap+ #group.constants (shl I 1))
          V (isolates.tag VM (wrap+ K 1))
-      (and (or (= V #vm.cleared) (= (objects.set VM (isolates.tag VM K) V) V))
+      (and (or (= V #vm.cleared) (objects.set VM (isolates.tag VM K) V))
            (constants VM (wrap+ I 1)))))
 
 (define set {(handle state) --> (slice u8) --> usize --> boolean}
   VM Name X -> (and (not (= X #vm.cleared))
                     (let S (objects.lookup VM Name)
-                      (or (= S #vm.cleared) (= (objects.set VM S X) X)))))
+                      (or (= S #vm.cleared) (objects.set VM S X)))))
 
 (define stream {(handle state) --> usize --> usize --> usize}
   VM Kind Field ->
