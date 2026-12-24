@@ -153,7 +153,7 @@ and allocate private scratch tables on demand.
 
 On Linux ARM64 in Docker on the M3 Max, the launcher waiting for input
 used 234.46 GiB of virtual space (8.8 MiB resident), down from 516.33 GiB
-at 270af476. The C launcher used 234.19 GiB (6.2 MiB resident). One
+at 29e594c7. The C launcher used 234.19 GiB (6.2 MiB resident). One
 blocked worker added 25.39 GiB, down from 153.26 GiB, against 25.26 GiB
 for C. With a 256 MiB heap limit the launcher used 43.21 GiB and a worker
 added 2.14 GiB. The embedded host returned to 64 mappings after 51 open
