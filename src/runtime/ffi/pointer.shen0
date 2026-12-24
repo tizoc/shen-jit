@@ -176,13 +176,11 @@
                       (wrap+ (base A) I) (wrap+ (base B) J) N 0 0 0))
         0))
 
-(define name {(span u8) --> usize --> usize --> usize}
-  B S I ->
-    (if (or (= I 40) (= I (data.size S)) (= (objects.byte S I) 0)) (wrap+ 10 I)
-        (let K (wrap+ 10 I)
-          (if (< K (length B))
-              (do (put-byte B K (u8.truncate-usize (objects.byte S I))) (name B S (wrap+ I 1)))
-              K))))
+(define name {(span u8) --> usize --> usize --> usize --> usize}
+  B K S I ->
+    (if (or (= I 40) (= I (data.size S)) (= (objects.byte S I) 0) (>= K (length B))) K
+        (do (put-byte B K (u8.truncate-usize (objects.byte S I)))
+            (name B (wrap+ K 1) S (wrap+ I 1)))))
 
 (define hex-digit {(span u8) --> usize --> usize --> usize}
   B I X ->
@@ -192,12 +190,10 @@
           (do (put-byte B K (u8.truncate-usize (wrap+ Digit (if (< Digit 10) 48 87)))) (wrap+ K 1))
           K)))
 
-(define text {(handle state) --> usize --> usize}
-  VM A ->
-    (let B (stack-bytes 72)
-         _ (message.text B 0 (bytes "#<pointer ") 0)
-         N (name B (data.get (data.get A #value.pointer.kind) #value.sym.name) 0)
+(define text {(span u8) --> usize --> usize --> usize}
+  B P A ->
+    (let N (name B (message.text B P (bytes "#<pointer ") 0)
+                 (data.get (data.get A #value.pointer.kind) #value.sym.name) 0)
          K (message.text B N (bytes " 0x") 0)
          End (hex-digit B K (base A))
-         Size (message.text B End (bytes ">") 0)
-      (objects.prefix VM (read-only B) Size)))
+      (message.text B End (bytes ">") 0)))

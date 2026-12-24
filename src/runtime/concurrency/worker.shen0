@@ -223,10 +223,16 @@
           (round VM Run)
           0)))
 
-(define error {(handle state) --> usize}
+(define reason {(handle state) --> usize}
   VM ->
     (let X (state.exception VM)
-         Message (if (primitives.is? X #type.exception) (message.exception VM X) X)
+      (if (primitives.is? X #type.exception) (message.exception VM X) X)))
+
+\\ Without room for the message, the error is then "out of memory".
+(define error {(handle state) --> usize}
+  VM ->
+    (let Text (reason VM)
+         Message (if (= Text #vm.cleared) (reason VM) Text)
       (if (primitives.is? Message #type.string)
           (let N (value.words (vm.load (value.ptr Message) 0))
                Copy (isolates.allocate VM N)
@@ -238,7 +244,9 @@
             (do (closed.error (bytes "shen-jit: isolate: "))
                 (report.show Message)
                 (if (primitives.is? (state.trace VM) #type.vector)
-                    (do (report.show (trace.text VM Message)) (closed.error (bytes "c#10;")))
+                    (let Trace (trace.text VM Message)
+                      (do (if (primitives.is? Trace #type.string) (report.show Trace) 0)
+                          (closed.error (bytes "c#10;"))))
                     (if NL 0 (closed.error (bytes "c#10;"))))
                 Reason))
           (do (closed.error (bytes "shen-jit: isolate failedc#10;"))

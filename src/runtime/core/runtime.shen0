@@ -28,7 +28,7 @@
   (export alloc arity bump call close error helper make note open own push quiet? raise
           raise-root request-bits request-mask request-shift reserve-stack rt-arguments
           rt-stack-margin unsupported unwind window)
-  (import data emit foreign heap isolates jit message numbers objects outgoing profile sites
+  (import data emit foreign heap isolates jit message objects outgoing profile sites
           (storage state space) stubs trace (value vm tag code exc) worker))
 
 \\ Native execution owns one adapter frame. FP and HP are addresses
@@ -237,10 +237,10 @@
                Given (state.count VM)
                I (heap.minimum (message.string B 0 (value.sym.name (value.sym.make (value.ptr Name))) 0) 64)
                J (message.text B I (bytes ": expected ") 0)
-               K (message.string B J (numbers.str VM (shl N 2)) 0)
+               K (message.number B J N)
                L (if (= N 1) (message.text B K (bytes " argument, got ") 0)
                      (message.text B K (bytes " arguments, got ") 0))
-               End (message.string B L (numbers.str VM (shl Given 2)) 0)
+               End (message.number B L Given)
                S (objects.prefix VM (read-only B) End)
             (if (= S #vm.cleared) S (raise VM S))))))
 

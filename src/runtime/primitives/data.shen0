@@ -260,54 +260,93 @@
            true (address VM Id A B)))
 
 (namespace message
-  (export copy exception message raise string template text)
-  (import binary data heap objects primitives runtime (storage state space)
+  (export atom copy exception message number raise string template text)
+  (import binary data heap objects pointer primitives runtime (storage state space)
           (value vm type exc)))
 
-\\ Match prims.c's bounded rendering of the offending value. Each
-\\ descent emits at least one delimiter before recursing, so 61 roots
-\\ cover even a cycle. Numeric and atom formatting may collect.
+\\ Match prims.c's bounded rendering of the offending value. Nothing
+\\ here allocates, as memory may be what the message is about. A piece
+\\ that does not fit ends past the buffer.
 (constant show-limit 60)
 
-(define text {(span u8) --> usize --> (slice u8) --> usize --> usize}
-  B P S I ->
-    (cases (>= I (length S)) P
+(define part {(span u8) --> usize --> (slice u8) --> usize --> usize --> usize}
+  B P S I N ->
+    (cases (or (>= I N) (>= I (length S))) P
            (>= P (length B)) (wrap+ P 1)
            true (do (put-byte B P (at S I))
-                    (text B (wrap+ P 1) S (wrap+ I 1)))))
+                    (part B (wrap+ P 1) S (wrap+ I 1) N))))
+
+(define text {(span u8) --> usize --> (slice u8) --> usize --> usize}
+  B P S I -> (part B P S I (length S)))
 
 (define string {(span u8) --> usize --> usize --> usize --> usize}
   B P S I ->
-    (cases (= S #vm.cleared) P
-           (>= I (data.size S)) P
+    (cases (>= I (data.size S)) P
            (>= P (length B)) (wrap+ P 1)
            true (do (put-byte B P (u8.truncate-usize (objects.byte S I)))
                     (string B (wrap+ P 1) S (wrap+ I 1)))))
 
-(define list {(handle state) --> (span u8) --> usize --> usize --> usize --> usize}
-  VM B P Root X ->
-    (do (vm.store Root 0 X)
-        (let End (value VM B P (heap.after Root 1) (data.get X 0))
-             Tail (data.get (vm.load Root 0) 1)
-          (cases (> End #show-limit) End
-                 (= Tail #vm.nil) End
-                 (= (value.tag Tail) #value.tag.pair)
-                   (list VM B (text B End (bytes " ") 0) Root Tail)
-                 true (value VM B (text B End (bytes " | ") 0) Root Tail)))))
+(define number {(span u8) --> usize --> usize --> usize}
+  B P N ->
+    (let I (if (< N 10) P (number B P (quot N 10)))
+      (if (>= I (length B)) (wrap+ I 1)
+          (do (put-byte B I (u8.truncate-usize (wrap+ 48 (rem N 10))))
+              (wrap+ I 1)))))
+
+(define integer {(span u8) --> usize --> usize --> usize}
+  B P X -> (if (> (shr X 63) 0)
+               (number B (text B P (bytes "-") 0) (shr (wrap- (usize.of 0) X) 2))
+               (number B P (shr X 2))))
+
+(define float {(span u8) --> usize --> usize --> usize}
+  B P X ->
+    (let D (stack-bytes 32)
+         N (linux.format (u64.bits-usize (vm.load (value.ptr X) #value.float.value)) D)
+      (if (> N 0) (part B P (read-only D) 0 (usize.from-u32 (u32.bits-i32 N)))
+          (text B P (bytes "#<value>") 0))))
+
+\\ Everything but symbols and strings, as str spells it.
+(define atom {(span u8) --> usize --> usize --> usize}
+  B P X ->
+    (cases (= X #vm.nil) (text B P (bytes "()") 0)
+           (= X #vm.true) (text B P (bytes "true") 0)
+           (= X #vm.false) (text B P (bytes "false") 0)
+           (value.fix? X) (integer B P X)
+           (primitives.is? X #type.float) (float B P X)
+           (= (bit-and X 255) #value.vm-pvar-tag) (number B (text B P (bytes "Var") 0) (shr X 8))
+           (= (value.tag X) #value.tag.pair) (text B P (bytes "#<pair>") 0)
+           (= (value.tag X) #value.tag.proc) (text B P (bytes "#<procedure>") 0)
+           (primitives.is? X #type.vector) (text B P (bytes "#<absvector>") 0)
+           (primitives.is? X #type.stream) (text B P (bytes "#<stream>") 0)
+           (primitives.is? X #type.bytes) (text B P (bytes "#<bytes>") 0)
+           (primitives.is? X #type.pointer) (pointer.text B P X)
+           (primitives.is? X #type.exception) (text B P (bytes "#<exception>") 0)
+           true (text B P (bytes "#<value>") 0)))
+
+\\ Each descent writes at least one delimiter first, so the limit on
+\\ the text also ends a cycle.
+(define list {(handle state) --> (span u8) --> usize --> usize --> usize}
+  VM B P X ->
+    (let End (value VM B P (data.get X 0))
+         Tail (data.get X 1)
+      (cases (> End #show-limit) End
+             (= Tail #vm.nil) End
+             (= (value.tag Tail) #value.tag.pair) (list VM B (text B End (bytes " ") 0) Tail)
+             true (value VM B (text B End (bytes " | ") 0) Tail))))
 
 (define fields {(handle state) --> (span u8) --> usize --> usize --> usize --> usize --> boolean --> usize}
-  VM B P Root I End Vector ->
+  VM B P V I End Vector ->
     (if (or (>= I End) (> P #show-limit)) P
-        (let X (data.get (vm.load Root 0) I)
+        (let X (data.get V I)
              Next (if (and Vector (= X (state.fail VM)))
                       (text B P (bytes "...") 0)
-                      (value VM B P (heap.after Root 1) X))
+                      (value VM B P X))
              J (wrap+ I 1)
           (fields VM B (if (< J End) (text B Next (bytes " ") 0) Next)
-                  Root J End Vector))))
+                  V J End Vector))))
 
-(define vector {(handle state) --> (span u8) --> usize --> usize --> usize --> usize}
-  VM B P Root X ->
+(define vector {(handle state) --> (span u8) --> usize --> usize --> usize}
+  VM B P X ->
     (let N (data.size X)
          H (if (> N 0) (data.get X 1) #vm.nil)
          Tuple (and (= N 3) (objects.name? H (bytes "shen.tuple")))
@@ -315,25 +354,23 @@
          Start (cases Tuple (text B P (bytes "(@p ") 0)
                       Vector (text B P (bytes "<") 0)
                       true (text B P (bytes "<<") 0))
-         _ (vm.store Root 0 X)
-         End (fields VM B Start Root (if (or Vector Tuple) 2 1)
+         End (fields VM B Start X (if (or Vector Tuple) 2 1)
                      (if Vector (wrap+ 2 (shr H 2)) (wrap+ N 1)) Vector)
       (cases Tuple (text B End (bytes ")") 0)
              Vector (text B End (bytes ">") 0)
              true (text B End (bytes ">>") 0))))
 
-(define value {(handle state) --> (span u8) --> usize --> usize --> usize --> usize}
-  VM B P Root X ->
+(define value {(handle state) --> (span u8) --> usize --> usize --> usize}
+  VM B P X ->
     (cases (> P #show-limit) P
            (= X #vm.nil) (text B P (bytes "[]") 0)
            (= (value.tag X) #value.tag.pair)
-             (let End (list VM B (text B P (bytes "[") 0) Root X)
-               (text B End (bytes "]") 0))
-           (primitives.is? X #type.vector) (vector VM B P Root X)
+             (text B (list VM B (text B P (bytes "[") 0) X) (bytes "]") 0)
+           (primitives.is? X #type.vector) (vector VM B P X)
            (primitives.is? X #type.string)
-             (let End (string B (text B P (bytes "c#34;") 0) X 0)
-               (text B End (bytes "c#34;") 0))
-           true (string B P (binary.str VM X) 0)))
+             (text B (string B (text B P (bytes "c#34;") 0) X 0) (bytes "c#34;") 0)
+           (= (value.tag X) #value.tag.symbol) (string B P (data.get X #value.sym.name) 0)
+           true (atom B P X)))
 
 (define copy {usize --> usize --> (slice u8) --> usize --> usize --> usize}
   S P B I N ->
@@ -410,19 +447,18 @@
       (if (= Value #vm.cleared) (vm.load P #exc.message)
           (let I (storage.used VM #space.roots)
                Root (storage.address VM #space.roots I)
-            (if (storage.roots VM #space.roots (wrap+ I #show-limit 2))
+            (if (storage.ensure VM #space.roots (wrap+ I 1))
                 (let _ (vm.store Root 0 X)
                      B (stack-bytes 60)
-                     End (value VM B 0 (heap.after Root 1) Value)
-                     Text (vm.load (value.ptr (vm.load Root 0)) #exc.message)
+                     End (value VM B 0 Value)
+                     Text (vm.load P #exc.message)
                      N (heap.minimum (data.size Text) 180)
                      At (placeholder Text 0 N)
                      K (if (> End #show-limit) 63 End)
                      Size (if (= At N) (wrap+ N K 1) (wrap- (wrap+ N K) 2))
-                     R (objects.new VM #type.string Size)
+                     R (with-roots VM I 1 (objects.new VM #type.string Size))
                      A (value.ptr (vm.load Root 0))
                      S (vm.load A #exc.message)
-                     _ (storage.publish VM #space.roots I)
                   (if (= R #vm.cleared) R
                       (let _ (binary.transfer VM R 0 S 0 At)
                            _ (when (= At N) (objects.put R At 32))

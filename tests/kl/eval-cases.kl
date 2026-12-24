@@ -345,6 +345,7 @@ bytes, in place of ~S in the message."
 (value msg-range (defun msg-range (N Acc) (if (= N 0) Acc (msg-range (- N 1) (cons N Acc)))))
 (value "[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23... is not a number" (trap-error (+ (msg-range 40 ()) 1) (lambda E (error-to-string E))))
 (value "<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<... is not a number" (trap-error (let V (absvector 1) (do (address-> V 0 V) (+ V 1))) (lambda E (error-to-string E))))
+(value "[true Var5 -1.5 #<procedure> #<stream> #<bytes> #<exception>... is not a number" (trap-error (+ (cons true (cons (shen-jit.pvar 5) (cons -1.5 (cons (lambda X X) (cons (value *stoutput*) (cons (shen-jit.bytes 3) (cons (trap-error (simple-error "a") (lambda E E)) ()))))))) 1) (lambda E (error-to-string E))))
 (error "undefined function msg-missing" (msg-missing 1))
 (value (after-tab x) (compile (lambda X (shen.<s-exprs> X)) (shen.str->bytes "\\ comment	after-tab x")))
 (value (x 12) (compile (lambda X (shen.<s-exprs> X)) (shen.str->bytes "\\ comment

@@ -489,9 +489,9 @@
          I (message.text B 0 (bytes "foreign: ") 0)
          J (message.string B I (data.get (desc.library D) #value.sym.name) 0)
          K (message.text B J (bytes " was built for Shen C API ") 0)
-         L (message.string B K (numbers.str VM (shl (usize.from-u32 (u32.bits-i32 Version)) 2)) 0)
+         L (message.number B K (usize.from-u32 (u32.bits-i32 Version)))
          M (message.text B L (bytes ", and this runtime's is ") 0)
-         N (message.string B M (numbers.str VM (shl #api.version 2)) 0)
+         N (message.number B M #api.version)
          End (message.text B N (bytes ": build it again") 0)
       (refuse VM (read-only B) End)))
 

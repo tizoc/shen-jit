@@ -110,32 +110,14 @@
               (objects.put S (wrap+ N 1) 34)
               S))))
 
-(define variable {(handle state) --> usize --> usize}
-  VM N ->
-    (let Size (wrap+ 3 (numbers.digits N))
-         S (objects.new VM #type.string Size)
-      (if (= S #vm.cleared) S
-          (do (vm.store (value.ptr S) 1 (hex "726156"))
-              (numbers.write S N (wrap- Size 1))
-              S))))
-
 (define str {(handle state) --> usize --> usize}
   VM A ->
-    (cases (= A #vm.nil) (objects.string (state.base VM) (bytes "()"))
-           (= A #vm.true) (objects.string (state.base VM) (bytes "true"))
-           (= A #vm.false) (objects.string (state.base VM) (bytes "false"))
-           (= (value.tag A) #tag.symbol) (data.get A #value.sym.name)
+    (cases (= (value.tag A) #tag.symbol) (data.get A #value.sym.name)
            (data.number? A) (numbers.str VM A)
            (primitives.is? A #type.string) (quote VM (data.size A))
-           (= (bit-and A 255) #value.vm-pvar-tag) (variable VM (shr A 8))
-           (= (value.tag A) #tag.pair) (objects.string (state.base VM) (bytes "#<pair>"))
-           (= (value.tag A) #tag.proc) (objects.string (state.base VM) (bytes "#<procedure>"))
-           (primitives.is? A #type.vector) (objects.string (state.base VM) (bytes "#<absvector>"))
-           (primitives.is? A #type.stream) (objects.string (state.base VM) (bytes "#<stream>"))
-           (primitives.is? A #type.bytes) (objects.string (state.base VM) (bytes "#<bytes>"))
-           (primitives.is? A #type.pointer) (pointer.text VM A)
-           (primitives.is? A #type.exception) (objects.string (state.base VM) (bytes "#<exception>"))
-           true (objects.string (state.base VM) (bytes "#<value>"))))
+           true (let B (stack-bytes 72)
+                     N (message.atom B 0 A)
+                  (objects.prefix VM (read-only B) N))))
 
 (define range? {usize --> usize --> usize --> boolean}
   X Index N -> (and (value.fix? Index) (<= (shr Index 2) (pointer.size X))

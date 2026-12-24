@@ -50,6 +50,11 @@ All notable changes to this project are documented in this file. The format is b
   exception instead of raising `[]`.
 - Calling a missing C function when no memory is left for the error's text
   now raises `out of memory`. The program could end with an empty error.
+- Errors for a wrong number of arguments, for a library built for another
+  version of the C API, or that show an offending value no longer lose a
+  number or the value when memory runs out.
+- An isolate that ends with its heap full always prints a reason. It could
+  print only "isolate failed", or a stray "?" after the error.
 
 ## [0.21] - 2026-12-17
 
