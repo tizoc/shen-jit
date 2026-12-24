@@ -270,12 +270,9 @@
         true)
   E _ P ->
     (let Id (vm.load P 2)
-         _ (if (= Id #prim.value) (lower.quiet E) (usize.of 0))
          N (vm.load P 3)
-         Stub (if (or (= Id #prim.get-address) (= Id #prim.set-address))
-                  (usize.of #state.bounds) #state.primitive)
       (and (lower.args (build.base E) P 0 N)
-           (> (lower.request E Stub Id N) 0))))
+           (> (lower.request E (lower.failing Id) Id N) 0))))
 
 (define emit-cold {(handle build) --> (handle cold) --> boolean}
   E P ->

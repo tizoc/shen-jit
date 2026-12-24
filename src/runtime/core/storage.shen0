@@ -40,7 +40,7 @@
   (invalid-index : value) (templates : value) (trace : value) (dead : value)
   fp max-frame stress semispace large-raw fault rejection native-sweep collections
   compile-stub foreign-stub stdin stdout stderr
-  emit adapter primitive bounds alloc arity unwind count
+  emit adapter primitive bounds raise quiet alloc arity unwind count
   (raw-fp : slots) word-stub stack-max stack-end high compiled native-bytes
   unsupported raised caught retired unindexed sealing file-sweep
   private-count floor trace-base site free-site api free-box deleted-box

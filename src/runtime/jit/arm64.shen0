@@ -287,7 +287,9 @@
       #machine.v-andnot -> (three H (hex "4E601C00") A B D)
       _ -> (machine.fail H)))
 
-\\ A contiguous mask uses the 64-bit logical-immediate encoding.
+\\ A contiguous mask uses the 64-bit logical-immediate encoding, and
+\\ so does one with the sign bit above it, which is one bit longer and
+\\ rotated right by one.
 \\ Fall back to a materialized mask for noncontiguous patterns.
 (define ones {usize --> usize --> usize}
   0 N -> N
@@ -304,6 +306,9 @@
              (= X 255) (two H (wrap+ Base 7168) R S)
              (and (> X 0) (> (wrap+ X 1) 0) (= (bit-and X (wrap+ X 1)) 0))
                (two H (wrap+ Base (shl (ones (shr X 1) 0) 10)) R S)
+             (and (= (shr X 63) 1) (> (wrap+ X 1) 0)
+                  (= (shr (bit-and X (wrap+ X 1)) 63) 1) (= (shl (bit-and X (wrap+ X 1)) 1) 0))
+               (two H (wrap+ Base 65536 (shl (ones (shr (shl X 1) 1) 0) 10)) R S)
              true (do (imm H 16 X)
                       (three H (if Test (hex "EA000000") (hex "8A000000")) R S 16)))))
 
