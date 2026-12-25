@@ -1145,3 +1145,15 @@ Wall time of loads against 0.21, medians of 30 alternating runs:
 Startup did not change. Testing for a permanent object before looking up its
 copy gained nothing, nor did leaving out the lookup of the source file that a
 definition comes from.
+
+## Equal-sized Linux ARM64 builders and runners (2026-12-25)
+
+Cross-building the contracts branch on the M3 Max, the dynamic runner
+had 262,996 bytes of code and the builder 318,232. Both fit before the
+same 64 KiB boundary, so each file occupied 458,820 bytes. The static
+pair also tied at 393,316 bytes. The release packer rejected both pairs
+before trying to encode them.
+
+Allow equal file sizes in the packers and readers. Keep the bound on
+the runner, require the records to be smaller than the runner and
+verify the reconstructed bytes against the checksum.

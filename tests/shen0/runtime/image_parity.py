@@ -65,9 +65,12 @@ def failures(root, exe):
         assert (result.returncode, result.stdout, result.stderr) == (1, b"", expected), (name, options, result)
 
 
-def prefix(root, exe, image):
+def prefix(root, exe, image, equal_size):
     runner = native(exe)
+    # Keep the two files distinct even when page padding equalizes their sizes.
     base = runner + b"builder"
+    if equal_size:
+        runner += b"buildeR"
     packed = release(base, runner)
     trailer = image.read_bytes()
     source = executable(root/"stacked", packed + trailer * 2)
@@ -143,7 +146,8 @@ if __name__ == "__main__":
     exe = Path(sys.argv[1] if len(sys.argv) > 1 else "build/shen0-native").resolve()
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        prefix(root, exe, Path("build/legacy/c-shen-jit.img"))
+        for equal_size in (False, True):
+            prefix(root, exe, Path("build/legacy/c-shen-jit.img"), equal_size)
         launcher(root, exe)
         failures(root, exe)
         concurrent(root, exe)

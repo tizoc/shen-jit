@@ -95,8 +95,8 @@
   Base Runner Path ->
     (let Size (shen-jit.bytes-length Base)
          N (shen-jit.bytes-length Runner)
-         _ (if (and (> N 0) (< N Size) (<= Size 2147483647)) true
-               (simple-error "pack-runtime: expected a nonempty runner smaller than the builder"))
+         _ (if (and (> N 0) (<= N Size) (<= Size 2147483647)) true
+               (simple-error "pack-runtime: expected a nonempty runner no larger than the builder"))
          P (multiplier)
          Next (shen-jit.bytes (* 4 Size))
          Heads (index Base P (shen-jit.bytes 4194304) Next 0)

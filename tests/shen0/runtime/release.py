@@ -70,7 +70,7 @@ def check(work, static=False):
     for byte in closed:
         digest = ((digest ^ byte) * 16777619) & 0xffffffff
     if (magic != b"SJRT-END" or full != len(base) or records + 24 != len(delta)
-            or size != len(closed) or not 0 < records < size < full or digest != checksum):
+            or size != len(closed) or not 0 < records < size <= full or digest != checksum):
         raise ValueError("unexpected closed runner delta footer")
 
     with TemporaryDirectory() as directory:
