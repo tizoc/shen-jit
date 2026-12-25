@@ -518,6 +518,8 @@ to an initializer. The body is in tail position. The compiler expands
 ### Checked jump tables
 
 `define-table` declares a unary function with an integer argument.
+It accepts only an unlabelled signature without contract blocks.
+For labels or contracts, use `define` with a `jump-table` body.
 Use `(jump-table Selector Clauses...)` inside an expression to access
 other arguments and local bindings. The selector is evaluated once.
 Its type must be clear from the expression, as in a `let` initializer.
@@ -773,9 +775,10 @@ The result of `pick` must stay within both input lifetimes. Bind it to
 a local and guard its own length before indexing it. A guard on just
 one input is insufficient unless both inputs have the same proved range.
 
-A direct helper can require its caller to prove a bound or a nonzero
-divisor. Write one or more predicates in a single `{requires ...}` block
-after the signature. It can come before or after `{borrows ...}`.
+A direct helper can require its caller to prove a bound, a nonzero
+divisor or membership in a finite set. Write one or more predicates
+in a single `{requires ...}` block after the signature. It can come
+before or after `{borrows ...}`.
 
 ```shen
 (define byte-at {B : (slice u8) --> I : usize --> u8}
@@ -790,9 +793,9 @@ after the signature. It can come before or after `{borrows ...}`.
   X Y -> (quot X Y))
 ```
 
-Each predicate names input labels. The supported forms are
-`(< I (length B))` for a `usize` index and a slice or span, and
-`(not (= D 0))` or `(> D 0)` for `u8`, `u16`, `u32`, `u64` or `usize`.
+Each predicate names input labels. Use `(< I (length B))` for a `usize`
+index and a slice or span. For `u8`, `u16`, `u32`, `u64` or `usize`, use
+`(not (= D 0))`, `(> D 0)` or `(one-of D K ...)` as described below.
 Every call, including a recursive one, must prove all predicates for its
 actual arguments. A guard on a different view or a previous read of a
 mutable field is insufficient. Bind the read once and guard that local.
@@ -834,6 +837,49 @@ tail call can also discharge a matching guarantee. Facts do not transfer
 to another call or a fresh read of a field. Concrete callbacks and C
 exports can guarantee results without imposing any precondition. Callback
 templates cannot declare guarantees. No runtime assertion is emitted.
+
+Both blocks accept `(one-of X K ...)` on an unsigned integer label.
+Supply one or more distinct, exact integer literals.
+Each literal must fit the type of X. The order of the alternatives
+does not matter. For example, a function returning either 2 or 4 can
+supply a helper that also accepts 1 and 8.
+
+```shen
+(define width {boolean --> N : usize}
+  {ensures (one-of N 2 4)}
+  Small -> (if Small 2 4))
+
+(define count {usize --> N : usize --> usize}
+  {requires (one-of N 1 2 4 8)}
+  Size N -> (quot Size N))
+
+(define fields {usize --> boolean --> usize}
+  Size Small -> (let N (width Small) (count Size N)))
+```
+
+A literal, a local tested equal to a literal, or a known subset proves
+membership. A set excluding zero also proves that the value is safe
+as an unsigned divisor. The contract emits no membership test.
+
+An unsigned expression can carry a finite set through `+`, `-`, `*`,
+`wrap+`, `wrap-` or `wrap*` with a literal on either side. For example,
+the image format stores a four- or eight-byte name reference followed by 16
+bytes of metadata per symbol.
+
+```shen
+(define symbol-count {usize --> Width : usize --> usize}
+  {requires (one-of Width 4 8)}
+  Bytes W -> (let Stride (wrap+ W 16) (quot Bytes Stride)))
+```
+
+The possible strides are 20 and 24. The same facts can discharge
+`requires` or `ensures` predicates. Bind a call result before doing
+arithmetic on its guarantee. Each arithmetic step needs a literal
+operand. The checker neither combines two variable sets nor intersects
+multiple facts. It computes at the operand width, so `(wrap+ X 1)`
+on a `u8` in `{1, 255}` can yield zero. Checked arithmetic still traps
+on overflow. Its proof conservatively includes the wrapped outcomes
+even for inputs that would trap.
 
 An arena loan may also delegate to an earlier checked definition.
 For example, given a value record document with a usize source field,

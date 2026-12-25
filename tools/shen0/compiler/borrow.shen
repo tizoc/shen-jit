@@ -1,7 +1,8 @@
 (shen.x.namespace shen0
   (import struct defstruct)
   (use shen-jit)
-  (externals [borrows nonzero dispatch ref add arena argument array-view at binary bound branch byte bytes eq fixed fl< fl>
+  (externals [borrows nonzero one-of dispatch ref add sub mul checked-add checked-sub checked-mul
+              arena argument array-view at binary bound branch byte bytes eq fixed fl< fl>
               forward ge gt i32 image into le literal local lt pair pool put-byte put-i32 put-usize
               read-only result.t scratch separate seq size skip sle slice slt span static sys
               sys.expect sys.len sys.payload sys.span tagged u8 usize variant whole wide])
@@ -87,6 +88,7 @@
 (define identity
   [local _ X] Env -> (key (assoc X Env))
   [wide H L] _ -> [wide H L]
+  [literal N] _ -> [literal N]
   _ _ -> [])
 
 (define key
@@ -269,15 +271,25 @@
   le false -> true
   _ _ -> false)
 
+(define integer-literal?
+  [literal _] -> true
+  [wide _ _] -> true
+  _ -> false)
+
 (define fact
   [binary boolean eq P [literal 0]] Truth Env Ds -> (fact P (not Truth) Env Ds)
+  [binary T eq [local T X] N] true Env _ ->
+    [[one-of (key (assoc X Env)) [N]] | Env]
+    where (and (contract-integer? T) (integer-literal? N))
+  [binary T eq N [local T X]] true Env Ds ->
+    (fact [binary T eq [local T X] N] true Env Ds) where (integer-literal? N)
   [binary T Op [local T X] Zero] Truth Env _ ->
     [[nonzero (key (assoc X Env))] | Env]
     where (and (excludes-zero? Op Truth) (element? Zero [[literal 0] [wide 0 0]])
                (element? T (integers)) (not (signed? T)))
   [binary T Op Zero [local T X]] Truth Env Ds ->
-    (fact [binary T (if (= Op lt) gt eq) [local T X] Zero] Truth Env Ds)
-    where (and (element? Op [lt eq]) (element? Zero [[literal 0] [wide 0 0]]))
+    (fact [binary T (cases (= Op lt) gt (= Op ge) le true eq) [local T X] Zero] Truth Env Ds)
+    where (and (element? Op [lt ge eq]) (element? Zero [[literal 0] [wide 0 0]]))
   [binary usize Op I [size B]] Truth Env Ds ->
     (let Index (identity I Env)
          Range (extent (loan B Env Ds))
@@ -293,6 +305,42 @@
   I [[[] I _] | _] -> true
   I [_ | Rest] -> (room? I Rest))
 
+\\ Map a single set through a literal operation. Unknown operands produce
+\\ no fact. Never multiply set sizes or evaluate a source expression.
+\\ Checked operations agree with wrapping ones on every normal return.
+\\ Overflow checks stay in the IR, even if a wrapped value is in the set.
+(define known-set
+  Key _ -> [Key] where (integer-literal? Key)
+  Key [[one-of Key Ns] | _] -> Ns
+  Key [_ | Rest] -> (known-set Key Rest)
+  _ [] -> [])
+
+(define finite-values
+  [binary T Op A B] Env ->
+    (let F (if (element? Op [add sub mul]) Op (unwrap-op Op))
+      (cases (integer-literal? B) (map (/. N (compute T F N B)) (finite-values A Env))
+             (integer-literal? A) (map (/. N (compute T F A N)) (finite-values B Env))
+             true []))
+    where (and (element? Op [add sub mul checked-add checked-sub checked-mul]) (contract-integer? T))
+  [local _ X] Env -> (known-set (key (assoc X Env)) Env)
+  E _ -> [E] where (integer-literal? E)
+  _ _ -> [])
+
+(define arithmetic-facts
+  E Key Env ->
+    (let Ns (finite-values E Env)
+      (if (= Ns []) Env [[one-of Key Ns] | Env])))
+
+\\ A single known set must suffice. A common member is no proof that
+\\ every possible value is allowed.
+(define set-proves?
+  _ _ [] -> false
+  Key nonzero [[one-of Key Ns] | _] -> true
+    where (not (or (element? [literal 0] Ns) (element? [wide 0 0] Ns)))
+  Key Allowed [[one-of Key Ns] | _] -> true
+    where (and (cons? Allowed) (= [] (difference Ns Allowed)))
+  Key Goal [_ | Rest] -> (set-proves? Key Goal Rest))
+
 (define fixed-index?
   [wide 0 I] [fixed _ N] -> (< I N)
   _ _ -> false)
@@ -302,7 +350,8 @@
 (define direct-proof?
   [at Key Range] Env -> (or (fixed-index? Key Range) (element? [[] Key Range] Env))
   [add Key] Env -> (room? Key Env)
-  [nonzero Key] Env -> (element? [nonzero Key] Env)
+  [nonzero Key] Env -> (or (element? [nonzero Key] Env) (set-proves? Key nonzero Env))
+  [one-of Key Ns] Env -> (or (element? Key Ns) (set-proves? Key Ns Env))
   _ _ -> false)
 
 (define proved?
@@ -314,6 +363,9 @@
 (define scalar-proved?
   [nonzero] [literal N] _ _ _ -> (not (= N 0))
   [nonzero] [wide H L] _ _ _ -> (not (= [H L] [0 0]))
+  [Op | Rest] [binary T F A B] [] Env Ctx ->
+    (let Key (length Env)
+      (proved? [Op Key | Rest] (arithmetic-facts [binary T F A B] Key Env) Ctx))
   _ _ [] _ _ -> false
   [Op | Rest] _ Key Env Ctx -> (proved? [Op Key | Rest] Env Ctx))
 
@@ -349,6 +401,7 @@
   _ _ _ -> [])
 
 (define result-facts
+  [binary T Op A B] Key Env _ -> (arithmetic-facts [binary T Op A B] Key Env)
   [call F Args] Key Env Ctx ->
     (let Entry (assoc F (program.summaries (checker.program Ctx)))
       (if (= Entry []) Env (instantiate-result (tl Entry) Key Args Env (checker.definitions Ctx))))
@@ -376,6 +429,7 @@
     (let Ds (checker.definitions Ctx)
       (do (check-returns Goals A Params (facts (assumptions P true []) Env Ds) Ctx)
           (check-returns Goals B Params (facts (assumptions P false []) Env Ds) Ctx)))
+  Goals [dispatch _ _ _ Body] Params Env Ctx -> (check-returns Goals Body Params Env Ctx)
   Goals [seq _ E] Params Env Ctx -> (check-returns Goals E Params Env Ctx)
   Goals [bind X T V E] Params Env Ctx ->
     (check-returns Goals E Params (bind-value X T V Env Ctx) Ctx)

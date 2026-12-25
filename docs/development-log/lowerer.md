@@ -1232,3 +1232,94 @@ the same scalar proof and fact representation. View bounds still need
 different ranges at entry and return. Compared with the direct return
 checker on an Apple M3 Max running macOS, the unsigned macOS ARM64
 builder matched all 360848 bytes with the same source ID.
+
+## Check finite sets of Shen/0 field widths (2026-12-25)
+
+A positive width could still send a three-byte write to the eight-byte
+fallback. The decimal reader needs three-byte reads. Writes accept only
+1, 2, 4 and 8. Express those sets with `one-of` and prove a call from a
+literal or a known subset. The JIT also handles 16-byte vector operations.
+Keep that case in the general width helper and give the scalar path a
+separate field width. The checker rejected both a planted three-byte
+write and passing the general width to the scalar write.
+
+On an Apple M3 Max running macOS, compared with direct nonzero width
+contracts, all 20 runtime images matched with the runtime sources,
+source ID and payload held fixed. With the width split, stripped builder
+code grew by 24 bytes on macOS and Linux ARM64 and 17 bytes on Linux and
+Windows x86-64. Padding absorbed the difference on all four targets.
+
+## Apply finite sets to alignment, encodings and image widths (2026-12-25)
+
+Constrain the alignment request at both the JIT emitter and the two
+encoders. Their mask tests assume a power of two. The x86-64 helpers
+also declare the REX flag combinations and SSE prefixes they accept.
+The saved-image width selector promises four or eight bytes. Its
+callers still validate the input file. On an Apple M3 Max with macOS,
+all 20 runtime images matched the build with field-width contracts
+alone, using the same source ID and payload.
+
+## Derive finite sets through literal arithmetic (2026-12-25)
+
+The image reader computed the stride of a symbol record from its
+offset width but chose between two literal divisions for the length
+check. Use the stride for both. The checker can now derive 20 or 24
+from the width of 4 or 8 plus 16. Map a single finite set through a
+literal addition, subtraction or multiplication. Reuse the lowerer's
+integer evaluator so narrow wraparound and wide products agree.
+A checked operation still traps on overflow. The proof may include
+extra values for those paths.
+
+On an Apple M3 Max with macOS, compared with the runtime after applying
+the alignment, encoding and image-width contracts, the checker alone
+preserved all 20 images with a shared source ID and payload. Using the
+computed stride reduced stripped builder code by 24 bytes on macOS and
+Linux ARM64 and 26 bytes on Linux and Windows x86-64. These differences
+were entirely in the image section reader. File sizes stayed fixed.
+
+## Rejected rewriting Shen/0 contracts as SMT facts (2026-12-25)
+
+Tried passing checked `requires` and `ensures` to optional `--smt`
+lowering after source admission. Seed the path with the original
+formal names and types, ignoring ABI padding. For a direct call that
+survives inlining, resolve view arguments before the result binding
+shadows them. Give the result its fresh local identity. Translate
+index bounds and unsigned positivity to inequalities and finite sets
+to a disjunction of equalities. Skip the entire set if `atom` cannot
+represent a member. Dropping just that alternative would strengthen
+the premise. An unsigned wide literal with a nonzero high half was
+enough to exercise this case.
+
+Kept the 24-entry path limit, budget of 256 and `smt.check-proof`
+on the counterexample query. Compiled 29 small cases for Linux ARM64
+and x86-64, including shadowing across types, overflow, wrong views
+and the path limit. Proving a returned index in range saved 16 and
+9 bytes respectively. Checked addition, subtraction and multiplication
+also lost checks. Forcing proof rejection restored the bytes emitted
+without SMT in the accepted examples.
+
+On an Apple M3 Max running macOS, compared with the contracts compiler
+after allowing equal-sized runners, all 12 stripped builders and runners
+matched byte for byte with the same source ID. These covered Linux
+ARM64 and x86-64, dynamic and static, macOS ARM64 and Windows x86-64.
+Median wall time for 20 alternating pairs of fresh compiler processes
+after two warmup pairs was 674 vs 673 ms for the Linux ARM64 builder
+and 688 vs 687 ms for Linux x86-64. The differences were within run
+variation.
+
+Tried three changes separately. Figures are extra stripped builder
+code bytes over the existing wrapping arithmetic, ARM64 then x86-64.
+
+| Linux runtime change | Existing SMT pass | With contracts |
+| --- | ---: | ---: |
+| Checked alignment mask subtraction | 16 / 14 | 0 / 0 |
+| Checked image stride addition | 16 / 11 | 16 / 11 |
+| Bind widths before three checked JIT limit additions | 72 / 54 | 32 / 26 |
+
+The alignment masks reproduced the existing bytes. Inlining had
+already removed the call to `image.width`, so the stride check stayed.
+The prototype added 89 lines and removed 16 across six compiler files.
+It avoided new path entries for unrelated functions but still walked
+their call graph rows to find affected callers. Keep the existing
+pass. Revisit if real callers repeatedly check a returned index or
+perform checked arithmetic on bounded inputs.

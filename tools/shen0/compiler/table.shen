@@ -46,6 +46,8 @@
           [Lo Last (difference (table-range Lo Hi) Seen)])))
 
 (define table-plan
+  [_ { | Rest] -> (error "define-table does not accept labels or contracts, use define with jump-table")
+    where (or (element? : Rest) (element? { Rest))
   [_ { T --> _ } | Body] -> (table-groups T Body) where (element? T (integers))
   _ -> (error "define-table requires a single integer argument"))
 

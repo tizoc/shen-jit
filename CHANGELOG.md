@@ -7,6 +7,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Shen/0 accepts `one-of` in `requires` and `ensures` for finite sets of
+  unsigned integers. A known subset can satisfy a wider contract.
+  Addition, subtraction and multiplication with a literal propagate
+  those sets, including wraparound at the declared width.
 - Shen/0 functions can guarantee an in-range index or a nonzero unsigned
   result with `{ensures ...}`. A direct caller can use the bound result
   without repeating the guard.

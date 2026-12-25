@@ -46,7 +46,8 @@
          (= (read-le64 B (wrap+ P 112)) (checksum 0))))
 
 \\ The section lengths determine the symbol record stride.
-(define width {usize --> usize --> usize}
+(define width {usize --> usize --> N : usize}
+  {ensures (one-of N 4 8)}
   Program Heap -> (if (or (> Program #storage.gib-words) (> Heap #storage.gib-words)) 8 4))
 
 (define sections? {(slice u8) --> (ref saved) --> usize --> boolean}
@@ -61,7 +62,7 @@
          Globals (read-le64 B (wrap+ P 88))
          Left (wrap- (saved.end S) (wrap+ P 120))
       (and (= (bit-and Words 3) 0)
-           (<= Count (if (= Width 8) (quot Left 24) (quot Left 20)))
+           (<= Count (quot Left Stride))
            (<= Program (shr Left 3))
            (<= Heap (shr Left 3))
            (<= (read-le64 B (wrap+ P 96)) Count)

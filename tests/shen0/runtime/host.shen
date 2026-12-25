@@ -96,6 +96,13 @@
 (host-check.proofs "(define positive {usize --> R : usize}
                       {ensures (> R 0)} N -> (if (= N 0) 1 N))" "cannot prove ensures")
 
+(host-check.proofs "(define width {usize --> N : usize}
+                      {ensures (one-of N 1 2)} X -> 1)" "cannot prove ensures")
+
+(host-check.proofs "(define stride {W : usize --> S : usize}
+                      {requires (one-of W 4 8)} {ensures (one-of S 20 24)}
+                      W -> (wrap+ W 16))" "cannot prove ensures")
+
 (host-check.proofs "(define copy {(slice u8) --> (slice u8)}
                       [] -> []
                       [X | T] -> [X | (copy T)])" "type error in copy: unproved byte access")

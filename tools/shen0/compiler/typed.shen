@@ -3,7 +3,7 @@
   (externals [handle sys.layout define-table jump-table mutable arena arena-record arena-words stack-record ref at bytes closed defstruct err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
               i64 i8 inc into let-constant let-ok main ok pre.array pre.bind pre.destination pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.record pre.sequence-into pre.success put-byte
-              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires ensures nonzero static sequence
+              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires ensures one-of nonzero static sequence
               skip slice span stack-bytes stack-i32 u16 u32 u64 u8 usize usize.inc word.t
               write-bytes])
   (export typed)
@@ -77,12 +77,23 @@
                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))
       (append (decl Site (table-form Rest) Vs) [Plan]))
   Site [define F { | Rest] Vs ->
-    (trap-error (signature-labels F Rest 1 [] [] Site Vs)
-                (/. E (error "~S: ~A" (site Site) (error-to-string E))))
+    (let Header (trap-error (signature-labels F Rest 1 [] [] Site)
+                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))
+      (labelled-decl Header Vs))
     where (or (element? : Rest) (element? { Rest))
   Site Form Vs ->
-    (let Pair (if (poly? Form) (syntax-site Site Form) [Site Form])
+    (let Pair (expand-body Site Form)
       (typed-decl (hd Pair) (nth 2 Pair) Vs)))
+
+(define expand-body
+  Site Form -> (if (poly? Form) (syntax-site Site Form) [Site Form]))
+
+(define labelled-decl
+  [Site Form B Info] Vs ->
+    (let Pair (expand-body Site Form)
+         Input (nth 2 Pair)
+      (trap-error (attach-contracts (definition (shen.typetable Input) (hd Pair) Input Vs B) Info)
+                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))))
 
 (define typed-decl
   Site [define F { [slice u8] --> [slice u8] } [] | Rest] Vs ->
@@ -97,25 +108,22 @@
 \\ Labels belong to the signature, independently of clause patterns.
 \\ Keep ordinary definitions on the original reader path.
 (define signature-labels
-  main [--> | More] 1 [] [] Site Vs ->
-    (signature-labels main More 1 [] [-->] Site Vs)
-  F [X : T Sep | More] K Names Rev Site Vs ->
-    (signature-labels F [T Sep | More] K [[X K T] | Names] Rev Site Vs)
+  main [--> | More] 1 [] [] Site ->
+    (signature-labels main More 1 [] [-->] Site)
+  F [X : T Sep | More] K Names Rev Site ->
+    (signature-labels F [T Sep | More] K [[X K T] | Names] Rev Site)
     where (and (variable? X) (= [] (assoc X Names)) (element? Sep [--> }]))
-  _ [X : | _] _ _ _ _ _ -> (error "invalid or duplicate signature label ~S" X)
-  F [T --> | More] K Names Rev Site Vs ->
-    (signature-labels F More (+ K 1) Names [--> T | Rev] Site Vs)
-  F [T } | More] K Names Rev Site Vs ->
+  _ [X : | _] _ _ _ _ -> (error "invalid or duplicate signature label ~S" X)
+  F [T --> | More] K Names Rev Site ->
+    (signature-labels F More (+ K 1) Names [--> T | Rev] Site)
+  F [T } | More] K Names Rev Site ->
     (let Header (append [define F {] (reverse [} T | Rev]))
          Parts (contracts More Names K [] [])
          Body (nth 3 Parts)
          Form (append Header Body)
          Source (header-site Site (length Header) (length Body))
-         Pair (if (poly? Form) (syntax-site Source Form) [Source Form])
-         Input (nth 2 Pair)
-         D (definition (shen.typetable Input) (hd Pair) Input Vs (hd Parts))
-      (attach-contracts D (nth 2 Parts)))
-  _ _ _ _ _ _ _ -> (error "expected a flat native signature"))
+      [Source Form (hd Parts) (nth 2 Parts)])
+  _ _ _ _ _ _ -> (error "expected a flat native signature"))
 
 (define contract-block
   [} | Body] Rev -> [(reverse Rev) Body]
@@ -157,7 +165,11 @@
   _ [< X [length B]] -> [X [at B]]
   _ [not [= X 0]] -> [X [nonzero]]
   _ [> X 0] -> [X [nonzero]]
+  _ [one-of X | Ns] -> [X [one-of Ns]]
   Op P -> (error "unsupported ~A predicate ~S" Op P))
+
+(define contract-integer?
+  T -> (element? T [u8 u16 u32 u64 usize]))
 
 (define check-property
   [at B] T Op Names K ->
@@ -165,9 +177,19 @@
       (if (and (= T usize) (data-view? (nth 2 View)))
           [at (hd View)]
           (error "~A needs a usize index and a slice or span input" Op)))
-  [nonzero] T _ _ _ -> [nonzero] where (element? T [u8 u16 u32 u64 usize])
+  [one-of []] _ _ _ _ -> (error "one-of needs at least one literal")
+  [one-of Ns] T _ _ _ -> [one-of (alternatives T Ns)] where (contract-integer? T)
+  [one-of _] _ _ _ _ -> (error "one-of needs an unsigned integer")
+  [nonzero] T _ _ _ -> [nonzero] where (contract-integer? T)
   _ _ requires _ _ -> (error "requires needs an unsigned divisor")
   _ _ ensures _ _ -> (error "ensures needs an unsigned result"))
+
+\\ Use the same checked literal representation as the operands, including
+\\ both halves of a wide value.
+(define alternatives
+  _ [] -> []
+  T [N | Ns] -> (error "duplicate one-of literal ~S" N) where (element? N Ns)
+  T [N | Ns] -> [(constant T N) | (alternatives T Ns)])
 
 (define attach-contracts
   D [] -> D

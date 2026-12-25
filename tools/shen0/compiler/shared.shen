@@ -38,7 +38,8 @@
   [] _ _ Exports -> Exports
   [[Site [c-export Name F]] | Rest] Ds Trusted Exports ->
     (let S (machine.bytes (if (string? Name) Name (str Name)))
-         D (unrestricted (assoc F Ds))
+         D (trap-error (unrestricted (assoc F Ds))
+             (/. E (error "~S: ~A" (site Site) (error-to-string E))))
          _ (if (c-name? S true) true (error "~S: invalid C name ~S" (site Site) Name))
          _ (if (and (cons? D) (not (element? F Trusted))
                     (> (nth 2 D) 0) (<= (nth 2 D) 6) (c-signature? (nth 3 D) (nth 2 D)))

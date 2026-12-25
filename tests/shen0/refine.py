@@ -105,8 +105,10 @@ def declarations(root):
   Out Input -> (do (into Out (map (fn bump) Input)) 0))""" + MAIN,
           b"needs a direct call")
     src, dest = root / "entry.shen", root / "entry"
-    src.write_text('(c-export "half" half)' + unary)
-    host(NEW, "shared.shen", "linux-arm64", src, dest, reject=b"needs a direct call")
+    export = '(c-export "half" half)'
+    src.write_text(unary + export)
+    report = host(NEW, "shared.shen", "linux-arm64", src, dest, reject=b"needs a direct call")
+    assert bytes(src) in report and f" 2 {len(unary)} {len(unary + export)}]".encode() in report, report
     src.write_text("(linux ffi)" + unary +
                    "(define main {i32 --> usize --> i32} N P -> (do (ffi.callback (fn half)) 0))")
     host(NEW, "compile.shen", "--unsafe", "linux-arm64", src, dest, reject=b"needs a direct call")
@@ -200,11 +202,158 @@ def returns(root):
 (define main {i32 --> i32} N -> (i32.truncate-usize (apply (usize.of 42) (fn positive))))""")
 
 
+def contract_scope(root):
+    # A global constant with the same spelling must not silently change the contract.
+    scoped = """(constant w4 3)
+(namespace field (export width)
+  (constant w4 4)
+  (define width {W : usize --> R : usize}
+    {requires (one-of W #w4 8)} {ensures (one-of R #w4 8)}
+    X -> X))
+(define main {i32 --> i32} N -> (if (= (field.width 4) 4) 42 0))"""
+    check(root, scoped)
+    check(root, scoped.replace("field.width 4", "field.width 3"), b"cannot prove field.width requires")
+
+    imported = """(namespace widths (export w4 tag) (constant w4 4) (enum tag zero one))
+(namespace app (import (widths w4 tag))
+  (define width {W : usize --> R : usize}
+    {requires (one-of W #w4 #tag.one)} {ensures (one-of R #tag.one #w4)}
+    X -> X))""" + MAIN
+    check(root, imported)
+    qualified = imported.replace("(import (widths w4 tag))", "").replace(
+        "#w4", "#widths.w4").replace("#tag.one", "#widths.tag.one")
+    check(root, qualified, b"import widths")
+    check(root, qualified.replace("export w4 tag", "export tag"), b"private to widths")
+
+
+def contract_sites(root):
+    code = "(define f {D : usize --> usize} {requires (> D 0)} D -> (hex))"
+    report = check(root, code + MAIN, b"expected (hex Digits)")
+    start = code.index("(hex)")
+    assert report.count(b'["') == 1 and f" 1 {start} {start + 5}]".encode() in report, report
+
+    broken = code.replace("0)}", "0)").replace("(hex)", "D")
+    prefix = "(namespace app "
+    report = check(root, prefix + broken + ")" + MAIN, b"unterminated contract")
+    assert f" 1 {len(prefix)} {len(prefix + broken)}]".encode() in report, report
+
+
+def table_returns(root):
+    code = """(define w {usize --> R : usize} {ensures (one-of R 1 2 4)}
+  X -> (jump-table X 0 -> 1 1 -> 2 _ -> 4))"""
+    check(root, code + """(define main {i32 --> i32}
+  N -> (let D (w 1) (i32.truncate-usize (quot 84 D))))""")
+    check(root, code.replace("1 -> 2", "1 -> 3") + MAIN, b"cannot prove ensures")
+    check(root, code.replace("_ -> 4", "_ -> 5") + MAIN, b"cannot prove ensures")
+    check(root, """(define w {usize --> R : usize} {ensures (> R 0)}
+  X -> (jump-table X 1 -> X 0 -> 1 _ -> 4))""" + MAIN)
+
+
+def finite_sets(root):
+    # A narrow result meets a wider precondition. Both imply nonzero.
+    code = """(namespace field (export width)
+(define width {boolean --> N : usize}
+  {ensures (one-of N 4 2)}
+  true -> 2
+  false -> 4))
+(define use {N : usize --> usize}
+  {requires (one-of N 1 2 3 4 8)}
+  X -> (quot 84 X))
+(define main {i32 --> i32} N ->
+  (let W (field.width true) D W (i32.truncate-usize (use D))))"""
+    check(root, code)
+    check(root, code.replace("(use D)", "(quot 84 D)"))
+    check(root, code.replace("(use D)", "(use 2)"))
+    check(root, code.replace("(use D)", "(use 16)"), b"cannot prove use requires")
+    check(root, code.replace("false -> 4", "false -> 8"), b"cannot prove ensures")
+    check(root, code.replace("N 4 2", "N 16 4 2"), b"cannot prove use requires")
+    check(root, code.replace("N 4 2", "N 0 4 2").replace("(use D)", "(quot 84 D)"),
+          b"unproved divisor")
+    check(root, code.replace("N 1 2 3 4 8", "N 0 1 2 3 4 8"), b"unproved divisor")
+    check(root, code.replace("D W", "D (usize.of 16)"), b"cannot prove use requires")
+    check(root, code.replace("D W", "D (wrap+ W 8)"), b"cannot prove use requires")
+    check(root, code.replace("N 4 2", "N 4 2 2"), b"duplicate one-of")
+    check(root, code.replace("N 4 2", "N"), b"at least one literal")
+    check(root, code.replace("N 4 2", "N 4 -1"), b"exact usize literal")
+    check(root, code.replace("N 4 2", "N 4 (wrap+ 1 1)"), b"exact usize literal")
+    check(root, code.replace("usize", "i32"), b"unsigned integer")
+
+    guarded = """(define checked {N : usize --> usize}
+  {requires (one-of N 1 2)} D -> (quot 84 D))
+(define guard {usize --> usize}
+  D -> (if (= D 2) (checked D) 0))
+(define main {i32 --> i32} N -> (i32.truncate-usize (guard 2)))"""
+    check(root, guarded)
+    check(root, guarded.replace("(= D 2)", "(= 2 D)"))
+    check(root, guarded.replace("(= D 2)", "(= D 3)"), b"cannot prove checked")
+    check(root, guarded.replace("(= D 2)", "(not (= D 2))"), b"cannot prove checked")
+
+    forward = """(define relay {X : u8 --> R : u8}
+  {requires (one-of X 0 255)} {ensures (one-of R 255 42 0)}
+  X -> (let Y X Y))"""
+    check(root, forward + MAIN)
+    check(root, forward.replace("255 42 0", "255 42") + MAIN, b"cannot prove ensures")
+    check(root, forward.replace("X 0 255", "X 0 256") + MAIN, b"exact u8 literal")
+    check(root, forward.replace("(one-of X 0 255)", "(> X 0)") + MAIN, b"cannot prove ensures")
+    wide = """(define large {u64 --> R : u64}
+  {ensures (one-of R 4294967297)} _ -> 4294967297)"""
+    check(root, wide + MAIN)
+    check(root, wide.replace("-> 4294967297)", "-> 1)") + MAIN, b"cannot prove ensures")
+
+
+def finite_arithmetic(root):
+    code = """(define width {boolean --> W : usize}
+  {ensures (one-of W 4 8)} Small -> (if Small 4 8))
+(define records {usize --> S : usize --> usize}
+  {requires (one-of S 20 24)} Bytes Stride -> (quot Bytes Stride))
+(define count {boolean --> usize}
+  Small -> (let W (width Small) S (wrap+ W 16) (records 840 S)))
+(define main {i32 --> i32} N ->
+  (if (= (count false) 35) (i32.truncate-usize (count true)) 0))"""
+    check(root, code)
+    check(root, code.replace("(records 840 S)", "(quot 840 S)"))
+    check(root, code.replace("(records 840 S)", "(records 840 (+ 16 W))"))
+    check(root, code.replace("20 24", "20 25"), b"cannot prove records")
+    check(root, code.replace("(wrap+ W 16)", "(wrap- 8 W)").replace("(records 840 S)", "(quot 840 S)"),
+          b"unproved divisor")
+    check(root, code.replace("(width Small) S", "(width Small) W (usize.of 3) S"), b"cannot prove records")
+
+    # Both operand orders, exact machine wrap and aliasing through nested expressions.
+    for t, values, expression, results in [
+            ("u8", "1 255", "(wrap+ X 1)", "2 0"),
+            ("u16", "1 2", "(wrap- 1 X)", "0 65535"),
+            ("u32", "1 2147483649", "(wrap* X 2)", "2"),
+            ("u64", "4294967296 2", "(wrap* 4294967296 X)", "0 8589934592"),
+            ("usize", "4 8", "(+ (* X 2) 4)", "12 20"),
+            ("usize", "4 8", "(let Y X Z (- 24 Y) (wrap+ 1 Z))", "17 21")]:
+        fn = f"""(define derive {{X : {t} --> R : {t}}}
+  {{requires (one-of X {values})}} {{ensures (one-of R {results})}}
+  X -> {expression})"""
+        check(root, fn + MAIN)
+        check(root, fn.replace(f"one-of R {results}", "one-of R 42") + MAIN, b"cannot prove ensures")
+
+    # A field read or a second variable supplies no literal operand.
+    check(root, """(defstruct box (n : usize))
+(mutable box)
+(define stale {(ref box) --> R : usize}
+  {ensures (one-of R 20 24)}
+  B -> (if (= (box.n B) 4) (do (box.n-> B 3) (wrap+ (box.n B) 16)) 24))""" + MAIN,
+          b"cannot prove ensures")
+    check(root, """(define two {X : usize --> Y : usize --> R : usize}
+  {requires (one-of X 1 2) (one-of Y 3 4)} {ensures (one-of R 4 5 6)}
+  X Y -> (wrap+ X Y))""" + MAIN, b"cannot prove ensures")
+
+
 def run():
     with TemporaryDirectory() as tmp:
         calls(Path(tmp))
         declarations(Path(tmp))
         returns(Path(tmp))
+        contract_scope(Path(tmp))
+        contract_sites(Path(tmp))
+        table_returns(Path(tmp))
+        finite_sets(Path(tmp))
+        finite_arithmetic(Path(tmp))
 
 
 if __name__ == "__main__":
