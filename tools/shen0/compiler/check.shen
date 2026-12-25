@@ -97,7 +97,7 @@
   X -> literal where (shen-jit.fixnum? X)
   [if _ X Y] -> (stronger (evidence X) (evidence Y))
   [Op _ X] -> (evidence X) where (element? Op [do pre.discard])
-  [let _ _ X] -> (evidence X)
+  [Op _ _ X] -> (evidence X) where (element? Op [let jump-table])
   [F X Y] -> (stronger (evidence X) (evidence Y)) where (element? F (arithmetic))
   [F X _] -> (stronger word (evidence X)) where (element? F [rotl rotr])
   [F X _] -> (evidence X) where (element? F [shl shr])

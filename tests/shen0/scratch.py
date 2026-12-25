@@ -36,6 +36,12 @@ def run():
         check("(let V (let A (stack-i32 1) (read-only A)) N)", b"stack view")
         check("(let A (stack-i32 1) (main N))", b"self tail transfer")
 
+        # ARM64 reaches slots up to 32,752 bytes above the stack pointer.
+        for bindings, reject in [(120, None), (121, b"stack slot beyond ARM64's 32 KiB range")]:
+            source.write_text("(define main {i32 --> i32} N -> " + "(let A (stack-bytes 256) " * bindings
+                              + "N" + ")" * (bindings + 1))
+            host(NEW, "compile.shen", "linux-arm64", source, image, reject=reject)
+
         # One unaligned word ends exactly at the end of the view.
         # Both operands run once in order. The index expression updates
         # a byte through the writable alias before the load.

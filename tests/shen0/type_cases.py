@@ -35,6 +35,18 @@ def records(root):
                (= (point.y C) 2) (= (pre.get trace n) 21) (= N 1))
           (wrap+ (point.x C) 2)
           0)))""")
+    # A record or result local carries no loan into a join.
+    for local, a, b in [("(: point x <- N y <- 1)", "R", "(: point x <- 2 y <- 2)"),
+                        ("(half N)", "R", "(half 2)")]:
+        check(root, """(defstruct point (x : i32) (y : u8))
+(value point)
+(define half {i32 --> (result.t (i32 * i32))} N -> (if (= N 2) (err 1) (ok N)))
+(define size {(slice u8) --> i32 --> usize}
+  S N -> (let R %s
+              V (let W (if (= N 1) %s %s) S)
+           (length V)))
+(define main {i32 --> i32}
+  N -> (if (= (size (bytes "abc") N) 3) 42 0))""" % (local, a, b))
     for fields, reason in [("y <- 256 x <- 1", b"exact u8 literal"),
                            ("z <- 2 x <- 1", b"invalid field labels")]:
         constructor = f"(: point {fields})"
@@ -48,12 +60,15 @@ def operators(root):
     check(root, main + """(if (and (< -1 (i8.of 0)) (<= (u8.of 255) 255)
                (> (i32.of 2) 1) (>= 255 (u8.of 255))
                (= (rotl 1 N) (word.of 2))
-               (= (shl (u8.of 1) 7) 128))
+               (= (shl (u8.of 1) 7) 128)
+               (< (jump-table N 0 -> 1 _ -> 2) (wrap+ N 2))
+               (= (wrap+ (jump-table N 0 -> 1 _ -> 2) 1) (type 3 i32)))
           (wrap+ 40 2)
           0))""")
     for op in ("<", "<=", ">", ">="):
         check(root, main + f"(if ({op} 2 1) N 0))", f"ambiguous {op},".encode())
     check(root, main + "(if (> (if true 2 3) 1) N 0))", b"ambiguous >,")
+    check(root, main + "(if (> (jump-table N 0 -> 2 _ -> 3) 1) N 0))", b"ambiguous >,")
     check(root, main + "(if (< (u8.of 1) (i8.of 2)) N 0))", b"type error")
     check(root, main + "(do (shr 1 N) 0))", b"ambiguous shr,")
 

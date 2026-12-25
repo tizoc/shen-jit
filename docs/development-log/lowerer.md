@@ -1010,3 +1010,15 @@ Older, and in the C runtime too, 256 curried applications or lambdas were
 refused, since the lowerer joined them in one call or entry with more
 arguments than the instruction holds. Join only what fits. Loading
 `http/server` and `datalog` took 0.998 and 1.008 of the time before.
+
+## Three Shen/0 programs refused for the wrong reason (2026-12-25)
+
+- An if that returns a record or result local, inside a let that yields a
+  view, met a missing clause in `join-loans` and stopped at Shen's
+  interactive prompt. Give such locals no evidence, which can only make a
+  later check refuse.
+- A jump table of literals compared with a typed value was called
+  ambiguous. Look at its final body, as for if and let.
+- An ARM64 function whose stack slots pass 32 KiB was refused as
+  "displacement out of range". Name the limit. Address arithmetic for
+  larger frames is not worth its code.
