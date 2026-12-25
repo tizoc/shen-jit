@@ -225,6 +225,8 @@
   \\ inline there (inline-at), so that code no correct run reaches stays small.
   Scope [simple-error X] -> (shen-jit.lower.prim simple-error [(cold Scope X)])
       where (not (element? simple-error Scope))
+  \\ The kernel compares with (intern ";") and the like at each token it parses.
+  Scope [intern S] -> [const (intern S)] where (and (string? S) (empty? (intersection [intern (intern S)] Scope)))
   Scope [F | Args] -> (norm-named Scope F Args)
   Scope X -> [var X] where (element? X Scope)
   \\ Values with no literal syntax (absvectors, closures, streams) can reach
