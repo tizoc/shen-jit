@@ -843,6 +843,10 @@ heap. Each region can grow to the effective heap limit, up to 64 GiB. Two gaps o
 plus 64 KiB separate the regions. A worker uses the smaller of the builder's limit and
 8 GiB per region. These reservations consume virtual address space. Physical memory depends
 on the pages touched. A smaller heap leaves the capacities of unrelated tables unchanged.
+If an explicit initial semispace is too large to reserve or make writable,
+image restore retries at the larger of 32 MiB and five times the moving
+image data. The first allocation window fits the writable prefix. The
+heap can still grow up to the limit or the reservation, whichever is smaller.
 
 The heap, the VM block and program space use the same virtual-memory operations
 in `src/runtime/core/storage.shen0` and `heap.shen0` to reserve address space,

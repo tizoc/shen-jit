@@ -30,6 +30,20 @@ with TemporaryDirectory() as tmp:
     assert status in (-signal.SIGBUS, -signal.SIGSEGV), status
 
     prefix = guarded.split("(define launch.storage-run")[0]
+    # Simulate a host that can reserve less than the requested initial
+    # semispace. The first allocation window must fit the backed prefix.
+    small = """(define launch.storage-run {(handle storage.state) --> i32}
+      VM -> (do (storage.state.semispace-> VM 32768)
+                (if (and (storage.map-heap VM 16384 4096)
+                         (> (heap.restore VM 1024 4096) 0)
+                         (= (storage.state.maximum VM) 16384)
+                         (= (storage.state.capacity VM) 5120)
+                         (= (storage.state.limit-hp VM)
+                            (storage.address VM #storage.space.area 4096))
+                         (= (heap.restore VM 20000 4096) 0)) 0 1)))"""
+    fixture.compile_guest(exe, prefix + small, True)
+    subprocess.run([exe], check=True, timeout=10)
+
     # Reject overflow in the header, page rounding and guard addition.
     limits = """(define launch.storage-run {(handle storage.state) --> i32}
       VM -> (let Top (shl (usize.of 1) 61)
