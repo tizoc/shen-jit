@@ -153,7 +153,7 @@
   [variant 1 pair V] Env Ds -> (loan V Env Ds)
   [variant 0 _ _] _ _ -> [[] 0 [] []]
   [call [into _] [[pair Dest] | _]] Env Ds -> (prefix-loan (loan Dest Env Ds))
-  [bytes _] _ _ -> [image 0 [] [static]]
+  [bytes S] _ _ -> [image 0 [fixed image (shen-jit.bytes-length S)] [static]]
   [array-view At N] _ _ -> [[static At] 0 [fixed [static At] N] [static]]
   [Op B _ _] Env Ds -> (loan B Env Ds) where (put? Op)
   [seq _ E] Env Ds -> (loan E Env Ds)
@@ -174,10 +174,10 @@
 \\ Only a checked whole-view contract forwards the range. Calls
 \\ still use logical argument positions before the trailing ABI dummy.
 (define call-loan
-  [_ 2 [[arena u8] --> [_ --> [slice u8]]] _ _ [borrows 1]] [[pair A] | _] Env Ds ->
+  [_ 2 [[arena u8] --> [_ --> [slice u8]]] _ _ [borrows 1] | _] [[pair A] | _] Env Ds ->
     (arena-loan (loan A Env Ds))
-  [_ _ _ _ _ [borrows static]] _ _ _ -> [[] 0 [] [static]]
-  [_ _ Sig _ _ [borrows | Ks]] Args Env Ds ->
+  [_ _ _ _ _ [borrows static] | _] _ _ _ -> [[] 0 [] [static]]
+  [_ _ Sig _ _ [borrows | Ks] | _] Args Env Ds ->
     (let Loan (argument-loans Ks Args Env Ds)
       (if (= (result Sig) (into-type)) (prefix-loan Loan) Loan))
   _ _ _ _ -> [[] [] [] []])
@@ -192,34 +192,34 @@
 (define earlier-loan?
   _ _ [] -> false
   F _ [[F | _] | _] -> false
-  _ G [[G 2 [[arena u8] --> [_ --> [slice u8]]] _ _ [borrows 1]] | _] -> true
+  _ G [[G 2 [[arena u8] --> [_ --> [slice u8]]] _ _ [borrows 1] | _] | _] -> true
   F G [_ | More] -> (earlier-loan? F G More))
 
 (define check-owner
   \\ Only the checked descriptor of an immutable buffer can lend
   \\ its initialized payload. No caller can name the sys operations.
-  [_ 2 [[arena u8] --> [usize --> [slice u8]]] _ _ [borrows 1]]
+  [_ 2 [[arena u8] --> [usize --> [slice u8]]] _ _ [borrows 1] | _]
   [bind D usize Lookup Result] [[H usize] [A [arena u8]]] _ -> skip
     where (= [Lookup Result]
              [[call sys.expect [[pair [local pair A]] [usize [local usize H]] [usize [wide 0 4]]]]
                [branch [binary usize eq [local usize D] [wide 0 0]] [bytes ""]
                  [sys sys.span [pair [call sys.payload [[usize [local usize D]]]]
                                      [call sys.len [[usize [local usize D]]]]]]]])
-  [F 2 [[arena u8] --> [_ --> [slice u8]]] _ _ [borrows 1]]
+  [F 2 [[arena u8] --> [_ --> [slice u8]]] _ _ [borrows 1] | _]
   [call G [[pair [local pair A]] | _]] [_ [A [arena u8]]] Ds -> skip
     where (earlier-loan? F G Ds)
-  [_ 2 [[arena u8] --> [_ --> [slice u8]]] _ _ [borrows 1]] _ _ _ ->
+  [_ 2 [[arena u8] --> [_ --> [slice u8]]] _ _ [borrows 1] | _] _ _ _ ->
     (error "cannot prove result borrows a sealed buffer")
-  [_ _ _ _ _ [borrows static]] E Env Ds ->
+  [_ _ _ _ _ [borrows static] | _] E Env Ds ->
     (check-origins (loan E Env Ds) [static])
-  [_ N Sig _ _ [borrows K]] E Env Ds ->
+  [_ N Sig _ _ [borrows K] | _] E Env Ds ->
     (let Expected (local-loan (nth (+ 1 (- N K)) Env))
          Actual (loan E Env Ds)
          Prefix (= (result Sig) (into-type))
       (if (if Prefix (= (prefix-loan Expected) (prefix-loan Actual)) (= Expected Actual))
           skip
           (error "cannot prove result borrows argument ~A on every return" K)))
-  [_ N _ _ _ [borrows | Ks]] E Env Ds ->
+  [_ N _ _ _ [borrows | Ks] | _] E Env Ds ->
     (check-origins (loan E Env Ds) (map (/. K (hd (nth (+ 1 (- N K)) Env))) Ks))
   _ _ _ _ -> (error "missing borrows contract"))
 
@@ -305,6 +305,29 @@
   [wide H L] _ _ -> (not (= [H L] [0 0]))
   [local T X] Env Ctx -> (proved? [nonzero (key (assoc X Env))] Env Ctx)
   _ _ _ -> false)
+
+\\ Parameters are in source order, before ABI padding. Seed only
+\\ lexical facts, keeping the parameter list intact for loan checks.
+(define assume-inputs
+  [] _ Env -> Env
+  [[[at I B] _] | More] Params Env ->
+    (assume-inputs More Params [[[] (hd (nth I Params)) [whole (hd (nth B Params))]] | Env])
+  [[[nonzero D] _] | More] Params Env ->
+    (assume-inputs More Params [[nonzero (hd (nth D Params))] | Env]))
+
+(define prove-inputs
+  [] _ _ _ _ -> skip
+  [[Goal P] | More] F Args Env Ctx ->
+    (if (input-proved? Goal Args Env Ctx)
+        (prove-inputs More F Args Env Ctx)
+        (error "cannot prove ~A requires ~S" F P)))
+
+(define input-proved?
+  [at I B] Args Env Ctx ->
+    (let Key (identity (nth 2 (nth I Args)) Env)
+         Range (extent (loan (nth 2 (nth B Args)) Env (checker.definitions Ctx)))
+      (proved? [at Key Range] Env Ctx))
+  [nonzero D] Args Env Ctx -> (safe-divisor? (nth 2 (nth D Args)) Env Ctx))
 
 (define checked-index
   T B I Env Ctx ->

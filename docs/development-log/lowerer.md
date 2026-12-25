@@ -1189,3 +1189,19 @@ compilations with the same host and SMT took a median 625 ms of CPU
 time before these changes and 628 ms after, including the two changed
 clients. The median paired change was +0.8%. This is a rough check
 under some background load, too close to establish a speed difference.
+
+## Prove Shen/0 preconditions at direct calls (2026-12-25)
+
+A helper can use a caller's index guard or unsigned nonzero test.
+Resolve labels to argument positions once, seed the corresponding facts
+in the body and check every call with the existing proof provider.
+Reject uses that would lose the obligation, including callback captures
+and C exports. No predicate evaluator or SMT query is needed.
+
+On an Apple M3 Max running macOS, compared with the direct checker
+with named loans and guarded division, all 20 runtime images matched
+byte for byte with a shared source ID and payload. Tried extracting
+the byte read and widening conversion in four places in the object
+routines. The helper inlined at all four sites. Stripped builder code
+grew from 317572 to 317604 bytes on macOS ARM64 and from 335001 to
+335037 on Linux x86-64. Kept the four short expressions inline.

@@ -88,6 +88,11 @@
 (host-check.proofs "(define next {(slice u8) --> usize --> usize}
                       B I -> (if (< I (length B)) (usize.inc I) I))" "unproved usize.inc")
 
+(host-check.proofs "(define keep {B : (slice u8) --> I : usize --> usize}
+                      {requires (< I (length B))} B I -> I)
+                    (define caller {(slice u8) --> usize --> usize}
+                      B I -> (if (< I (length B)) (keep B I) 0))" "cannot prove keep requires")
+
 (host-check.proofs "(define copy {(slice u8) --> (slice u8)}
                       [] -> []
                       [X | T] -> [X | (copy T)])" "type error in copy: unproved byte access")

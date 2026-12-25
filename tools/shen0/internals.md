@@ -98,6 +98,16 @@ machine goals to this function. Only trusted compiler code can supply
 a provider. The [host tests](../../tests/shen0/runtime/host.shen)
 check that a failing provider leaves the next compilation unaffected.
 
+The header reader resolves `requires` labels to one-based parameter
+positions and keeps the source predicate for diagnostics. The body
+checker seeds lexical facts on the normalized parameters. At a direct
+call it uses the checked argument expressions before ABI padding to
+look up index identities, view extents and divisors. This reuses the
+same proof provider as a local access or division. Neither predicates
+nor extra argument evaluations enter the emitted code. Callback
+selection and foreign exports reject constrained targets because those
+edges carry no proof.
+
 ## From choose to ARM64
 
 [The source](examples/choose.shen0) has two definitions.

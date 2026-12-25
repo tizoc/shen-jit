@@ -3,7 +3,7 @@
   (externals [handle sys.layout define-table jump-table mutable arena arena-record arena-words stack-record ref at bytes closed defstruct err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
               i64 i8 inc into let-constant let-ok main ok pre.array pre.bind pre.destination pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.record pre.sequence-into pre.success put-byte
-              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows static sequence
+              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires nonzero static sequence
               skip slice span stack-bytes stack-i32 u16 u32 u64 u8 usize usize.inc word.t
               write-bytes])
   (export typed)
@@ -76,6 +76,10 @@
     (let Plan (trap-error (table-plan Rest)
                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))
       (append (decl Site (table-form Rest) Vs) [Plan]))
+  Site [define F { | Rest] Vs ->
+    (trap-error (signature-labels F Rest 1 [] [] Site Vs)
+                (/. E (error "~S: ~A" (site Site) (error-to-string E))))
+    where (or (element? : Rest) (element? { Rest))
   Site Form Vs ->
     (let Pair (if (poly? Form) (syntax-site Site Form) [Site Form])
       (typed-decl (hd Pair) (nth 2 Pair) Vs)))
@@ -87,33 +91,30 @@
          Form [define F { [slice u8] --> [slice u8] } [] | Rest]
       [F Arity (producer-type) Site Form (sequence-rule F [[] | Rest] Site)])
   Site Form Vs ->
-    (trap-error (read-header Site Form Vs)
+    (trap-error (definition (shen.typetable Form) Site Form Vs [])
                 (/. E (error "~S: ~A" (site Site) (error-to-string E)))))
 
 \\ Labels belong to the signature, independently of clause patterns.
 \\ Keep ordinary definitions on the original reader path.
-(define read-header
-  Site [define F { | Rest] Vs ->
-    (signature-labels F Rest 1 [] [] Site Vs)
-    where (or (element? : Rest) (element? { Rest))
-  Site Form Vs -> (definition (shen.typetable Form) Site Form Vs []))
-
 (define signature-labels
   main [--> | More] 1 [] [] Site Vs ->
     (signature-labels main More 1 [] [-->] Site Vs)
   F [X : T Sep | More] K Names Rev Site Vs ->
-    (signature-labels F [T Sep | More] K [[X K] | Names] Rev Site Vs)
+    (signature-labels F [T Sep | More] K [[X K T] | Names] Rev Site Vs)
     where (and (variable? X) (= [] (assoc X Names)) (element? Sep [--> }]))
   _ [X : | _] _ _ _ _ _ -> (error "invalid or duplicate signature label ~S" X)
   F [T --> | More] K Names Rev Site Vs ->
     (signature-labels F More (+ K 1) Names [--> T | Rev] Site Vs)
   F [T } | More] K Names Rev Site Vs ->
     (let Header (append [define F {] (reverse [} T | Rev]))
-         Parts (contracts More Names K [])
-         Body (nth 2 Parts)
+         Parts (contracts More Names K [] [])
+         Body (nth 3 Parts)
          Form (append Header Body)
          Source (header-site Site (length Header) (length Body))
-      (definition (shen.typetable Form) Source Form Vs (hd Parts)))
+         Pair (if (poly? Form) (syntax-site Source Form) [Source Form])
+         Input (nth 2 Pair)
+         D (definition (shen.typetable Input) (hd Pair) Input Vs (hd Parts))
+      (attach-requirements D (nth 2 Parts)))
   _ _ _ _ _ _ _ -> (error "expected a flat native signature"))
 
 (define contract-block
@@ -122,13 +123,57 @@
   [] _ -> (error "unterminated contract"))
 
 (define contracts
-  [{ borrows | More] Names K [] ->
+  [{ borrows | More] Names K [] R ->
     (let Block (contract-block More [])
          Ks (borrow-names (hd Block) Names K)
-      (contracts (nth 2 Block) Names K [[borrows | Ks]]))
-  [{] _ _ _ -> (error "unterminated contract")
-  [{ Op | _] _ _ _ -> (error "unknown or duplicate contract ~S" Op)
-  Body _ _ C -> [C Body])
+      (contracts (nth 2 Block) Names K [[borrows | Ks]] R))
+  [{ requires } | _] _ _ _ _ -> (error "requires needs a predicate")
+  [{ requires | More] Names K B [] ->
+    (let Block (contract-block More [])
+         Goals (map (/. P [(requirement P Names K) P]) (hd Block))
+      (contracts (nth 2 Block) Names K B Goals))
+  [{] _ _ _ _ -> (error "unterminated contract")
+  [{ Op | _] _ _ _ _ -> (error "unknown or duplicate contract ~S" Op)
+  Body _ _ B R -> [B R Body])
+
+\\ Resolve only parameter labels. Predicates never enter expression
+\\ expansion or code generation. Keep the original spelling for errors.
+(define required-input
+  X Names K -> (assoc X Names)
+    where (and (cons? (assoc X Names)) (< (nth 2 (assoc X Names)) K))
+  X _ _ -> (error "requires needs a parameter label, got ~S" X))
+
+(define requirement
+  [< I [length B]] Names K ->
+    (let Index (required-input I Names K)
+         View (required-input B Names K)
+      (if (and (= usize (nth 3 Index)) (data-view? (nth 3 View)))
+          [at (nth 2 Index) (nth 2 View)]
+          (error "requires needs a usize index and a slice or span")))
+  [not [= D 0]] Names K ->
+    (let Arg (required-input D Names K)
+      (if (element? (nth 3 Arg) [u8 u16 u32 u64 usize])
+          [nonzero (nth 2 Arg)]
+          (error "requires needs an unsigned divisor")))
+  [> D 0] Names K -> (requirement [not [= D 0]] Names K)
+  P _ _ -> (error "unsupported requires predicate ~S" P))
+
+(define attach-requirements
+  D [] -> D
+  [F | _] _ -> (error "requires is unavailable on entry ~A" F)
+    where (or (= F main) (internal? (str F)))
+  D _ -> (error "requires is unavailable on callback templates") where (template? D)
+  D Goals -> (append D [[requires | Goals]]))
+
+(define requirements
+  [[requires | Goals]] -> Goals
+  [[borrows | _] [requires | Goals]] -> Goals
+  _ -> [])
+
+(define unrestricted
+  [F _ _ _ _ | Info] -> (error "~A has a precondition and needs a direct call" F)
+    where (cons? (requirements Info))
+  D -> D)
 
 (define borrow-names
   [static] _ _ -> [static]
