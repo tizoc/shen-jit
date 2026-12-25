@@ -98,7 +98,7 @@
 (namespace sys.vm-memory
   (export vm.load vm.store vm.load-byte vm.store-byte vm.base vm.fill vm.grow vm.copy vm.with-bytes
           vm.acquire vm.release vm.exchange vm.with-input vm.input-range vm.with-words
-          vm.stack-position vm.reserve-pages vm.commit-pages vm.free-pages vm.map-pages vm.load16
+          vm.stack-position vm.reserve-pages vm.commit-pages vm.hide-pages vm.free-pages vm.map-pages vm.load16
           vm.load32 vm.load64 vm.store16 vm.store32 vm.store64 vm.sqrt vm.increment vm.publish)
   (import (sys.region region.grow sys.region-close sys.region-commit sys.region-map
              sys.region-size)))
@@ -183,6 +183,11 @@
 
 (define vm.commit-pages {usize --> usize --> boolean}
   A N -> (sys.region-commit A 0 N))
+
+\\ POSIX can revoke access without releasing the underlying mapping.
+\\ Windows rejects this protection mode and keeps the pages writable.
+(define vm.hide-pages {usize --> usize --> boolean}
+  A N -> (= (sys.mprotect A N 0) 0))
 
 (define vm.free-pages {usize --> usize --> i32}
   A N -> (sys.region-close A N 0))

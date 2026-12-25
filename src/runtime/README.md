@@ -28,8 +28,14 @@ allocation and large block the runtime maps. An access there faults in
 hardware. Run under a debugger to see the offending instruction.
 The guard starts at capacity, so it misses writes past the logical end
 that still fit in the allocation. It also misses underruns and accesses
-that skip over the guard. Small objects in the copying heap, fixed
-reservations and blocks supplied by foreign code are unchanged.
+that skip over the guard. It does not guard individual small
+objects or blocks supplied by foreign code.
+
+With GC stress enabled, a guarded build on macOS or Linux also tries to
+make the evacuated survivor space inaccessible until the next collection.
+A stale pointer into that space faults even on a read. Windows and hosts
+that refuse the protection keep the usual poison. The allocation area
+remains writable.
 
 When invoking `tools/shen0/runtime.shen` directly, the builder and runner
 accept `--diagnose-traps`, `--guard-pages`, `--static` (Linux only) and

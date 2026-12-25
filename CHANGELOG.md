@@ -13,7 +13,9 @@ All notable changes to this project are documented in this file. The format is b
 - Shen/0 executables can print a failing check with its file, line and byte column
   with `--diagnose-traps`. Use `make DIAGNOSE_TRAPS=1` for the runtime.
   Add `GUARD_PAGES=1` to catch accesses just past movable tables and
-  runtime-allocated large heap blocks.
+  runtime-allocated large heap blocks. During GC stress on macOS and
+  Linux this also catches stale reads from the inactive survivor space
+  when the OS allows page protection.
 
 - Shen/0 checks template bodies against the declared types before
   specialization. Arithmetic and equality on an unconstrained parameter

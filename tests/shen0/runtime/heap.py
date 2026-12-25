@@ -21,6 +21,14 @@ with TemporaryDirectory() as tmp:
     guarded = source.replace("(if-guarded runner)", "(if-guarded builder)")
     fixture.compile_guest(exe, guarded, True)
     subprocess.run([exe], check=True, timeout=10)
+    # Read the old copy after a failed allocation that moved the root.
+    # The ordinary probe sees poison. The same load must fault here.
+    stale = guarded.replace("(if-guarded true (= (vm.load (value.ptr Q) 1) Dead))",
+                            "(= (vm.load (value.ptr Q) 1) Dead)")
+    fixture.compile_guest(exe, stale, True)
+    status = subprocess.run([exe], timeout=10).returncode
+    assert status in (-signal.SIGBUS, -signal.SIGSEGV), status
+
     prefix = guarded.split("(define launch.storage-run")[0]
     # Reject overflow in the header, page rounding and guard addition.
     limits = """(define launch.storage-run {(handle storage.state) --> i32}

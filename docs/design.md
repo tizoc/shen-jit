@@ -891,6 +891,15 @@ first word so even a one-word overrun hits the guard. The capacity or
 block size gives the original mapping address on release. A hardware
 fault here bypasses the compiler's trap diagnostics.
 
+Under GC stress the guarded collector also poisons the evacuated survivor
+space as usual, then asks macOS or Linux to deny access to it. It waits
+until heap growth finishes, even when the allocation that triggered the
+collection fails. On success it records zero writable words for that
+space, leaving the heap budget unchanged. The next collection restores
+write access before moving any roots. Image restore also needs write
+access to the first survivor space. Windows and failed protection requests
+leave the poison readable.
+
 `shen-jit.trim-heap` collects, frees spare large blocks and releases unused pages.
 Linux uses `MADV_DONTNEED`. Windows lowers the allocation limit before decommitting
 the tails so it can grow again even if only some requests succeed. On macOS the

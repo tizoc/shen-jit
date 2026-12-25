@@ -354,10 +354,20 @@
       (and (= (vm.load (value.ptr P) 0) Dead)
            (= (vm.load VM #storage.state.hp) (wrap+ (value.ptr P) 16))
            (= (heap.alloc (storage.state.make VM) 131072) 0)
-           (= (vm.load (value.ptr Q) 1) Dead)
+           (test.cycle? (vm.load VM #storage.state.trace) #value.vm.true)
+           (if-guarded true (= (vm.load (value.ptr Q) 1) Dead))
            (let Before (vm.load VM #storage.state.collections)
              (and (> (heap.alloc (storage.state.make VM) 2) 0)
                   (= (vm.load VM #storage.state.collections) (wrap+ Before 1)))))))
+
+\\ Leave from inactive, then reuse the mapping for an image.
+(define test.restore {(handle storage.state) --> boolean}
+  VM ->
+    (do (storage.state.stress-> VM 1)
+        (and (or (= (storage.state.live VM) #storage.space.from) (heap.collect VM 0))
+             (heap.collect VM 0)
+             (let P (heap.restore VM 1 131072)
+               (and (> P 0) (= (vm.store P 0 #value.vm.nil) 0))))))
 
 (define test.run {usize --> (arena u8) --> i32}
   VM Arena ->
@@ -390,7 +400,8 @@
                                   (vm.store VM #storage.state.trace #value.vm.nil)
                                   (test.stress VM 30000))
                               (heap.collect (storage.state.make VM) 0)
-                              (test.list (vm.load VM #storage.state.trace) 1 30001))
+                              (test.list (vm.load VM #storage.state.trace) 1 30001)
+                              (test.restore (storage.state.make VM)))
                          0 9))))))
 
 (define test.ranges {(handle storage.state) --> boolean}
