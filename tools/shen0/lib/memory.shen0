@@ -89,7 +89,7 @@
                 (sys.region-close P Size Status))))))
 
 (namespace sys.vm-memory
-  (export vm.load vm.store vm.load-byte vm.store-byte vm.base vm.fill vm.grow vm.copy vm.with-bytes
+  (export vm.load vm.store vm.load-byte vm.store-byte vm.base vm.fill vm.grow vm.copy vm.mix-stripes vm.with-bytes
           vm.acquire vm.release vm.exchange vm.with-input vm.address vm.with-words
           vm.stack-position vm.reserve-pages vm.commit-pages vm.hide-pages vm.free-pages vm.map-pages vm.load16
           vm.load32 vm.load64 vm.store16 vm.store32 vm.store64 vm.sqrt vm.increment vm.publish)
@@ -126,6 +126,11 @@
 \\ The two committed word ranges must not overlap.
 (define vm.copy {usize --> usize --> usize --> i32}
   To From Words -> (sys.copy-words To From Words))
+
+\\ Acc owns eight words. Each 64-byte input stripe uses a 64-byte
+\\ key window starting eight bytes later than the preceding one.
+(define vm.mix-stripes {usize --> usize --> usize --> usize --> i32}
+  Acc P K Count -> (if (= Count 0) 0 (sys.mix-stripes Acc P K Count)))
 
 \\ Unsafe. The caller owns the entire writable byte range and keeps
 \\ it committed throughout the callback, with no collection or release.

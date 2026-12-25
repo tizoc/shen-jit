@@ -39,6 +39,41 @@ CHECK = """
 """
 
 
+def stripes(root, system, sig):
+    # Exercise both pointers unaligned and check that stores stop at eight lanes.
+    data = bytes((i * 71 + 23) % 256 for i in range(132))
+    key = bytes((i * 17 + 45) % 256 for i in range(73))
+
+    def word(buf, offset):
+        return int.from_bytes(buf[offset:offset + 8], "little")
+
+    checks = []
+    for lane in range(8):
+        total = -1
+        for i in range(2):
+            p = 4 + i * 64
+            x = word(data, p + 8 * lane) ^ word(key, 1 + 8 * (i + lane))
+            total += word(data, p + 8 * (lane ^ 1)) + (x >> 32) * (x & 0xffffffff)
+        hi, lo = divmod(total % (1 << 64), 1 << 32)
+        checks.append(f"(= (vm.load A {lane}) (usize.of-halves {hi} {lo}))")
+    src, dest = root / "stripes.shen", root / "stripes.out"
+    src.write_text(f"""({system} vm-memory)
+(define main {sig} ->
+  (let B (stack-bytes 80)
+       D (stack-bytes 132 [{' '.join(map(str, data))}])
+       K (stack-bytes 73 [{' '.join(map(str, key))}])
+       P (vm.address (read-only B))
+       A (wrap+ P 8)
+       _ (vm.fill A (usize.of-halves 4294967295 4294967295) 8)
+       _ (vm.mix-stripes 0 0 0 0)
+       _ (vm.mix-stripes A (wrap+ (vm.address (read-only D)) 4)
+                           (wrap+ (vm.address (read-only K)) 1) 2)
+    (if (and (= (vm.load P 0) 0) (= (vm.load P 9) 0) {' '.join(checks)}) 42 1)))
+""")
+    host(NEW, "compile.shen", "--unsafe", NATIVE, src, dest)
+    execute(launch(root, "stripes", dest.read_bytes()), 42)
+
+
 def run():
     system = NATIVE.split("-")[0]
     mac = system == "macos"
@@ -57,6 +92,7 @@ def run():
             src.write_text(f"({system})\n(define main {sig} -> (do {expr} 0))")
             host(NEW, *driver, src, dest, reject=b"type error")
 
+        stripes(root, system, sig)
         checked(root)
 
 

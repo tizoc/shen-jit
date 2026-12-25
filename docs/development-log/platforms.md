@@ -1330,3 +1330,42 @@ Tried and left out:
   per turn had been, also with the code shifted.
 - A byte swap instruction: 23 fewer instructions for 9 to 16 bytes, but
   only 1 to 2% of the time on the Mac and 3% on Linux.
+
+### Vector code beyond 240 bytes
+
+The scalar loop makes four passes over the input. Shen/0 now has one
+operation in its unsafe VM memory service for accumulating a run of
+XXH3 stripes. It visits all eight words of each stripe together and
+keeps the accumulators in four vector registers. The runtime still
+chooses the windows, scrambles each complete block, handles the
+overlapping final stripe and reduces the result. It uses 64 bytes of
+stack storage. The two machines need no feature probe.
+
+On x86-64, SSE2 takes two lanes at a time. Two shuffles exchange
+neighbors and put the high halves where PMULUDQ can multiply them. The
+loop fits in the six XMM registers that both calling conventions let it
+overwrite. On arm64, NEON takes four lanes at a time. Two unzip
+instructions gather their low and high halves for widening
+multiply-adds. Splitting the multiply from the add in this loop cost
+about 7% at 8 KiB. Summing the original words separately lets us
+exchange neighbors just once after the loop, which saved another 12% at
+8 KiB on the Mac.
+
+Each cell gives 0.21, the scalar loop and this. The Mac column is
+cycles for one hash, as above. The Linux column is a whole process in
+milliseconds, the median of twelve rounds: 600,000 hashes through 768
+bytes, 200,000 through 8 KiB and 12,288 at 64 KiB.
+
+| Bytes | Mac (cycles) | Linux (ms) |
+| ---: | ---: | ---: |
+| 241 | 75 / 130 / 89 | 23.5 / 33.8 / 24.6 |
+| 768 | 87 / 208 / 117 | 35.2 / 58.8 / 32.3 |
+| 3,072 | 276 / 599 / 308 | 36.3 / 63.8 / 30.2 |
+| 8,192 | 703 / 1,528 / 748 | 80.6 / 151.9 / 63.9 |
+| 65,536 | 5,485 / 11,168 / 5,464 | 42.5 / 77.2 / 33.5 |
+
+0.21 had vector code here too. The Mac still takes 12 to 34% more cycles
+than it from 241 bytes to 3 KiB and is level at 64 KiB. Linux is ahead
+from 512 bytes. No whole program measured gains: loading Datalog and Git
+and running the JSON and Markdown parsers stayed within 1% of the scalar
+loop on both machines.

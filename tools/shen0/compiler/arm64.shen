@@ -224,7 +224,42 @@
   [compare literal A N] -> (+ 4043309087 (* N 1024) (* A 32))
   [mask A M] -> (+ (arm-logical i64 band M) 1610612767 (* A 32)))
 
+\\ NEON. R = 0 or 2 selects four lanes at byte offset R * 16.
+\\ UZP1 and UZP2 gather low and high halves for products in v0..3.
+\\ Sum inputs independently in v16..19. Swapping adjacent lanes
+\\ once after the loop is equivalent to swapping on every load.
+(define arm-mix
+  C R ->
+    (do (instruction C branch-le 4 (+ 2906657828 (* R 32768)))  \\ ldp q4, q5, [x1,#16*R]
+        (instruction C branch-le 4 (+ 2906659910 (* R 32768)))  \\ ldp q6, q7, [x2,#16*R]
+        (instruction C branch-le 4 1847860422)  \\ eor.16b v6, v6, v4
+        (instruction C branch-le 4 1847925991)  \\ eor.16b v7, v7, v5
+        (instruction C branch-le 4 (+ 1323599376 (* R 33)))  \\ add.2d v16+R, v16+R, v4
+        (instruction C branch-le 4 (+ 1323664945 (* R 33)))  \\ add.2d v17+R, v17+R, v5
+        (instruction C branch-le 4 1317476548)  \\ uzp1.4s v4, v6, v7
+        (instruction C branch-le 4 1317492933)  \\ uzp2.4s v5, v6, v7
+        (instruction C branch-le 4 (+ 782598272 R))  \\ umlal.2d vR, v4, v5
+        (instruction C branch-le 4 (+ 1856340097 R))))  \\ umlal2.2d vR+1, v4, v5
+
 (define arm64
+  C sys.mix-stripes ->
+    (let _ (instruction C branch-le 4 2906653696)  \\ ldp q0,q1,[x0]
+         _ (instruction C branch-le 4 2906721282)  \\ ldp q2,q3,[x0,#32]
+         _ (map (/. R (instruction C branch-le 4 (+ 1862329360 R))) [0 1 2 3])
+         Loop (core.position C)
+      (do (arm-mix C 0)
+          (arm-mix C 2)
+          (instruction C branch-le 4 2432761889)  \\ add x1,x1,#64
+          (instruction C branch-le 4 2432704578)  \\ add x2,x2,#8
+          (instruction C branch-le 4 4043310179)  \\ subs x3,x3,#1
+          \\ B.NE has a signed word displacement in bits 5..23.
+          (instruction C branch-le 4 (- 1426063361 (* 8 (- (core.position C) Loop))))
+          \\ EXT #8 exchanges the two words, then ADD merges their sums.
+          (map (/. R (do (instruction C branch-le 4 (+ 1846559248 (* R 65569)))
+                         (instruction C branch-le 4 (+ 1324385280 (* R 65569))))) [0 1 2 3])
+          (instruction C branch-le 4 2902459392)  \\ stp q0,q1,[x0]
+          (instruction C branch-le 4 2902526978)  \\ stp q2,q3,[x0,#32]
+          (instruction C branch-le 4 706675680)))  \\ mov w0,wzr
   C halt -> (instruction C branch-le 4 3558866944)
   C [direct literal D N] -> (instruction C arm-movz D N)
   \\ Carry the register and width to patch time. A short-circuit

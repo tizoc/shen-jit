@@ -216,6 +216,20 @@ The caller must prove alignment, nonwrapping address arithmetic,
 commitment, lifetime and permission for the access. A callback must
 finish using the address before the scope closes.
 `(vm.fill Base Value Count)` stores Value in Count aligned words.
+`(vm.mix-stripes Acc Input Key Count)` performs the XXH3 accumulation
+step and returns i32 zero. All four arguments are usize. Zero stripes
+access no memory. Otherwise Acc names eight aligned, writable words
+disjoint from the readable input and key ranges. Input needs
+`64 * Count` bytes and Key needs `64 + 8 * (Count - 1)` bytes. Both
+may be unaligned. Addresses and sizes must fit without wrapping.
+
+Each 64-byte stripe advances Input by 64 and Key by 8. For each of
+its eight little-endian words, XOR the input word with the corresponding
+key word. Add the product of the two unsigned 32-bit halves to the
+corresponding accumulator and the original input word to the adjacent
+accumulator (exchange 0 and 1, 2 and 3, and so on). Additions wrap at
+64 bits. The caller handles initialization, scrambling and finalization.
+
 `(vm.sqrt X)` gives the square root of a float. The memory operations
 perform no bounds or ownership checks. Requesting `ffi` alone leaves
 them unavailable.

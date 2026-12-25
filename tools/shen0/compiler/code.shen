@@ -19,7 +19,7 @@
      fetch fetch-usize fetch-indexed store store-indexed store-byte store-i32 store-usize
      load-le store-le keep-left keep-word store-pointer
      c-entry c-return c-import sys.ccall sys.kernel sys.thread sys.set-thread kernel kernel-arg write interrupted failed advance remaining
-     sys.copy-words sys.fill-words sys.sqrt-bits sys.load16 sys.save16 sys.save sys.word sys.invoke sys.pc sys.exchange sys.increment sys.store-release sys.acquire sys.release
+     sys.copy-words sys.fill-words sys.mix-stripes sys.sqrt-bits sys.load16 sys.save16 sys.save sys.word sys.invoke sys.pc sys.exchange sys.increment sys.store-release sys.acquire sys.release
      sys.barrier sys.cache-info sys.clean sys.invalidate sys.publish]))
 
 (shen.x.namespace shen0

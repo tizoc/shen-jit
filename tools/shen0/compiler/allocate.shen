@@ -158,7 +158,7 @@
   [hole [compare | _]] -> false
   [hole Op] -> false where (element? Op [zero jump interrupted failed remaining data pointer])
   [Op | _] -> true where (element? Op [kernel-arg kernel write c-import])
-  Op -> true where (element? Op [indirect sys.kernel sys.set-thread sys.ccall sys.invoke child-control sys.copy-words sys.fill-words])
+  Op -> true where (element? Op [indirect sys.kernel sys.set-thread sys.ccall sys.invoke child-control sys.copy-words sys.fill-words sys.mix-stripes])
   [Op | _] -> false
     where (element? Op [direct literal wide variant project convert binary mask shift adjust
                         patch replace discard v-drop loop-adjust cached cached-left cached-pair indexed cached-indexed

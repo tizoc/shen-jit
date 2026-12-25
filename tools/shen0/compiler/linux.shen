@@ -7,7 +7,7 @@
               process safe save-word second signals skip slice span stdio store sys
               ffi ffi.callback raw-workers raw-linux sys.kernel sys.thread sys.set-thread sys.ccall sys.dlopen sys.dlsym sys.dlclose
               sys.increment sys.store-release sys.acquire sys.address sys.arena sys.aux sys.barrier sys.base sys.boot
-              sys.cache-info sys.clean sys.clock sys.clone sys.close sys.code sys.copy-words sys.exchange
+              sys.cache-info sys.clean sys.clock sys.clone sys.close sys.code sys.copy-words sys.mix-stripes sys.exchange
               sys.execve sys.fchmod sys.fill-words sys.fork sys.futex sys.install sys.interrupt sys.invalidate
               sys.invoke sys.limit sys.mask sys.mmap sys.mprotect sys.munmap sys.openat
               sys.origin sys.pc sys.publish sys.quit sys.read sys.region sys.release sys.restorer
@@ -31,6 +31,7 @@
    [sys.word-address [[slice usize] --> usize]]
    [sys.copy-words [usize --> [usize --> [usize --> i32]]]]
    [sys.fill-words [usize --> [usize --> [usize --> i32]]]]
+   [sys.mix-stripes [usize --> [usize --> [usize --> [usize --> i32]]]]]
    [sys.sqrt-bits [usize --> usize]]
    [sys.load16 [usize --> usize]]
    [sys.save16 [usize --> [usize --> i32]]]
@@ -120,7 +121,7 @@
   [Op [T --> usize]] [B] Env Ctx -> [usize [first (need T B Env Ctx)]]
     where (element? Op [sys.address sys.word-address])
   [Op Sig] Args Env Ctx -> [i32 [bulk Op (arguments Sig Args Env Ctx)]]
-    where (element? Op [sys.copy-words sys.fill-words])
+    where (element? Op [sys.copy-words sys.fill-words sys.mix-stripes])
   [Op Sig] [A N] Env Ctx ->
     [(result Sig) [pair (need usize A Env Ctx) (need usize N Env Ctx)]]
     where (element? Op [sys.span sys.word-span sys.arena])

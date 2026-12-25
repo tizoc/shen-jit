@@ -305,7 +305,38 @@
           (instruction C x-tail 2 Op M)
           (instruction C x-tail 3 (x-two 65 Op) M))))
 
+\\ SSE2. Keep four lane pairs in xmm0..3 and scratch in xmm4..5.
+\\ All six are volatile even on Windows. MOVDQU accepts unaligned
+\\ input and key addresses. The first shuffle swaps the input words,
+\\ the second puts their keyed high halves in the low positions for
+\\ PMULUDQ. Each PADDQ adds one contribution to the lane pair.
+(define x-mix
+  C R ->
+    (do (instruction C branch-le 5 (x-five 243 15 111 102 (* 16 R)))  \\ movdqu xmm4,[rsi+16*R]
+        (instruction C branch-le 5 (x-five 243 15 111 106 (* 16 R)))  \\ movdqu xmm5,[rdx+16*R]
+        (instruction C branch-le 4 (x-four 102 15 239 236))           \\ pxor xmm5,xmm4
+        (instruction C branch-le 5 (x-five 102 15 112 228 78))        \\ pshufd xmm4,xmm4,4e
+        (instruction C branch-le 4 (x-four 102 15 212 (+ 196 (* 8 R))))
+        (instruction C branch-le 5 (x-five 102 15 112 229 245))       \\ pshufd xmm4,xmm5,f5
+        (instruction C branch-le 4 (x-four 102 15 244 229))           \\ pmuludq xmm4,xmm5
+        (instruction C branch-le 4 (x-four 102 15 212 (+ 196 (* 8 R))))))
+
+(define x-accumulators
+  C Op ->
+    (map (/. R (instruction C branch-le 5 (x-five 243 15 Op (+ 71 (* R 8)) (* R 16)))) [0 1 2 3]))
+
 (define x86-64
+  C sys.mix-stripes ->
+    (let _ (x-accumulators C 111)
+         Loop (core.position C)
+      (do (map (/. R (x-mix C R)) [0 1 2 3])
+          (instruction C branch-le 4 (x-four 72 131 198 64))  \\ add rsi,64
+          (instruction C branch-le 4 (x-four 72 131 194 8))   \\ add rdx,8
+          (instruction C branch-le 3 (x-three 73 255 202))    \\ dec r10
+          (instruction C branch-le 2 (x-two 15 133))          \\ jne stripe
+          (instruction C branch-le 4 (- Loop (+ 4 (core.position C))))
+          (x-accumulators C 127)
+          (instruction C branch-le 2 (x-two 49 192))))
   C halt -> (instruction C branch-le 2 (x-two 15 11))
   _ [compact? K D] -> (x-short? K D)
   C [compact Op] ->

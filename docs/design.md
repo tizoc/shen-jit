@@ -775,6 +775,14 @@ Symbols live in the program space (see "Collection"), in slots that never move, 
 stores its name hash and its one-based slot number. That number also identifies its function cell, so
 a call target gives the symbol's address directly. Cell zero is reserved.
 
+For strings longer than 240 bytes, Shen/0 computes XXH3 with eight
+accumulators on the stack. Its `vm.mix-stripes` operation keeps them
+in vector registers across a run of 64-byte stripes, using NEON on
+ARM64 and SSE2 on x86-64. The runtime scrambles the accumulators
+after each full block of sixteen ordinary stripes. It processes the
+last 64 bytes separately with their own key, even when they overlap
+the preceding stripe.
+
 A global has a separate number and a slot at that number in each VM. The slots follow the VM in its
 block of address space. For a constant name that already has a number, emitted code accesses the slot
 at a fixed offset from the VM's register. The JIT can also number a published name when it compiles

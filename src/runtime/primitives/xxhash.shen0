@@ -29,7 +29,7 @@
 \\ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 \\ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-\\ Scalar, seed-zero ports of XXH64 and XXH3_64bits in
+\\ Seed-zero ports of XXH64 and XXH3_64bits in
 \\ legacy/vendor/xxhash/xxhash.h. Inputs are borrowed for the call.
 (constant xx-prime32-1 (hex "9E3779B1"))
 (constant xx-prime32-2 (hex "85EBCA77"))
@@ -209,57 +209,53 @@
              Key (wrap+ K 16)
           (chunks Next E Key Sum))))
 
-\\ XXH3 has eight accumulator lanes in stripes of 64 bytes, but only
-\\ adjacent lanes mix. Run one pair, A and C, through the whole input,
-\\ starting at its 16 bytes of the first stripe. Each adds the other's
-\\ word and the product of the halves of its own keyed word.
-\\ Two stripes share the middle key word. K advances by 16 per pair
-\\ of stripes, so scramble after the pair at S + 112.
-\\ E is the start of the final, possibly overlapping stripe for A and C.
-\\ Visit it once with K = S + 121, then fold with S + 11. Keeping
-\\ this in the loop avoids another call per lane pair.
-(define pair {usize --> usize --> usize --> usize --> usize --> usize --> usize}
-  P K A C E S ->
-    (let X (vm.load P 0)
-         Y (vm.load P 1)
-         U (bit-xor X (vm.load K 0))
-         Key (vm.load K 1)
-         V (bit-xor Y Key)
-         A (wrap+ (wrap+ A Y) (wrap* (low U) (shr U 32)))
-         C (wrap+ (wrap+ C X) (wrap* (low V) (shr V 32)))
-         Q (wrap+ P 64)
-      (if (>= Q E)
-          (if (= P E)
-              (let Left (bit-xor A (vm.load (wrap+ S 11) 0))
-                   Right (bit-xor C (vm.load (wrap+ S 11) 1))
-                (fold Left Right))
-              (pair E (wrap+ S 121) A C E S))
-          (let X (vm.load P 8)
-               Y (vm.load P 9)
-               U (bit-xor X Key)
-               V (bit-xor Y (vm.load K 2))
-               A (wrap+ (wrap+ A Y) (wrap* (low U) (shr U 32)))
-               C (wrap+ (wrap+ C X) (wrap* (low V) (shr V 32)))
-               P (wrap+ P 128)
-            (cases (= K (wrap+ S 112))
-                     (let A (wrap* (bit-xor (bit-xor A (shr A 47)) (vm.load S 16)) #xx-prime32-1)
-                          C (wrap* (bit-xor (bit-xor C (shr C 47)) (vm.load S 17)) #xx-prime32-1)
-                       (if (< P E) (pair P S A C E S) (pair E (wrap+ S 121) A C E S)))
-                   (< P E) (pair P (wrap+ K 16) A C E S)
-                   true (pair E (wrap+ S 121) A C E S))))))
+\\ The eight accumulators are private to this call. Scramble after
+\\ every sixteen ordinary stripes, never after the last stripe.
+(define scramble {usize --> usize --> usize --> usize --> i32}
+  A K E Prime ->
+    (let X (vm.load A 0)
+         Y (bit-xor (bit-xor X (shr X 47)) (vm.load K 0))
+         U (vm.load A 1)
+         V (bit-xor (bit-xor U (shr U 47)) (vm.load K 1))
+         _ (vm.store A 0 (wrap* Y Prime))
+         _ (vm.store A 1 (wrap* V Prime))
+         Next (wrap+ A 16)
+         Key (wrap+ K 16)
+      (if (= Next E) 0 (scramble Next Key E Prime))))
+
+(define stripes {usize --> usize --> usize --> usize --> i32}
+  A P S N ->
+    (if (> N 1024)
+        (do (vm.mix-stripes A P S 16)
+            (scramble A (wrap+ S 128) (wrap+ A 64) #xx-prime32-1)
+            (stripes A (wrap+ P 1024) S (wrap- N 1024)))
+        (do (vm.mix-stripes A P S (shr (wrap- N 1) 6))
+            (vm.mix-stripes A (wrap- (wrap+ P N) 64) (wrap+ S 121) 1))))
 
 (define long {usize --> usize --> usize}
   P N ->
-    (let S (secret 0)
-         E (wrap+ P (wrap- N 64))
-         T (wrap+ S 16)
-         U (wrap+ S 32)
-         V (wrap+ S 48)
-         A (pair P S #xx-prime32-3 (p1 1) E S)
-         B (pair (wrap+ P 16) T (p2 1) (p3 1) (wrap+ E 16) T)
-         C (pair (wrap+ P 32) U (p4 1) #xx-prime32-2 (wrap+ E 32) U)
-         D (pair (wrap+ P 48) V (p5 1) #xx-prime32-1 (wrap+ E 48) V)
-      (final (wrap+ (p1 N) A B C D))))
+    (let B (stack-bytes 64)
+         A (vm.address (read-only B))
+         S (secret 0)
+         _ (vm.store A 0 #xx-prime32-3)
+         _ (vm.store A 1 (p1 1))
+         _ (vm.store A 2 (p2 1))
+         _ (vm.store A 3 (p3 1))
+         _ (vm.store A 4 (p4 1))
+         _ (vm.store A 5 #xx-prime32-2)
+         _ (vm.store A 6 (p5 1))
+         _ (vm.store A 7 #xx-prime32-1)
+         _ (stripes A P S N)
+         K (wrap+ S 11)
+         X0 (bit-xor (vm.load A 0) (vm.load K 0))
+         X1 (bit-xor (vm.load A 1) (vm.load K 1))
+         X2 (bit-xor (vm.load A 2) (vm.load K 2))
+         X3 (bit-xor (vm.load A 3) (vm.load K 3))
+         X4 (bit-xor (vm.load A 4) (vm.load K 4))
+         X5 (bit-xor (vm.load A 5) (vm.load K 5))
+         X6 (bit-xor (vm.load A 6) (vm.load K 6))
+         X7 (bit-xor (vm.load A 7) (vm.load K 7))
+      (final (wrap+ (p1 N) (fold X0 X1) (fold X2 X3) (fold X4 X5) (fold X6 X7)))))
 
 (define hash3 {(slice u8) --> usize}
   B -> (bytes-hash (vm.address B) (length B)))
