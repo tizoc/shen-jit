@@ -282,12 +282,8 @@
     (emit C [read-field At 8 (cursor C Stack X)]) where (not (= [] (cursor C Stack X)))
   C [read-field [At E] Base] Stack _ Path ->
     (do (lower C Base Stack [] Path) (emit C [read-field At (field-width E)]))
-  C [write-field [At usize] [local usize X] Value] Stack _ Path ->
-    (do (lower C Value Stack [] Path)
-        (emit C [write-field At 8 (cursor C Stack X)]))
-    where (not (= [] (cursor C Stack X)))
   C [write-field [At E] Base Value] Stack _ Path ->
-    (do (store-operands C Base Value Stack Path) (emit C [write-field At (field-width E)]))
+    (do (operands C Base Value Stack Path) (emit C [write-field At (field-width E)]))
   C [field-index Base N I E] Stack _ Path ->
     (do (operands C Base I Stack Path)
         (emit C [check-array N])
@@ -476,6 +472,13 @@
           (discard-result C Body Stack Path)))
   C [seq Action [literal 0]] Stack Path -> (discard-result C Action Stack Path)
   C [sys sys.save [save-word A X]] Stack Path -> (lower-atomic C sys.save A X Stack Path)
+  \\ A fused word store leaves no result, so only these can use one.
+  C [write-field [At usize] [local usize X] Value] Stack Path ->
+    (do (lower C Value Stack [] Path)
+        (emit C [write-field At 8 (cursor C Stack X)]))
+    where (not (= [] (cursor C Stack X)))
+  C [write-field [At E] Base Value] Stack Path ->
+    (do (store-operands C Base Value Stack Path) (emit C [write-field At (field-width E)]))
   C A Stack Path -> (lower C A Stack [] Path))
 
 \\ Read an immutable base directly into the left operand register

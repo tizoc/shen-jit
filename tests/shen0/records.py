@@ -80,6 +80,27 @@ def run():
         execute(exe, 42)
         execute(exe, -trap, "past")
 
+        # A word store that takes its value from a register leaves it there. A
+        # setter whose result is used must also return it, with the record in
+        # an ordinary register, a loop register or neither.
+        cell = """(defstruct cell (x : usize) (l : i64) (a : (array usize 2)))
+(mutable cell)
+(define first {(ref cell) --> usize --> usize}
+  R N -> (if (= N 7) (cell.x-> R N) (first R (wrap+ N 1))))
+(define last {usize --> (ref cell) --> usize}
+  N R -> (if (= N 7) (cell.x-> R N) (last (wrap+ N 1) R)))
+(define signed {(ref cell) --> i64 --> i64}
+  R N -> (if (= N 7) (cell.l-> R N) (signed R (wrap+ N 1))))
+(define element {(ref cell) --> usize --> usize}
+  R N -> (if (= N 7) (cell.a-> R 1 N) (element R (wrap+ N 1))))
+(define bound {(ref cell) --> usize --> usize}
+  R N -> (if (= N 7) (let X (cell.x-> R N) (wrap+ X (cell.x R))) (bound R (wrap+ N 1))))
+"""
+        for call, value in [("(first C 1)", 7), ("(last 1 C)", 7), ("(signed C 1)", 7),
+                            ("(element C 1)", 7), ("(bound C 1)", 14)]:
+            check(f"(let C (stack-record cell) (if (= {call} {value}) 42 0))", prefix=cell)
+            execute(launch(root, "setter", image.read_bytes()), 42)
+
         for expr, reason in [("(mixed.bits M)", b"wrong number of field arguments"),
                              ("(mixed.signed M 2)", b"field index outside length"),
                              ("(mixed.tag-> M 256)", b"not an exact u8 literal"),
