@@ -773,6 +773,68 @@ The result of `pick` must stay within both input lifetimes. Bind it to
 a local and guard its own length before indexing it. A guard on just
 one input is insufficient unless both inputs have the same proved range.
 
+A direct helper can require its caller to prove a bound or a nonzero
+divisor. Write one or more predicates in a single `{requires ...}` block
+after the signature. It can come before or after `{borrows ...}`.
+
+```shen
+(define byte-at {B : (slice u8) --> I : usize --> u8}
+  {requires (< I (length B))}
+  Bytes K -> (at Bytes K))
+
+(define read-or-zero {(slice u8) --> usize --> u8}
+  B I -> (if (< I (length B)) (byte-at B I) 0))
+
+(define divide {usize --> D : usize --> usize}
+  {requires (not (= D 0))}
+  X Y -> (quot X Y))
+```
+
+Each predicate names input labels. The supported forms are
+`(< I (length B))` for a `usize` index and a slice or span, and
+`(not (= D 0))` or `(> D 0)` for `u8`, `u16`, `u32`, `u64` or `usize`.
+Every call, including a recursive one, must prove all predicates for its
+actual arguments. A guard on a different view or a previous read of a
+mutable field is insufficient. Bind the read once and guard that local.
+
+The body can use the facts immediately. No check runs at entry and
+`--smt` does not extend this proof language. Program and system entries,
+C exports, callbacks and callback templates cannot require such proofs.
+Use an ordinary wrapper that tests its inputs before calling the helper.
+
+Label a scalar result and use `{ensures ...}` to prove facts about it on
+every normal return. In this example the caller supplies a valid fallback
+and gets a valid index even if the preferred index is out of range.
+
+```shen
+(define choose-index
+  {B : (slice u8) --> I : usize --> usize --> R : usize}
+  {requires (< I (length B))}
+  {ensures (< R (length B))}
+  Bytes Fallback Candidate ->
+    (if (< Candidate (length Bytes)) Candidate Fallback))
+
+(define read-choice {(slice u8) --> usize --> u8}
+  B J -> (if (< 0 (length B))
+             (let K (choose-index B 0 J) (at B K))
+             0))
+```
+
+Write one nonempty block, in either order with `requires`. Each predicate
+must refer to the result label. Use `(< R (length B))` for a `usize` result
+and an input slice or span, or `(> R 0)` or `(not (= R 0))` for the same
+unsigned types as in `requires`. The checker follows both arms of a return
+conditional, including the base cases of recursive functions. These
+guarantees say nothing about termination.
+
+Bind a direct call with `let` to use its guarantees. A bound follows the
+actual view's range. Pass a local, byte literal or static array. Bind a
+computed view before passing it if you need its range later. A direct
+tail call can also discharge a matching guarantee. Facts do not transfer
+to another call or a fresh read of a field. Concrete callbacks and C
+exports can guarantee results without imposing any precondition. Callback
+templates cannot declare guarantees. No runtime assertion is emitted.
+
 An arena loan may also delegate to an earlier checked definition.
 For example, given a value record document with a usize source field,
 

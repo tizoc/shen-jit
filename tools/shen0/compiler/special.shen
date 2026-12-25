@@ -68,9 +68,9 @@
 \\ A callback is a known unary function or a binary function with
 \\ its first argument supplied. Check this argument once at the call.
 (define callback
-  [fn F] _ Ctx -> [F (callback-type (assoc F (checker.definitions Ctx))) []]
+  [fn F] _ Ctx -> [F (callback-type (unrestricted (assoc F (checker.definitions Ctx)))) []]
     where (name? F)
-  [F V] Env Ctx -> (with-context (assoc F (checker.definitions Ctx)) V Env Ctx)
+  [F V] Env Ctx -> (with-context (unrestricted (assoc F (checker.definitions Ctx))) V Env Ctx)
     where (and (name? F) (not (= F fn)))
   X Env Ctx -> (forward-callback (target-name (assoc X Env)) Env Ctx) where (variable? X)
   _ _ _ -> (error "expected a known callback or a binary function applied to its context"))
@@ -301,7 +301,7 @@
   Out Target In Env Ctx ->
     (let Ds (checker.definitions Ctx)
          Key [into Target]
-         _ (if (= [u8 --> u8] (callback-type (assoc Target Ds)))
+         _ (if (= [u8 --> u8] (callback-type (unrestricted (assoc Target Ds))))
                skip
                (error "expected a u8 --> u8 callback"))
          _ (map-loop Key Target Ctx)

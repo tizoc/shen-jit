@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [defstruct borrows c-export namespace export import define-table main pre.record pre.bind fn-i32 constant enum
+  (externals [defstruct borrows requires ensures c-export namespace export import define-table main pre.record pre.bind fn-i32 constant enum
               layout words handle size-of words-of offset-of make base subview])
   (export modules.resolve modules.nested)
 
@@ -231,9 +231,10 @@
   X Resolve -> (modules.values X Resolve))
 
 (define modules.args
-  [} { borrows | More] Resolve ->
+  [} { Op | More] Resolve ->
     (let Block (contract-block More [])
-      (append [} { borrows] (hd Block) [} | (modules.args (nth 2 Block) Resolve)]))
+      (append [} { Op] (hd Block) (modules.args [} | (nth 2 Block)] Resolve)))
+    where (element? Op [borrows requires ensures])
   [] _ -> []
   [X | More] Resolve ->
     [(modules.call X Resolve) | (modules.args More Resolve)])

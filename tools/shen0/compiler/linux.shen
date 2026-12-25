@@ -97,7 +97,7 @@
                (= (known-function F Env) [formal usize usize]))
   [ffi.callback _] [Arg] Env Ctx ->
     (let F (known-function Arg Env)
-         D (assoc F (checker.definitions Ctx))
+         D (unrestricted (assoc F (checker.definitions Ctx)))
       (if (and (cons? D) (> (nth 2 D) 0) (<= (nth 2 D) 6) (c-signature? (nth 3 D) (nth 2 D)))
           [usize [address F (nth 2 D)]]
           (error "C callback requires one to six usize arguments and a usize result")))

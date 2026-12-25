@@ -221,9 +221,37 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
   (such as `(+ I 1)` under `I < (length Bytes)` or `(- (length Bytes) I)` under
   `I <= (length Bytes)`). A trap ends the process with a signal and no message, so input that can
   legitimately be too large needs its own check ([an example](#shared-libraries)). `(at View I)`
-  requires a compile-time bounds proof from enclosing guards. Unsigned `quot` and `rem` accept
+  requires a compile-time bounds proof. Unsigned `quot` and `rem` accept
   a divisor guarded against zero, as in `(if (= D 0) 0 (quot N D))`. Signed division needs
   a nonzero literal divisor and proof that the quotient fits.
+- **Preconditions on direct calls.** A helper can use a bound that its caller
+  has already checked. Label the inputs in the signature, then name those
+  labels in `{requires ...}`. The clause can choose different names.
+
+  ```shen
+  (define byte-at {B : (slice u8) --> I : usize --> u8}
+    {requires (< I (length B))}
+    Bytes K -> (at Bytes K))
+  ```
+
+  A caller can write `(if (< I (length B)) (byte-at B I) 0)`. For an unsigned
+  divisor, use `{requires (> D 0)}`. Every call must prove every predicate
+  at compile time. Keep external entries and callbacks unconditionally
+  callable and check their inputs before calling these helpers.
+- **Guarantees on return.** Label the result to let the caller rely on a
+  fact proved by the helper. Each return path must establish it.
+
+  ```shen
+  (define positive {usize --> R : usize}
+    {ensures (> R 0)}
+    N -> (if (= N 0) 1 N))
+
+  (define divide {usize --> usize --> usize}
+    X Y -> (let D (positive Y) (quot X D)))
+  ```
+
+  The bound result `D` is safe to use as a divisor. An index helper can
+  likewise promise `{ensures (< R (length B))}` for a named input view.
 - **Proof-checked SMT elimination.** Passing `--smt` asks Shen/JIT's own SMT solver
   ([Integer formulas](smt.md)) to prove additional bounds and overflow checks during lowering. For
   example, under `--smt` both overflow checks in `offset` below are proved unreachable and dropped:

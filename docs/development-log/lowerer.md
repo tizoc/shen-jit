@@ -1189,3 +1189,46 @@ compilations with the same host and SMT took a median 625 ms of CPU
 time before these changes and 628 ms after, including the two changed
 clients. The median paired change was +0.8%. This is a rough check
 under some background load, too close to establish a speed difference.
+
+## Prove Shen/0 preconditions at direct calls (2026-12-25)
+
+A helper can use a caller's index guard or unsigned nonzero test.
+Resolve labels to argument positions once, seed the corresponding facts
+in the body and check every call with the existing proof provider.
+Reject uses that would lose the obligation, including callback captures
+and C exports. No predicate evaluator or SMT query is needed.
+
+On an Apple M3 Max running macOS, compared with the direct checker
+with named loans and guarded division, all 20 runtime images matched
+byte for byte with a shared source ID and payload. Tried extracting
+the byte read and widening conversion in four places in the object
+routines. The helper inlined at all four sites. Stripped builder code
+grew from 317572 to 317604 bytes on macOS ARM64 and from 335001 to
+335037 on Linux x86-64. Kept the four short expressions inline.
+
+## Check Shen/0 guarantees on normal returns (2026-12-25)
+
+A helper choosing between a preferred index and a checked fallback
+can promise that either result indexes the same view. Follow return
+positions in the checked expression only for annotated functions.
+The original parameter determines the promised range even under
+shadowing. A direct caller can use the fact after binding the result.
+Nonzero unsigned results use the same mechanism. Recursive calls can
+rely on the declared guarantee, with every base case checked separately.
+
+The runtime trial gave byte reads and writes a nonzero width requirement.
+It exposed two independent producers of widths, one for primitives and
+one for scalar operations. Both can prove the guarantee from their
+literal alternatives. With one source ID and payload, all 20 runtime
+images matched the build with direct preconditions alone on an Apple
+M3 Max running macOS. This comparison includes the width annotations.
+
+## Share the Shen/0 contract reader and scalar proofs (2026-12-25)
+
+Input and result predicates used separate grammars. Resolve each subject
+to a position in the signature, keep the property and its source form
+together, and look up contract blocks by name. Both directions now use
+the same scalar proof and fact representation. View bounds still need
+different ranges at entry and return. Compared with the direct return
+checker on an Apple M3 Max running macOS, the unsigned macOS ARM64
+builder matched all 360848 bytes with the same source ID.

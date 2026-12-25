@@ -98,6 +98,30 @@ machine goals to this function. Only trusted compiler code can supply
 a provider. The [host tests](../../tests/shen0/runtime/host.shen)
 check that a failing provider leaves the next compilation unaffected.
 
+The header reader resolves `requires` labels to one-based parameter
+positions and keeps the source predicate for diagnostics. The body
+checker seeds lexical facts on the normalized parameters. At a direct
+call it uses the checked argument expressions before ABI padding to
+look up index identities, view extents and divisors. This reuses the
+same proof provider as a local access or division. Neither predicates
+nor extra argument evaluations enter the emitted code. Callback
+selection and foreign exports reject constrained targets because those
+edges carry no proof.
+
+Only functions with `ensures` need a walk of return positions in the
+checked expression. Follow the last expression in a sequence, extend
+the environment under a binding and split the assumptions at a branch.
+Check each leaf against the original parameters even if a local has
+since hidden a parameter. A direct tail call can use its own callee's
+summary. This proves partial correctness, including recursive calls.
+
+A program keeps just the declared guarantees in a short lookup list.
+At a `let` binding, resolve the call's view arguments in the outer scope
+before introducing the result name. Reuse the bound value's identity for
+the facts. Unknown ranges contribute no bound. A later read of mutable
+storage has its own identity. The proof provider checks the same bounds
+and nonzero goals used for accesses and arithmetic.
+
 ## From choose to ARM64
 
 [The source](examples/choose.shen0) has two definitions.

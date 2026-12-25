@@ -208,8 +208,9 @@
     [T [pair (need A X Env Ctx) (need B Y Env Ctx)]]
   [_ Access [T --> U]] [X] Env Ctx ->
     [U [Access (need T X Env Ctx)]] where (element? Access [first second])
-  [F N Sig _ _ | _] Args Env Ctx ->
+  [F N Sig _ _ | Info] Args Env Ctx ->
     (let Actual (arguments Sig Args Env Ctx)
+         _ (prove-inputs (requirements Info) F Actual Env Ctx)
          _ (record-edge F Actual Env Ctx)
       [(result Sig) [call F (actuals Actual)]]) where (> N 0)
   _ _ _ _ -> (error "expected a declared function with arguments"))
@@ -395,7 +396,7 @@
   [pre.discard A B] Want Env Ctx -> (sequenced (expr A [] Env Ctx) (expr B Want Env Ctx))
   [let X Value Body] Want Env Ctx ->
     (let V (expr Value [] Env Ctx)
-         R (expr Body Want [(binding X (hd V) (hd (tl V)) Env (checker.definitions Ctx)) | Env] Ctx)
+         R (expr Body Want (bind-value X (hd V) (nth 2 V) Env Ctx) Ctx)
       [(hd R) [bind X (kind (hd V)) (hd (tl V)) (hd (tl R))]]) where (variable? X)
   [if Test Yes No] [] Env Ctx ->
     (let P (need boolean Test Env Ctx)
@@ -425,30 +426,34 @@
   _ _ -> (error "expected a flat native signature"))
 
 (define body
-  F [T --> More] [X | Rest] Env Ctx ->
-    (body F More Rest [[X T] | Env] Ctx)
+  F [T --> More] [X | Rest] Env Ctx Info ->
+    (body F More Rest [[X T] | Env] Ctx Info)
     where (and (variable? X) (= [] (assoc X Env)))
-  F U [Arrow Body] Env Ctx ->
-    (let _ (trace.caller-> (checker.trace Ctx) [F (reverse Env)])
-         E (need U Body Env Ctx)
+  F U [Arrow Body] Env Ctx Info ->
+    (let Params (reverse Env)
+         _ (trace.caller-> (checker.trace Ctx) [F Params])
+         Inner (assume-inputs (requirements Info) Params Env)
+         E (need U Body Inner Ctx)
+         _ (check-returns (guarantees Info) E Params Inner Ctx)
          Definitions (checker.definitions Ctx)
          _ (if (carries-loan? U)
                (check-owner (assoc F Definitions) E Env Definitions)
                skip)
       [F (formals Env) E])
     where (and (or (view? U) (not (cons? U)) (element? (hd U) [result.t handle])) (= Arrow (intern "->")))
-  _ _ _ _ _ -> (error "expected one clause with distinct variable parameters"))
+  _ _ _ _ _ _ -> (error "expected one clause with distinct variable parameters"))
 
 (define check-function
-  [F N Sig _ [define F { | Rest]] Ctx ->
-    (body F Sig (clause Sig Rest) [] Ctx) where (> N 0)
+  [F N Sig _ [define F { | Rest] | Info] Ctx ->
+    (body F Sig (clause Sig Rest) [] Ctx Info) where (> N 0)
   [main 0 [--> i32] _ [define main { --> i32 } Arrow Body]] Ctx ->
     (do (trace.caller-> (checker.trace Ctx) [main []]) [main [] (need i32 Body [] Ctx)]) where (= Arrow (intern "->"))
   _ _ -> (error "invalid native clause"))
 
 (define callback-arguments
   [] -> []
-  [[F 1 [i32 --> i32] _ _ | _] | Rest] -> [F | (callback-arguments Rest)]
+  [[F 1 [i32 --> i32] _ _ | Info] | Rest] -> [F | (callback-arguments Rest)]
+    where (= [] (requirements Info))
   [_ | Rest] -> (callback-arguments Rest))
 
 \\ Keep private names out of source and the audited application body.
@@ -644,7 +649,7 @@
          _ (track-sites Trace F Site Form)
       (trap-error
         (let Input (normal Sig Form (program.values Program) Trace)
-          (dispatch-body Info (check-function [F N Sig Site Input] Ctx)))
+          (dispatch-body Info (check-function [F N Sig Site Input | Info] Ctx)))
         (/. Error (error "~S: type error in ~A: ~A" (blame Site Form Trace) F (error-to-string Error))))))
 
 (define check-with

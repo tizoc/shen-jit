@@ -26,6 +26,7 @@ import numeric
 import lowering
 import bulk
 import type_cases
+import refine
 from support import NATIVE, NEW, TARGETS, build, host, launch, run
 
 EXAMPLES = NEW / "examples"
@@ -329,6 +330,7 @@ if __name__ == "__main__":
         traps.run()
         numeric.run()
         type_cases.run()
+        refine.run()
         lowering.run()
         private_forms(Path(tmp))
         independent(Path(tmp))
