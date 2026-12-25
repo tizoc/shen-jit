@@ -60,6 +60,7 @@ A system function cannot be redefined this way, and a library must be named with
 
 **Finding functions:** at the first call, so a saved program finds them again in its own process. A function that cannot be found raises
 `foreign: cannot find cos in libm`, and a static Linux build raises `foreign: this static build cannot load libraries`.
+The names given for one library can total 2,048 bytes, counting one more for each. A longer list raises the first error, even if one of its files exists.
 
 **Errors:** `(shen-jit.errno)` is what the last call declared with `define-foreign` on this thread left in `errno`, or on Windows in `GetLastError`, which is also
 `WSAGetLastError`, and there `(shen-jit.c-errno)` is the C library's. Both are saved straight after the call.
@@ -198,6 +199,7 @@ function Shen calls, which Windows' toolchains then need, as they export only wh
 - **Roots** — `shen_root(vm, &local)` keeps a local up to date. `shen_unroot(vm, n)` drops the last n locals rooted by this procedure.
   Trying to pop automatic arguments or a caller's roots ends the process. Returning, even with an error, drops any remaining locals.
   `shen_root_new` gives a `shen_root_box` that outlives the call, for a callback's closure, say. Deleting one needs no `shen_vm` and no lock, so it can be done from anywhere.
+  It belongs to the isolate that made it: delete it before that isolate ends, and never use it after, not even to delete it.
 - **Waiting:** `shen_release` and `shen_acquire` mark where C waits, as `blocking` does for a whole call, and change nothing now. Between them, touch no value.
 - **Threads:** a callback must come on the thread that called the library: a thread the runtime did not start cannot call in.
 - **Memory:** nothing malloc'd by one side is freed by the other, and no `FILE *` crosses.

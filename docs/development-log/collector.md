@@ -2619,3 +2619,17 @@ a failure, which also covers errors raised with no refused object.
 
 `test.large-reserve` and `test_error_reserve` leave one word below the
 reserve. The C test fails in all four of its cases without the fix.
+
+## Dead slots of the running frame: left (2026-12-25, Apple M3 Max, macOS arm64)
+
+A loop that uses one buffer of 9 MB a turn runs out of memory at 16 MB
+with half the heap free, and needs 20 MB. Its own frame still holds the
+last buffer when the next is allocated, in C too. Clearing covers
+suspended frames only.
+
+A prototype published the frame only up to its last live slot, with no
+new instructions: 33 lines added and 9 removed in five files. The loops
+then ran at 11 MB, and `test-core` passed. A dead slot below a live one,
+frames over 63 slots and typed code still keep theirs. It changes what
+the collector scans, for a case that needs a tight limit and objects of
+nearly half of it, so we documented the limit instead.

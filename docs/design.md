@@ -947,6 +947,10 @@ handler of the same function, whose label comes after the code it protects. So t
 it has gone past read, and every earlier call keeps those slots, protected or not. If a handler's label comes first,
 the function clears nothing. The emitter reads the same sets, to leave out stores that nothing reads. Nor does code with float, word or vector registers, nor a call that `shen-jit.apply` makes.
 
+The frame that is running when a collection starts keeps its dead slots. A loop that makes one large object each turn
+therefore still holds the last one while it allocates the next, and needs room for both under `SHEN_JIT_MAX_HEAP`. A
+collection inside a function that the loop calls clears the slot, as the loop's frame is then suspended.
+
 Under `SHEN_JIT_GC_STRESS` the collector also overwrites where objects were, and new objects go past those words for as long as they
 fit, so that a stale pointer fails at once. `SHEN_JIT_SLOW_PRIMS` sends primitive operations to C for
 `make test-differential`. The JIT still fuses `shen-jit.inlined?` guards with
