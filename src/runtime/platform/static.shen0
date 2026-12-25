@@ -65,7 +65,7 @@
 
 (namespace native
   (export init trim malloc calloc free realloc memcpy memmove strlen getenv getrlimit
-          open close read lseek realpath chmod rename unlink getpid exit quit
+          open close read lseek realpath chmod umask rename unlink getpid exit quit
           clock clock_gettime gettimeofday mmap memfd_create ftruncate mprotect
           madvise sigaction setitimer select strerror)
   (import raw streams))
@@ -205,6 +205,9 @@
 (define chmod {usize --> usize --> usize}
   P Mode -> (raw.call (raw.number 53 268) (wrap- 0 100) P Mode 0 0 0))
 
+(define umask {usize --> usize}
+  Mask -> (raw.call (raw.number 166 95) Mask 0 0 0 0 0))
+
 (define rename {usize --> usize --> usize}
   A B -> (let Here (wrap- (usize.of 0) 100)
            (raw.call (raw.number 38 264) Here A Here B 0 0)))
@@ -324,6 +327,7 @@
       (same? Name (bytes "lseekc#0;") 0) (ffi.callback (fn native.lseek))
       (same? Name (bytes "realpathc#0;") 0) (ffi.callback (fn native.realpath))
       (same? Name (bytes "chmodc#0;") 0) (ffi.callback (fn native.chmod))
+      (same? Name (bytes "umaskc#0;") 0) (ffi.callback (fn native.umask))
       (same? Name (bytes "renamec#0;") 0) (ffi.callback (fn native.rename))
       (same? Name (bytes "unlinkc#0;") 0) (ffi.callback (fn native.unlink))
       (same? Name (bytes "getpidc#0;") 0) (ffi.callback (fn native.getpid))

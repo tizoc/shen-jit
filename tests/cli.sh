@@ -1251,6 +1251,14 @@ EOF
 "$SHEN" eval -l "$dir/app.shen" > "$dir/save.out" 2>&1
 echo "status $?" >> "$dir/save.out"
 check save-exe-status "$dir/save.out" "status 0"
+if [ "${OS:-}" != Windows_NT ]; then
+    for mask in 077 022; do
+        (umask $mask; "$SHEN" eval -q -e "(shen-jit.save-executable \"$dir/masked$mask\" [])") > /dev/null 2>&1
+        ls -l "$dir/masked$mask" | cut -c1-10 > "$dir/mode.out"
+        [ $mask = 077 ] && mode=-rwx------ || mode=-rwxr-xr-x
+        check "save-exe-umask-$mask" "$dir/mode.out" "$mode"
+    done
+fi
 if grep -q "not reached" "$dir/save.out"; then
     fail=$((fail + 1))
     echo "FAIL save-exe-ends: it went on after saving"

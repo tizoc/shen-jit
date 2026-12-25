@@ -432,12 +432,22 @@
                           0)))))
           0)))
 
+\\ mkstemp makes the file private, and chmod ignores the umask, which
+\\ can only be read by setting it. Windows ignores the mode.
+(define mode {(handle storage.state) --> usize}
+  VM ->
+    (let Mask (paths.lib VM (bytes "umaskc#0;"))
+      (if (= Mask 0) 493
+          (let Old (bit-and (ffi.call Mask 63 0 0 0 0 0) 511)
+            (do (ffi.call Mask Old 0 0 0 0 0)
+                (wrap- 511 Old))))))
+
 (define rename {(handle storage.state) --> boolean}
   VM ->
     (let Mode (paths.lib VM (bytes "chmodc#0;"))
          Rename (paths.lib VM (bytes "renamec#0;"))
       (and (> Mode 0) (> Rename 0)
-           (= (ffi.call Mode (temp VM) 493 0 0 0 0) 0)
+           (= (ffi.call Mode (temp VM) (mode VM) 0 0 0 0) 0)
            (= (ffi.call Rename (temp VM) (name VM) 0 0 0 0) 0))))
 
 (define entry? {value --> boolean}
