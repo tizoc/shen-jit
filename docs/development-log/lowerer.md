@@ -1391,6 +1391,14 @@ handlers, which now load the address whole.
 
 An array of usize was left out, as nothing wants one.
 
+The image writer skipped any slot it did not recognize, so a missing
+symbol in its namespace first left the new fields at zero. It now names
+the kinds that start at zero and raises an error for any other.
+
+A static field can now hold a heap value, which the collector would not
+see. `check-values` reports such a store as it does one in other memory
+that the collector does not look at.
+
 The layout of the converted records is the same. The macOS ARM64 launcher
 has 188 bytes less code, 317,784 to 317,596, and all 12 stripped builders
 and runners keep their sizes, which are rounded to pages.

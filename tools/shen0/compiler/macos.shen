@@ -4,7 +4,7 @@
   (use shen0.machine => machine)
   (use shen-jit)
   (export command build-forms emit names)
-  (externals [c-import functions i32 jump kernel lo macos main skip status sys.argv write])
+  (externals [c-import functions base jump kernel macos main skip status sys.argv usize write])
 
 \\ Calls use the existing checked kernel argument slots. Resolve only the
 \\ libSystem functions used by this image. The enclosing frame saves LR.
@@ -54,7 +54,7 @@
   C Slots ->
     (if (cons? (assoc sys.argv Slots))
         (do (insn C 2852193250)   \\ mov x2,x1
-            (lower.location C (core.offset sys.argv lo i32 Slots))
+            (lower.location C (core.offset sys.argv base usize Slots))
             (insn C 4177526818)   \\ str x2,[x1]
             (insn C 3103787040)   \\ str w0,[x1,#8]
             (lower.target-hole C jump main)

@@ -73,17 +73,12 @@
 \\ A sender allocates a fragment and the receiving isolate frees it.
 \\ Recycle across threads. Hold each bin lock only to move the head.
 \\ The two words before a block hold its capacity and its free link.
-(pre.record pool (lo i32 0) (hi i32 0))
+(pre.record pool (bins usize 0))
 (layout bin words lock head count)
 (constant limit 1048576)
 
-(define init {usize --> i32}
-  P -> (do (pre.put pool lo (i32.truncate-usize P))
-           (pre.put pool hi (i32.truncate-usize (shr P 32)))))
-
-(define bins {usize --> usize}
-  _ -> (bit-or (usize.from-u32 (u32.bits-i32 (pre.get pool lo)))
-               (shl (usize.from-u32 (u32.bits-i32 (pre.get pool hi))) 32)))
+(define init {usize --> usize}
+  P -> (pre.put pool bins P))
 
 (define lock {usize --> i32}
   P -> (if (= (vm.exchange P 1) 0) 0 (lock P)))
@@ -127,10 +122,10 @@
                       (discard Q) (empty (wrap+ P 24) (shl Size 1))))))
 
 (define trim {usize --> i32}
-  _ -> (empty (bins 0) 512))
+  _ -> (empty (pre.get pool bins) 512))
 
 (define malloc {usize --> usize}
-  N -> (if (> N #limit) (raw.alloc N) (take (bins 0) 512 N)))
+  N -> (if (> N #limit) (raw.alloc N) (take (pre.get pool bins) 512 N)))
 
 \\ The runtime requests zeroed arrays of 64-bit words only. Reject other
 \\ element widths and counts whose byte size would overflow.
@@ -144,7 +139,7 @@
 (define free {usize --> usize}
   0 -> 0
   Q -> (let N (vm.load (wrap- Q 16) 0)
-         (do (if (> N #limit) (raw.free Q) (keep (bins 0) 512 N Q)) (usize.of 0))))
+         (do (if (> N #limit) (raw.free Q) (keep (pre.get pool bins) 512 N Q)) (usize.of 0))))
 
 (define realloc {usize --> usize --> usize}
   P N -> (let Q (malloc N)

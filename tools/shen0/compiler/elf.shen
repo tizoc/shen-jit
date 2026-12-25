@@ -103,7 +103,7 @@
 (shen.x.namespace shen0
   (use shen0.machine => machine)
   (use shen-jit)
-  (externals [data i32 patch payload])
+  (externals [array byte-array data fn-i32 i32 literal patch payload usize wide])
   (export patch-imports fill-image literal-size write-image)
 
 \\ Resolve every reference relative to the start of code. Immutable bytes
@@ -124,9 +124,13 @@
          _ (shen-jit.u32! B (+ RW (+ At 4)) N)
          _ (shen-jit.copy-bytes B (+ RW Start) Bytes 0 N)
       (initial B RW Rest))
-  B RW [[_ _ i32 At N] | Rest] ->
+  B RW [[_ _ i32 At [literal N]] | Rest] ->
     (do (shen-jit.u32! B (+ RW At) N) (initial B RW Rest))
-  B RW [_ | Rest] -> (initial B RW Rest))
+  B RW [[_ _ usize At [wide Hi Lo]] | Rest] ->
+    (do (shen-jit.u32! B (+ RW At) Lo) (shen-jit.u32! B (+ RW (+ At 4)) Hi) (initial B RW Rest))
+  \\ Arrays start at zero. The entry code installs callbacks.
+  B RW [[_ _ Kind _ _] | Rest] -> (initial B RW Rest) where (element? Kind [array byte-array fn-i32])
+  _ _ [[Object Key Kind | _] | _] -> (error "no initial value for ~A.~A of type ~A" Object Key Kind))
 
 (define writable
   _ _ [] -> []

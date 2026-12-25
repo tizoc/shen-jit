@@ -9,18 +9,10 @@
 
 \\ The library writer initializes the image offset and byte count.
 (pre.array embed-anchor u8 8)
-(pre.record session (lo i32 0) (hi i32 0) (ffi i32 0) (entered i32 0))
+(pre.record session (owner usize 0) (ffi i32 0) (entered i32 0))
 (layout config words size image length maximum modules flags)
 (layout table words open close enter leave eval load)
 (enum status ok incompatible busy memory image-error invalid exception result-type)
-
-(define owner {usize --> usize}
-  _ -> (bit-or (usize.from-u32 (u32.bits-i32 (pre.get session lo)))
-               (shl (usize.from-u32 (u32.bits-i32 (pre.get session hi))) 32)))
-
-(define remember {usize --> i32}
-  Base -> (do (pre.put session lo (i32.truncate-usize Base))
-              (pre.put session hi (i32.truncate-usize (shr Base 32)))))
 
 \\ Check an image from the host. The library's own needs no checks.
 (define external {(handle state) --> (slice u8) --> usize}
@@ -100,10 +92,11 @@
         (runtime.close VM)
         (entries.dispose 0)
         (storage.destroy VM)
-        (remember 0)))
+        (pre.put session owner 0)
+        0))
 
 (define failed {(handle state) --> usize}
-  VM -> (do (entries.dispose 0) (storage.destroy VM) (remember 0) (usize.of #status.memory)))
+  VM -> (do (entries.dispose 0) (storage.destroy VM) (pre.put session owner 0) (usize.of #status.memory)))
 
 (define start {(handle state) --> (handle config) --> usize --> usize}
   VM C Out ->
@@ -122,7 +115,7 @@
              (not (= (= (config.image C) 0) (= (config.length C) 0))) #status.invalid
              (> (config.maximum C) (storage.maximum #space.area)) #status.invalid
              (> (config.flags C) 1) #status.invalid
-             (> (owner 0) 0) #status.busy
+             (> (pre.get session owner) 0) #status.busy
              true (let _ (pre.put session ffi (i32.truncate-usize (config.flags C)))
                        Base (storage.allocate 0 true)
                        VM (state.make Base)
@@ -131,21 +124,21 @@
                     (cases (= Base 0) #status.memory
                            (not (storage.map-heap VM Words (heap.minimum Words 524288)))
                              (do (storage.destroy VM) (usize.of #status.memory))
-                           true (do (remember Base) (start VM C Out)))))))
+                           true (do (pre.put session owner Base) (start VM C Out)))))))
 
 (define close {usize --> usize}
   Base ->
-    (cases (or (= Base 0) (not (= Base (owner 0)))) #status.invalid
+    (cases (or (= Base 0) (not (= Base (pre.get session owner)))) #status.invalid
            (= (pre.get session entered) 1) #status.busy
            true (do (dispose (state.make Base)) (usize.of #status.ok))))
 
 (define enter {usize --> usize}
-  Base -> (if (or (= Base 0) (not (= Base (owner 0))) (= (pre.get session entered) 1)) 0
+  Base -> (if (or (= Base 0) (not (= Base (pre.get session owner))) (= (pre.get session entered) 1)) 0
               (do (pre.put session entered 1) (state.api-address (state.make Base)))))
 
 (define leave {usize --> usize}
   SV ->
-    (let VM (state.make (owner 0))
+    (let VM (state.make (pre.get session owner))
       (if (and (= (pre.get session entered) 1) (= SV (state.api-address VM)))
           (finish VM)
           #status.invalid)))

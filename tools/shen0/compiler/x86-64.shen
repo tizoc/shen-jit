@@ -531,6 +531,7 @@
   C fetch-indexed -> (instruction C x-fetch-indexed)
   C store-indexed -> (instruction C x-store-indexed)
   C fetch -> (instruction C x-fetch)
+  C fetch-usize -> (instruction C branch-le 3 (x-three 72 139 6))  \\ mov rax,[rsi]
   C store -> (instruction C x-store)
   C store-pointer -> (instruction C x-store-pointer)
   C indirect -> (instruction C x-indirect)

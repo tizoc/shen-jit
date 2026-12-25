@@ -68,6 +68,11 @@ PLANTS = [
     # Stored where the collector does not look.
     ("a value in a queue outside the heap", "concurrency/channels",
      "(> (push VM C F) 0)", "(> (push VM C Value) 0)", "channels.push stores"),
+    ("a value in a static field", "primitives/dict",
+     "(record hash-state (budget : usize))\n",
+     "(record hash-state (budget : usize))\n(pre.record kept (word usize 0))\n"
+     "(define misplaced {value --> usize}\n  V -> (pre.put kept word V))\n",
+     "dict.misplaced stores V, a value, in a static field"),
     ("code in an area of numbers", "core/heap",
      "(let A (storage.address VM #space.natives I)\n             (do",
      "(let A (storage.address VM #space.bodies I)\n             (do", "heap.native stores Code, a value"),

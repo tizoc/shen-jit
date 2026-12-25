@@ -379,6 +379,12 @@
   X _ Env _ -> (variable X Env) where (variable? X)
   O _ _ Ctx -> (array-borrow (assoc O (program.slots (checker.program Ctx)))) where (name? O)
   [type E T] _ Env Ctx -> [T (need T E Env Ctx)] where (element? T (integers))
+  [pre.get O K] _ _ Ctx ->
+    [usize [fetch usize (offset O K usize (program.slots (checker.program Ctx)))]]
+    where (static-word? O K (program.slots (checker.program Ctx)))
+  [pre.put O K V] _ Env Ctx ->
+    [usize [store usize (offset O K usize (program.slots (checker.program Ctx))) (need usize V Env Ctx)]]
+    where (static-word? O K (program.slots (checker.program Ctx)))
   [pre.get O K] _ Env Ctx -> [i32 [fetch | (place O K Env Ctx)]]
   [pre.put O K V] _ Env Ctx ->
     [i32 [store | (append (place O K Env Ctx) [(need i32 V Env Ctx)])]]

@@ -319,6 +319,9 @@
   C [fetch At] _ _ _ -> (do (location C At) (emit C fetch))
   C [store At Value] Stack _ Path ->
     (do (lower C Value Stack [] Path) (location C At) (emit C store))
+  C [fetch usize At] _ _ _ -> (do (location C At) (emit C fetch-usize))
+  C [store usize At Value] Stack _ Path ->
+    (do (lower C Value Stack [] Path) (location C At) (emit C store-pointer))
 
   C [address F N] _ _ _ -> (target-hole C pointer [c-entry F N])
   C [address F] _ _ _ -> (target-hole C pointer F)

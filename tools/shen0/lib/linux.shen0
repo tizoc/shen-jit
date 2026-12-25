@@ -25,9 +25,7 @@
 
 \\ Linux places the vector immediately after argc on the initial stack.
 (define sys.boot {usize --> i32}
-  SP -> (let A (wrap+ SP 8)
-             _ (pre.put sys.argv lo (i32.truncate-usize A))
-             _ (pre.put sys.argv hi (i32.truncate-usize (shr A 32)))
+  SP -> (let _ (pre.put sys.argv base (wrap+ SP 8))
              _ (pre.put sys.argv count (i32.truncate-usize (sys.word SP)))
           (sys.start SP)))
 
@@ -103,8 +101,7 @@
   N A B C D E F -> (sys.kernel A B C D E F N))
 
 (define linux.argv {usize --> usize}
-  _ -> (bit-or (shl (usize.from-u32 (u32.bits-i32 (pre.get sys.argv hi))) 32)
-               (usize.from-u32 (u32.bits-i32 (pre.get sys.argv lo)))))
+  _ -> (pre.get sys.argv base))
 
 (define linux.envp {usize --> usize}
   _ -> (wrap+ (linux.argv 0)

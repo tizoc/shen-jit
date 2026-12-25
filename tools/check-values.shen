@@ -424,6 +424,8 @@
   [write-field [_ Type] E X] Names -> (form [narrow E X] Names) where (element? Type [u8 i32 u32])
   [write-field [Offset | _] E X] Names ->
     (ordered (/. Es [put Offset (hd Es) (nth 2 Es)]) [(form E Names) (form X Names)])
+  \\ The collector does not look at static fields.
+  [store usize _ X] Names -> [store [many static []] [lit 0] (form X Names)]
   [address | _] _ -> [many number []]
   [H | Es] Names -> (let Kind (if (element? H [pair span first second tagged variant]) join number)
                       (ordered (/. Es* [many Kind Es*]) (map (/. E (form E Names)) (operands Es))))
@@ -906,6 +908,7 @@
   [load A _] -> (cn "what is in " (shown A))
   [get _ E] -> (cn "a field of " (shown E))
   [call F _] -> (cn "what " (cn (make-string "~A" F) " returns"))
+  [many static _] -> "a static field"
   _ -> "a word")
 
 (define variable

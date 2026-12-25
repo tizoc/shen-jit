@@ -717,9 +717,12 @@ not freeze other aliases.
   for the operation.
 - `(pre.array table i32 16)` declares zero-filled static storage.
   Arrays currently hold i32 or u8. `(pre.record state (count i32 0))`
-  declares named static fields. The static layout is limited to 256 KiB.
-  `pre.get` and `pre.put` access i32 locations. Dynamic i32 array
-  indexing retains a trapping bounds check unless proven safe.
+  declares named static fields of i32 or usize with their initial values.
+  A usize field, as in `(next usize 0)`, is aligned to eight bytes and
+  read or written whole. The static layout is limited to 256 KiB.
+  `(pre.get state count)` reads a field, and `(pre.put state count X)`
+  stores X and returns it. They access i32 arrays by index. A dynamic
+  index retains a trapping bounds check unless proven safe.
 - A static field can also hold a callback. In
   `(pre.record hook (run fn-i32 first))`, `first` names a function of type
   `{i32 --> i32}`. `(pre.invoke hook run X)` calls the current function

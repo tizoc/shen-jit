@@ -167,7 +167,7 @@
     where (element? Op [tag second join argument wide-argument child-argument
                         save save-pair save-tag restore restore-pair pop
                         loop-get loop-left cursor-left loop-put cursor-get cursor-put view zeros check-index
-                        fetch fetch-indexed store store-indexed store-byte store-i32 store-usize
+                        fetch fetch-usize fetch-indexed store store-indexed store-byte store-i32 store-usize
                         keep-left keep-word store-pointer advance sys.sqrt-bits sys.load16 sys.save16 sys.save sys.word sys.pc
                         sys.exchange sys.increment sys.store-release sys.acquire sys.release sys.thread sys.cache-info sys.clean sys.invalidate sys.barrier sys.publish])
   Op -> (error "unclassified register effect ~S" Op))

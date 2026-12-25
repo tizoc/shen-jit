@@ -29,11 +29,7 @@
 
 \\ The builder creates these three FILE* slots before starting any worker.
 \\ Only the pointers are shared. The records and buffers stay put until exit.
-(pre.record standard-files (lo i32 0) (hi i32 0))
-
-(define table {usize --> usize}
-  _ -> (bit-or (usize.from-u32 (u32.bits-i32 (pre.get standard-files lo)))
-               (shl (usize.from-u32 (u32.bits-i32 (pre.get standard-files hi))) 32)))
+(pre.record standard-files (table usize 0))
 
 (define create {usize --> usize}
   _ ->
@@ -48,12 +44,10 @@
                 \\ TCGETS identifies a terminal. Borrow the empty output buffer.
                 (when (= (raw.call (raw.number 29 16) 1 21505 (data (file.make Out)) 0 0 0) 0)
                   (file.line-> (file.make Out) 1))
-                (pre.put standard-files lo (i32.truncate-usize P))
-                (pre.put standard-files hi (i32.truncate-usize (shr P 32)))
-                P)))))
+                (pre.put standard-files table P))))))
 
 (define standard {usize --> usize}
-  I -> (let T (table 0)
+  I -> (let T (pre.get standard-files table)
             P (if (= T 0) (create 0) T)
          (if (= P 0) 0 (wrap+ P (shl I 3)))))
 
@@ -125,7 +119,7 @@
          (do (lock F) (unlock F (drain F)))))
 
 (define flush {usize --> usize}
-  _ -> (let P (table 0)
+  _ -> (let P (pre.get standard-files table)
          (if (= P 0) 0
              (bit-or (fflush (vm.load P 1)) (fflush (vm.load P 2))))))
 

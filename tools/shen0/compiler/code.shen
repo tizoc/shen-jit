@@ -16,7 +16,7 @@
 
      direct mov registers r-save r-restore r-param r-bind r-load r-left v-def v-read v-left v-end v-drop
      read-field write-field field-index load-view scratch view data count zeros at at-i32 at-usize indexed check-array check-index
-     fetch fetch-indexed store store-indexed store-byte store-i32 store-usize
+     fetch fetch-usize fetch-indexed store store-indexed store-byte store-i32 store-usize
      load-le store-le keep-left keep-word store-pointer
      c-entry c-return c-import sys.ccall sys.kernel sys.thread sys.set-thread kernel kernel-arg write interrupted failed advance remaining
      sys.copy-words sys.fill-words sys.sqrt-bits sys.load16 sys.save16 sys.save sys.word sys.invoke sys.pc sys.exchange sys.increment sys.store-release sys.acquire sys.release

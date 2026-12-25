@@ -434,6 +434,7 @@
   C fetch-indexed -> (instruction C arm-fetch-indexed)
   C store-indexed -> (instruction C arm-store-indexed)
   C fetch -> (instruction C arm-fetch)
+  C fetch-usize -> (instruction C branch-le 4 4181721120)  \\ ldr x0,[x1]
   C store -> (instruction C arm-store)
   C store-pointer -> (instruction C arm-store-pointer)
   C indirect -> (do (instruction C arm-load-pointer) (instruction C arm-indirect))

@@ -14,6 +14,8 @@ All notable changes to this project are documented in this file. The format is b
   constructors and patterns: pass the fields, or a reference.
 - Shen/0 records belong to their namespace, as layouts do. Export and import
   one by name to use its type and accessors elsewhere.
+- Shen/0 static records can hold `usize` fields, as in
+  `(pre.record state (next usize 0))`.
 - A Shen/0 function that takes a known callback can take two values before
   it. `vm.with-bytes`, `vm.with-words` and `vm.with-input` take the address
   and the length, and `vm.address` replaces `vm.input-range`.

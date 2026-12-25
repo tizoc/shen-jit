@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [handle array byte-array fn-i32 i32 ref usize literal pair result.t tagged])
-  (export name? index-of offset argument-slots physical push-slots slot-count)
+  (externals [handle array byte-array fn-i32 i32 ref usize literal pair result.t tagged wide])
+  (export name? index-of offset static-word? argument-slots physical push-slots slot-count)
 
 \\ Private calls keep the last scalar in a register. A pair occupies one
 \\ aligned slot. A tagged result takes a payload slot and a tag slot.
@@ -61,6 +61,7 @@
 
 (define field-size
   i32 _ _ _ _ -> 4
+  usize _ _ _ _ -> 8
   fn-i32 Init Callbacks _ _ -> 8 where (element? Init Callbacks)
   _ _ _ Object Key -> (error "invalid field type or function in ~A.~A" Object Key))
 
@@ -69,7 +70,7 @@
   Obj [[Key Type Init] | More] Fs Seen At Slots ->
     (let Size (field-size Type Init Fs Obj Key)
          Offset (align At Size)
-         Value (if (= Type i32) (part i32 Init) Init)
+         Value (if (= Type fn-i32) Init (constant Type Init))
       (fields Obj More Fs [Key | Seen] (+ Offset Size)
               [[Obj Key Type Offset Value] | Slots]))
     where (and (name? Key) (not (element? Key Seen)))
@@ -95,6 +96,11 @@
           (error "static storage exceeds 256 KiB (~A bytes requested)" (hd Layout))
           [File | Layout])))
 
+(define static-word?
+  O K [[O K usize _ _] | _] -> true
+  O K [_ | Rest] -> (static-word? O K Rest)
+  _ _ _ -> false)
+
 (define offset
   O Key Type [[O Key Type At _] | _] -> At
   O I i32 [[O [] array At N] | _] ->
@@ -102,4 +108,5 @@
         (+ At (* 4 I))
         (error "invalid index ~S for ~A" I O))
   O K T [_ | Rest] -> (offset O K T Rest)
+  O K i32 [] -> (error "no i32 or usize location ~S in ~S" K O)
   O K T [] -> (error "no ~A location ~S in ~S" T K O)))

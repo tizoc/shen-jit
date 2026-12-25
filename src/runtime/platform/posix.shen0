@@ -4,14 +4,12 @@
 
 \\ Only the REPL installs a handler. Publish the fixed VM address
 \\ before sigaction(), and restore the old disposition before releasing it.
-\\ Static record fields are i32. The handler writes only aligned VM fields.
-(pre.record interrupt-state (lo i32 0) (hi i32 0))
+\\ The handler writes only aligned VM fields.
+(pre.record interrupt-state (vm usize 0))
 
 (define notify {usize --> usize}
   _ ->
-    (let Lo (usize.from-u32 (u32.bits-i32 (pre.get interrupt-state lo)))
-         Hi (usize.from-u32 (u32.bits-i32 (pre.get interrupt-state hi)))
-         VM (storage.state.make (bit-or Lo (shl Hi 32)))
+    (let VM (storage.state.make (pre.get interrupt-state vm))
       (do (vm.release (storage.state.interrupted-address VM) 1)
           (storage.state.check-limit-> VM 0)
           (usize.of 0))))
@@ -31,8 +29,7 @@
 
 (define catch {(handle storage.state) --> boolean}
   VM ->
-    (let _ (pre.put interrupt-state lo (i32.truncate-usize (storage.state.base VM)))
-         _ (pre.put interrupt-state hi (i32.truncate-usize (shr (storage.state.base VM) 32)))
+    (let _ (pre.put interrupt-state vm (storage.state.base VM))
          Old (storage.address VM #storage.space.io (wrap+ #stdio.input 532))
       (and (= (install VM 2 (ffi.callback (fn notify)) Old) 0)
            (= (storage.state.old-handler-> VM Old) 0))))
@@ -79,7 +76,7 @@
 \\ The handler sees only an immutable address and aligned words. The
 \\ claimed counter and PC array stay mapped until process exit, since
 \\ another thread may still be returning from the signal handler.
-(pre.record sampler (lo i32 0) (hi i32 0))
+(pre.record sampler (slots usize 0))
 
 (define pc {usize --> usize}
   U ->
@@ -89,9 +86,7 @@
 
 (define signal {usize --> usize --> usize --> usize}
   _ _ Context ->
-    (let Lo (usize.from-u32 (u32.bits-i32 (pre.get sampler lo)))
-         Hi (usize.from-u32 (u32.bits-i32 (pre.get sampler hi)))
-         A (bit-or Lo (shl Hi 32))
+    (let A (pre.get sampler slots)
          I (vm.increment A)
       (do (when (< I #samples-limit) (vm.store A (wrap+ I 1) (pc Context)))
           (usize.of 0))))
@@ -111,8 +106,7 @@
     (let A (vm.map-pages (shl (wrap+ (usize.of #samples-limit) 1) 3))
          New (samples.action-address P)
       (and (> A 0)
-           (do (pre.put sampler lo (i32.truncate-usize A))
-               (pre.put sampler hi (i32.truncate-usize (shr A 32)))
+           (do (pre.put sampler slots A)
                (samples.slots-> P A)
                (vm.store New 0 (ffi.callback (fn signal)))
                (if (= (usize.of #outgoing.apple) 1)
