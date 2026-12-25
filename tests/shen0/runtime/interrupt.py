@@ -23,8 +23,17 @@ def session(guest, args, steps):
                     p.stdin.write(send.encode())
                     p.stdin.flush()
                 deadline = time.monotonic() + 10
-                while expect.encode() not in output:
-                    wait = max(0, deadline - time.monotonic())
+                # A burst can interrupt several reads. Wait for a quiet
+                # prompt before sending input that a later SIGINT could cancel.
+                burst = isinstance(send, int) and send > 1
+                while True:
+                    if burst:
+                        if output.endswith(expect.encode()) and not select.select([p.stdout], [], [], 0.15)[0]:
+                            break
+                    elif expect.encode() in output:
+                        break
+                    wait = deadline - time.monotonic()
+                    assert wait > 0, (args, expect, output)
                     assert select.select([p.stdout], [], [], wait)[0], (args, expect, output)
                     chunk = os.read(p.stdout.fileno(), 4096)
                     assert chunk, (args, expect, output)
@@ -69,7 +78,7 @@ def check(guest):
             ("(branch 55)\n", ""), (1, "(3-) interrupted"),
             ("(+ 1 2)\n", "(4-) 3"),
         ])
-    session(guest, ["repl"], [prompt, (300, "interrupted"), ("(+ 8 9)\n", "(0-) 17")])
+    session(guest, ["repl"], [prompt, (300, "interrupted\n(0-) "), ("(+ 8 9)\n", "(0-) 17")])
 
 
 check("build/shen-jit")
