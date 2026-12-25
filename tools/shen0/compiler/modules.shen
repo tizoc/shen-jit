@@ -1,13 +1,13 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (externals [record borrows requires ensures c-export namespace export import define-table main pre.record pre.bind fn-i32 constant enum
-              layout words handle size-of words-of offset-of make base subview])
+              layout words handle size-of words-of offset-of make base subview ref stack-record arena-record])
   (export modules.resolve modules.nested)
 
-\\ Functions, constants and layouts share a visibility rule. A word
-\\ layout also owns its accessors and offsets. Resolve names before
-\\ typechecking so the normal call graph sees direct edges, including
-\\ references through fn and static callback slots.
+\\ Functions, constants, records and layouts share a visibility rule.
+\\ A record owns its accessors, and a word layout also its offsets.
+\\ Resolve names before typechecking so the normal call graph sees
+\\ direct edges, including references through fn and static callback slots.
 (define modules.resolve
   Forms -> (modules.resolve-groups (modules.groups Forms) (/. F F)) where (modules.any? Forms)
   Forms -> Forms)
@@ -93,7 +93,7 @@
          Full (if (and (= F main) (= Op define)) main (member M F))
          Register (/. X Y (modules.register Site M F Public Names Local X Y))
       (modules.bind Op Args F Full Register))
-    where (element? Op [define define-table subview constant enum layout])
+    where (element? Op [define define-table subview constant enum record layout])
   _ _ _ _ _ -> [])
 
 (define modules.register
@@ -117,6 +117,9 @@
     (do (Register [enum F] [enum Full])
         (map (/. X (Register (modules.hash (member F (modules.key X)))
                              (modules.hash (member Full (modules.key X))))) Fields))
+  record Fields F Full Register ->
+    (do (Register [record F] [record Full])
+        (map (/. X (modules.access (modules.key X) F Full Register)) Fields))
   layout [words | Fields] F Full Register ->
     (do (Register [layout F] [layout Full])
         (Register (member F make) (member Full make))
@@ -126,13 +129,18 @@
   layout _ F Full Register -> (Register [layout F] [layout Full])
   _ _ F Full Register -> (Register F Full))
 
+(define modules.access
+  K F Full Register ->
+    (let X (member F K) Y (member Full K)
+      (do (Register X Y)
+          (Register (intern (cn (str X) "->")) (intern (cn (str Y) "->"))))))
+
 (define modules.accessors
   words _ _ _ -> []
   K F Full Register ->
     (let X (member F K) Y (member Full K)
-      (do (Register X Y)
+      (do (modules.access K F Full Register)
           (Register (modules.hash X) (modules.hash Y))
-          (Register (intern (cn (str X) "->")) (intern (cn (str Y) "->")))
           (Register (intern (cn (str X) "-address")) (intern (cn (str Y) "-address"))))))
 
 \\ Each import enables qualified access. Only the requested roots
@@ -199,7 +207,8 @@
   [subview F Kind G] Resolve _ -> [subview (Resolve F) Kind (Resolve G)]
   [pre.record O | Fields] Resolve _ ->
     [pre.record O | (map (/. X (modules.field X Resolve)) Fields)]
-  [record T | Fields] Resolve _ -> [record T | (map (/. X (modules.member X Resolve)) Fields)]
+  [record T | Fields] Resolve M ->
+    [record (if (record-name? T) (modules.decl M T) T) | (map (/. X (modules.member X Resolve)) Fields)]
   [layout F words | Fields] Resolve M ->
     [layout (modules.decl M F) words | (map (/. X (modules.member X Resolve)) Fields)]
   [layout F | Fields] Resolve M ->
@@ -230,10 +239,15 @@
   [K fn-i32 F] Resolve -> [K fn-i32 (Resolve F)]
   X Resolve -> (modules.values X Resolve))
 
+\\ A bare name in a signature is a mistake if it names a record. Resolve
+\\ it for the declaration reader, which says to write a reference.
 (define modules.args
   [} { Op | More] Resolve ->
     [} { Op | (modules.contract More Resolve)]
     where (element? Op [borrows requires ensures])
+  [T Sep | More] Resolve ->
+    [(nth 2 (Resolve [record T])) | (modules.args [Sep | More] Resolve)]
+    where (and (name? T) (element? Sep [--> }]) (not (element? T [{ --> }])))
   [] _ -> []
   [X | More] Resolve ->
     [(modules.call X Resolve) | (modules.args More Resolve)])
@@ -249,6 +263,11 @@
   [fn F] Resolve -> [fn (Resolve F)]
   [pre.bind O K F] Resolve -> [pre.bind O K (Resolve F)]
   [handle T] Resolve -> [handle (nth 2 (Resolve [layout T]))] where (name? T)
+  [Op T] Resolve -> [Op (nth 2 (Resolve [record T]))]
+    where (and (element? Op [ref stack-record]) (name? T))
+  [arena-record A T E] Resolve ->
+    [arena-record (modules.call A Resolve) (nth 2 (Resolve [record T])) (modules.call E Resolve)]
+    where (name? T)
   [Op T | Path] Resolve -> [Op (nth 2 (Resolve [layout T])) | Path]
     where (element? Op [size-of words-of offset-of])
   [type X T] Resolve -> [type (modules.call X Resolve) T] where (element? T (integers))

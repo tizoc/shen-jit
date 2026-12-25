@@ -141,7 +141,7 @@ def two_inputs(root):
 
     use = trace + "(define main {i32 --> i32} N -> %s)"
     for call in ("(both N (fn short))", "(both N 1 2 (fn short))"):
-        check(root, use % call, b"expected 2 values and a known callback")
+        check(root, use % call, b"expected 3 arguments, the last a known callback")
     check(root, use % "(both N 1 (fn short))", b"cannot specialize A at u8")
     check(root, trace + """(define same {A --> A --> (A --> i32) --> i32} X Y F -> (F Y))
 (define main {i32 --> i32} N -> (same (type 1 u8) N (add 1)))""", b"cannot specialize")

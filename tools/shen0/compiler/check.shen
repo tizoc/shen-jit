@@ -207,7 +207,7 @@
          Ins (template-inputs (hd (template-parts (nth 3 D))) (reverse (tl Rev)) Env Ctx)
       (instance D Ins (callback (hd Rev) Env Ctx) Env Ctx))
     where (and (template? D) (= (length Args) (nth 2 D)))
-  D _ _ _ -> (error "expected ~A values and a known callback" (- (nth 2 D) 1)) where (template? D)
+  D _ _ _ -> (error "expected ~A arguments, the last a known callback" (nth 2 D)) where (template? D)
   [F N Sig _ _ | Info] Args Env Ctx ->
     (let Actual (arguments Sig Args Env Ctx)
          _ (prove-inputs (requirements Info) F Actual Env Ctx)

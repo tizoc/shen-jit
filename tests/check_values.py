@@ -17,6 +17,9 @@ ROLES = ["builder", "runner", "embedded", "library"]
 RUNTIMES = [(target, role) for target in TARGETS for role in ROLES]
 RUNTIMES += [(target, role) for target in TARGETS[:2] for role in ("static", "static-runner")]
 
+# The header again, after a plant that opens another namespace.
+DICT = Path("src/runtime/primitives/dict.shen0").read_text().split("\n\n", 1)[0] + "\n"
+
 # What is wrong, the file, its text, what replaces it and part of the report.
 PLANTS = [
     # Read before a collection and used after it.
@@ -94,6 +97,13 @@ PLANTS = [
      "  V -> (state.limit-> V (state.hp (state.parent V))))\n"
      "(layout state words (parent 5 : (handle state))\n",
      "storage.misplaced stores a value in a field without its name"),
+    ("a value in a record that shares its short name", "primitives/dict",
+     "(record hash-state (budget : usize))\n",
+     "(record hash-state (budget : usize))\n"
+     "(define misplaced {(ref hash-state) --> (handle state) --> usize}\n"
+     "  H VM -> (hash-state.budget-> H (state.hp VM)))\n"
+     "(namespace other)\n(record hash-state (kept : value))\n" + DICT,
+     "dict.misplaced stores a value in a field without its name"),
     ("a value under a signature without its name", "primitives/dict",
      "(define insert {(handle state) --> value -->", "(define insert {(handle state) --> usize -->",
      "passes dict.insert 2 a value without its name"),

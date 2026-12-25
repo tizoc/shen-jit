@@ -1,5 +1,5 @@
 (namespace promote
-  (export locate publish room? run slots)
+  (export locate plan publish room? run slots)
   (import heap (storage state space) symbols (value type tag code sym)))
 
 \\ Plan before reserving a single block. Sources must be live objects

@@ -151,8 +151,8 @@ other parts of a program.
   the same private helper. A caller in another namespace must import
   `counter` and use an exported name such as `counter.next`. Flat source
   can use exported names directly.
-- To call `next` locally, write `(import (counter next))`. Select an enum
-  or layout to bring in its family of names. For example, with
+- To call `next` locally, write `(import (counter next))`. Select an enum,
+  record or layout to bring in its family of names. For example, with
   `(import (storage state))`, use `(handle state)`, `(state.capacity VM)`
   and `#state.capacity`. Other exports still need their qualifier.
 - A namespace with only header clauses, such as `(namespace counter
@@ -163,7 +163,7 @@ other parts of a program.
 - The compiler prefixes local names, including dotted names. Inside
   `counter`, `(constant minimum 0)` gives `#minimum` and an export of
   `minimum` makes `#counter.minimum` available to clients. Export an
-  enum or layout by name to expose its members. The entry point
+  enum, record or layout by name to expose its members. The entry point
   `main` and static storage declarations remain program-wide.
 - See [storage.shen0](../../src/runtime/core/storage.shen0) for the
   VM header and [heap.shen0](../../src/runtime/core/heap.shen0) for a

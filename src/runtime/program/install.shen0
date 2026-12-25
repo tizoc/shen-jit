@@ -2,7 +2,7 @@
   (export build cell closure finish get-length install nth pack promote-root publish refuse
           seal-bit sealed? stop? unseal)
   (import decode heap image (inventory op prim) isolates lanes message objects patch
-          primitives promote runtime scalar (storage state space) trace
+          primitives (promote plan) runtime scalar (storage state space) trace
           (value vm type tag sym clo)))
 
 \\ Only a keyword cache miss scans these tables. Each token occupies

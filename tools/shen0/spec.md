@@ -25,7 +25,7 @@ start of a plain file or immediately after the platform header. It has
 no effect. If present, it must precede every declaration, including `layout`.
 
 A [namespace](README.md#guest-function-namespaces) owns its functions,
-tables, constants, enums and layouts. For example, in `(namespace math
+tables, constants, enums, records and layouts. For example, in `(namespace math
 (export inc tag minimum) ...)`, the local function `inc` becomes
 `math.inc`, `#tag.zero` becomes `#math.tag.zero`, and `#minimum` becomes
 `#math.minimum`. The namespace also prefixes dotted names, so a local
@@ -34,11 +34,13 @@ its unqualified name. Static storage declarations remain program-wide.
 
 Within a namespace use local names. To use exported names from another
 namespace, declare `(import math)` and use qualified names. Flat clients
-can reference exports directly. Export an enum or layout by its declared
-name. This grants access to its members, including a word layout's
+can reference exports directly. Export an enum, record or layout by its
+declared name. This grants access to its members, including a word layout's
 handle type, accessors and offset constants. For example, a client of
 `(namespace graph (export edge) (layout edge words next))` can use
 `(handle graph.edge)`, `(graph.edge.next E)` and `#graph.edge.next`.
+Exporting `(record total (lines : usize))` likewise shares `(ref total)`,
+`stack-record`, `arena-record` and the accessors of its fields.
 References through `fn`, static callback slots and `pre.bind` follow
 the same visibility rules.
 

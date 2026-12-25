@@ -3,7 +3,7 @@
           index keep map moved node path refuse sealed? show state current-state substitute symbol target
           unscanned write)
   (import data decode flow heap image install (inventory op) objects primitives promote report
-          save (storage space) (value vm type code sym clo)))
+          (save writer) (storage space) (value vm type code sym clo)))
 
 \\ Closed images use the same terminal collection and writer as open
 \\ ones. Index each original word by its reservation. A marked object's

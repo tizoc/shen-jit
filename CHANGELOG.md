@@ -12,6 +12,8 @@ All notable changes to this project are documented in this file. The format is b
   `(ref point)`. Fields can also be `u32`. Struct values of one or two
   words, declared with `(value T)`, are gone, along with their labelled
   constructors and patterns: pass the fields, or a reference.
+- Shen/0 records belong to their namespace, as layouts do. Export and import
+  one by name to use its type and accessors elsewhere.
 - A Shen/0 function that takes a known callback can take two values before
   it. `vm.with-bytes`, `vm.with-words` and `vm.with-input` take the address
   and the length, and `vm.address` replaces `vm.input-range`.

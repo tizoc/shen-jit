@@ -1,7 +1,7 @@
 (namespace launch
   (export settings failed image-heap-limit line run-main save-image stderr storage-run)
-  (import api data entries outgoing foreign image interrupt (io stdio) isolates message
-          objects paths pointer primitives profile runtime save settings stage stats
+  (import api data entries outgoing foreign (image saved) interrupt (io stdio) isolates
+          message objects paths pointer primitives profile runtime save settings stage stats
           (storage state space) trace (value vm type)))
 
 \\ The launcher receives argv as a list of strings, including argv[0].
@@ -138,7 +138,7 @@
 \\ The main image may follow a launcher or an old image. Read its
 \\ trailer first. Only compact symbols and sparse roots need temporary
 \\ buffers. Read both object sections into their final reservations.
-(record launch.file (vm : (handle storage.state)) (fd : i32) (seek : usize) (self : i32))
+(record file (vm : (handle storage.state)) (fd : i32) (seek : usize) (self : i32))
 
 (define exact {i32 --> usize --> usize --> boolean}
   Fd P N -> (= (vm.with-bytes P N (io.read-exact Fd)) 0))
@@ -162,30 +162,30 @@
           (vm.with-bytes P Size (metadata S))
           1)))
 
-(define seek {(ref launch.file) --> usize --> usize --> usize}
+(define seek {(ref file) --> usize --> usize --> usize}
   F Offset Whence ->
-    (ffi.call (launch.file.seek F) (usize.from-u32 (u32.bits-i32 (launch.file.fd F))) Offset Whence 0 0 0))
+    (ffi.call (file.seek F) (usize.from-u32 (u32.bits-i32 (file.fd F))) Offset Whence 0 0 0))
 
 (constant external 77)
 (constant stage 78)
 
-(define direct {(ref launch.file) --> (arena u8) --> usize --> i32}
+(define direct {(ref file) --> (arena u8) --> usize --> i32}
   F A Size ->
-    (let Fd (launch.file.fd F)
+    (let Fd (file.fd F)
          End (wrap- Size 16)
          T (buffer.new A)
          H (buffer.new A)
          S (stack-record saved)
          _ (saved.fd-> S Fd)
-         _ (saved.trusted-> S (launch.file.self F))
-         _ (saved.vm-> S (launch.file.vm F))
+         _ (saved.trusted-> S (file.self F))
+         _ (saved.vm-> S (file.vm F))
       (cases (or (< Size 136)
                  (not (= (seek F End 0) End))
                  (not (= (buffer.read-exact A T Fd 16) 0))
                  (not (image.trailer? (buffer.sealed A T) 0 Size S)))
-               (if (= (launch.file.self F) 1) #external 1)
+               (if (= (file.self F) 1) #external 1)
              (if-builder false (not (= (read-le32 (buffer.sealed A T) 8) #image.program-end))) 1
-             (and (= (launch.file.self F) 1)
+             (and (= (file.self F) 1)
                   (or (= (pre.get launch stage) 1) (not (= (pre.get launch image) 0)))
                   (= (read-le32 (buffer.sealed A T) 8) #image.magic))
                #external
@@ -205,24 +205,24 @@
   VM B -> (image.decode VM 0 (read-only B)))
 
 \\ Pipes have no trailer to seek to. Commit one more chunk on demand.
-(define fill {(ref launch.file) --> (pool u8) --> usize --> usize --> i32}
+(define fill {(ref file) --> (pool u8) --> usize --> usize --> i32}
   F R N End ->
-    (let VM (launch.file.vm F)
+    (let VM (file.vm F)
          P (vm.base R)
       (if (= N End)
           (if (region.grow R (wrap+ (shr End 3) 8192))
               (fill F R N (wrap+ End 65536)) 1)
-          (let Got (ffi.call (io.service VM #stdio.read) (usize.from-u32 (u32.bits-i32 (launch.file.fd F)))
+          (let Got (ffi.call (io.service VM #stdio.read) (usize.from-u32 (u32.bits-i32 (file.fd F)))
                              (wrap+ P N) (wrap- End N) 0 0 0)
             (cases (= Got 0) (vm.with-bytes P N (decode VM))
                    (<= Got (wrap- End N)) (fill F R (wrap+ N Got) End)
                    (= (foreign.errno VM) 4) (fill F R N End)
                    true 1)))))
 
-(define stream {(ref launch.file) --> (pool u8) --> i32}
+(define stream {(ref file) --> (pool u8) --> i32}
   F R -> (fill F R 0 0))
 
-(define load {(ref launch.file) --> (arena u8) --> i32}
+(define load {(ref file) --> (arena u8) --> i32}
   F A ->
     (let Size (seek F 0 2)
       (if (< (i64.bits-usize Size) 0)
@@ -233,11 +233,11 @@
   VM Self Fd ->
     (let H (if-static (usize.of 1) (io.libc 0))
          Seek (if (= H 0) (usize.of 0) (entries.symbol H (bytes "lseekc#0;")))
-         File (stack-record launch.file)
-         _ (launch.file.vm-> File VM)
-         _ (launch.file.fd-> File Fd)
-         _ (launch.file.self-> File (if Self 1 0))
-         _ (launch.file.seek-> File Seek)
+         File (stack-record file)
+         _ (file.vm-> File VM)
+         _ (file.fd-> File Fd)
+         _ (file.self-> File (if Self 1 0))
+         _ (file.seek-> File Seek)
          Status (if (= Seek 0) (i32.of 1)
                     (arena.with (usize.of 512) (load File)))
       (if-static Status (do (ffi.close H) Status))))

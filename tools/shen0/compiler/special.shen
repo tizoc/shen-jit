@@ -21,8 +21,8 @@
 
 \\ One or two values precede the callback: [Values Callback Result].
 (define template-parts
-  [[T --> U] --> R] -> [[] [T --> U] R]
-  [T --> More] -> (let Parts (template-parts More) [[T | (hd Parts)] | (tl Parts)]))
+  [A --> [[T --> U] --> R]] -> [[A] [T --> U] R]
+  [A --> [B --> [[T --> U] --> R]]] -> [[A B] [T --> U] R])
 
 (define template?
   [_ _ Sig _ _] -> (callback-sig? Sig)

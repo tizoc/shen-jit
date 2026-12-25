@@ -28,7 +28,7 @@ def erase(text):
         return re.sub(rf"\((\S+) : {NAMED}\)", r"\1" if m[1] == "layout" else r"(\1 : usize)", m[0])
 
     text = re.sub(r"^(\(define \S+ )(\{[^}]*\})", signature, text, flags=re.M)
-    return re.sub(r"^\((layout|record|tuple) .*?(?=^\(|^\\|\Z)", fields, text, flags=re.M | re.S)
+    return re.sub(r"^\((layout|record) .*?(?=^\(|^\\|\Z)", fields, text, flags=re.M | re.S)
 
 
 def sections(static=False):
@@ -72,7 +72,7 @@ def modules(names, static=False):
         imports = re.search(r"\(import ((?:[^()]|\([^()]*\))*)\)", header)
         items = re.findall(r"\([^()]*\)|[^()\s]+", imports[1]) if imports else []
         used = [item for item in items if item.lstrip("(").split()[0] in available]
-        exports = re.findall(r"^\((?:define(?:-table|-emitter)?|constant|enum|layout|subview) (\S+)", body, re.M)
+        exports = re.findall(r"^\((?:define(?:-table|-emitter)?|constant|enum|record|layout|subview) (\S+)", body, re.M)
         if owner == "inventory":
             exports.extend(("op", "prim"))
         result.append(f"(namespace {owner} (import {' '.join(sorted(used))}) "

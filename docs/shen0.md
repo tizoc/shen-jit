@@ -355,7 +355,7 @@ Use `{i32 --> (i32 --> B) --> B}` for that operation.
 | Area | Ordinary Shen | Shen/0 |
 | --- | --- | --- |
 | Values | Tagged heap values, lists, bignums/floats | Fixed-width integers (`i8`..`u64`, `usize`), `word.t`, `boolean`, `float`, `(result.t (E * A))` |
-| Memory | Managed heap with garbage collection | Stack buffers, mutable records (`record`), word/byte `layout`s, arenas and scoped views (`slice`, `span`) |
+| Memory | Managed heap with garbage collection | Stack buffers, records (`record`), word/byte `layout`s, arenas and scoped views (`slice`, `span`) |
 | Errors | `trap-error` and catchable exceptions | Explicit `(result.t (E * A))` values; checked overflow and dynamic bounds failures trap |
 | Safety | Runtime tag and bounds checks | Compile-time type, scope, alias and borrow checks, plus proved bounds (and optional `--smt`) |
 | OS access | Primitives and loadable FFI libraries | Explicit platform service headers; code can only call services it requests |

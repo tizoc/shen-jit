@@ -309,7 +309,7 @@
           (isolates.unlock B 0))))
 
 (namespace share
-  (export copy error plan write)
+  (export copy error plan sharing write)
   (import data heap io (isolates group) message objects primitives promote runtime
           (storage state space) (value type tag)))
 

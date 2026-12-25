@@ -107,7 +107,7 @@
 (define declaration
   [_ [define F Open | Rest]] -> (put-row (value *signatures*) F (signature Rest))
     where (= (str Open) "{")
-  [_ [record T | Fields]] -> (record-row (last-part (explode T) []) 0 Fields)
+  [_ [record T | Fields]] -> (record-row T 0 Fields)
   [_ [layout storage.state words | Words]] -> (set *state* (state-fields 0 Words))
   [_ [enum storage.space | Names]] -> (set *spaces* Names)
   _ -> skip)
@@ -388,17 +388,8 @@
                             (= T value.sym) fixed
                             (element? T [closed.state closed.node closed.row flow.flow]) work
                             true none)
-  none [ref T] -> [record (last-part (explode T) [])]
+  none [ref T] -> [record T]
   Name _ -> Name)
-
-(define last-part
-  [] Done -> (intern (joined-text (reverse Done)))
-  ["." | Xs] _ -> (last-part Xs [])
-  [X | Xs] Done -> (last-part Xs [X | Done]))
-
-(define joined-text
-  [] -> ""
-  [X | Xs] -> (cn X (joined-text Xs)))
 
 \\ Forms. The walk reads a smaller language than the compiler's checked tree, with a number for each
 \\ variable: [lit N] [text B] [var N] [let N Name E Body] [seq A B] [if Test A B] [op Op A B] [ptr E], an
@@ -430,7 +421,7 @@
   [scratch X _ Body] Names -> (bind-form X [many number []] Body Names)
   [dispatch E _ _ Body] Names -> (form [seq E Body] Names)
   [read-field [Offset | _] E] Names -> [get Offset (form E Names)]
-  [write-field [_ Type] E X] Names -> (form [narrow E X] Names) where (element? Type [u8 i32])
+  [write-field [_ Type] E X] Names -> (form [narrow E X] Names) where (element? Type [u8 i32 u32])
   [write-field [Offset | _] E X] Names ->
     (ordered (/. Es [put Offset (hd Es) (nth 2 Es)]) [(form E Names) (form X Names)])
   [address | _] _ -> [many number []]
@@ -529,7 +520,7 @@
   _ _ -> none)
 
 (define passed-type
-  X [[_ [local _ X]] | _] [[ref T] | _] -> (last-part (explode T) [])
+  X [[_ [local _ X]] | _] [[ref T] | _] -> T
   X [_ | Args] [_ | Ts] -> (passed-type X Args Ts)
   _ _ _ -> none)
 

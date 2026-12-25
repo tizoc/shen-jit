@@ -1,6 +1,6 @@
 (namespace image
-  (export checksum compatible? escape format magic offset program-end sections? suffix trailer? version
-          width)
+  (export checksum compatible? escape format magic offset program-end saved sections? suffix trailer?
+          version width)
   (import heap (inventory prim) storage (value type) xxhash))
 
 \\ Image v8 hashes primitive names in ABI order, omitting the arity

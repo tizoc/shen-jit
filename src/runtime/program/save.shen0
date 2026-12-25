@@ -1,5 +1,5 @@
 (namespace save
-  (export executable global image objects restore)
+  (export executable global image objects restore writer)
   (import api (closed state) data (heap block) image (inventory prim) (io stdio) isolates message
           objects paths primitives profile report runtime stats (storage space) track
           (value vm type tag code sym)))

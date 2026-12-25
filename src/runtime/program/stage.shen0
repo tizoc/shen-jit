@@ -3,7 +3,7 @@
 
 \\ Stage 0 is a generated interchange format. This reader never runs
 \\ on user source. The full Shen reader lives in the booted image.
-(record stage.reader (vm : (handle storage.state)) (at : usize))
+(record reader (vm : (handle storage.state)) (at : usize))
 
 (define byte {(slice u8) --> usize --> usize}
   B I -> (if (< I (length B)) (usize.from-u8 (at B I)) 256))
@@ -28,12 +28,12 @@
 
 \\ Decode escapes in the file scratch. The output cursor never passes
 \\ the input cursor. Only the token's payload crosses an allocation.
-(define quote {(ref stage.reader) --> (span u8) --> usize --> usize --> usize --> value}
+(define quote {(ref reader) --> (span u8) --> usize --> usize --> usize --> value}
   R B Start I K ->
     (let C (byte B I)
          J (wrap+ I 1)
-      (cases (= C 34) (do (stage.reader.at-> R J)
-                          (string (stage.reader.vm R) B Start (wrap- K Start)))
+      (cases (= C 34) (do (reader.at-> R J)
+                          (string (reader.vm R) B Start (wrap- K Start)))
              (>= K (length B)) #vm.cleared
              (= C 92)
                (let Next (byte B J)
@@ -98,13 +98,13 @@
 \\ One root per open list, built in reverse. The recursive step is per
 \\ nesting level, never per element. An inner collection can move every
 \\ outer list, so read the parent slot only after reading the item.
-(define list {(ref stage.reader) --> (span u8) --> usize --> usize --> value}
+(define list {(ref reader) --> (span u8) --> usize --> usize --> value}
   R B Close Depth ->
-    (let VM (stage.reader.vm R)
-         I (next B (stage.reader.at R))
+    (let VM (reader.vm R)
+         I (next B (reader.at R))
          C (byte B I)
          P (storage.address VM #space.roots Depth)
-      (cases (= C Close) (do (stage.reader.at-> R (wrap+ I 1))
+      (cases (= C Close) (do (reader.at-> R (wrap+ I 1))
                              (reverse (vm.load P 0) #vm.nil))
              (or (= C 256) (= C 41) (= C 93)) #vm.cleared
              true (let-value X (item R B I (wrap+ Depth 1))
@@ -112,21 +112,21 @@
                     (do (vm.store P 0 Pair)
                         (list R B Close Depth))))))
 
-(define item {(ref stage.reader) --> (span u8) --> usize --> usize --> value}
+(define item {(ref reader) --> (span u8) --> usize --> usize --> value}
   R B I Depth ->
     (let C (byte B I)
          J (wrap+ I 1)
-         VM (stage.reader.vm R)
+         VM (reader.vm R)
       (cases (= C 34) (quote R B J J J)
              (or (= C 40) (= C 91))
                (if (and (< Depth 1024) (storage.roots VM #space.roots (wrap+ Depth 1)))
                    (let _ (vm.store (storage.base VM #space.roots) Depth #vm.nil)
-                        _ (stage.reader.at-> R J)
+                        _ (reader.at-> R J)
                         X (list R B (if (= C 91) 93 41) Depth)
                      (do (storage.publish VM #space.roots Depth) X))
                    #vm.cleared)
              true (let End (stop B I)
-                    (do (stage.reader.at-> R End)
+                    (do (reader.at-> R End)
                         (if (= I End) #vm.cleared (atom VM B I End)))))))
 
 (namespace stage
@@ -173,18 +173,18 @@
                 (and (= (value.tag (primitives.function VM X)) #tag.proc)
                      (link VM (wrap+ I 1))))))
 
-(define forms {(ref stage.reader) --> (span u8) --> i32}
+(define forms {(ref reader) --> (span u8) --> i32}
   R B ->
-    (let I (next B (stage.reader.at R))
+    (let I (next B (reader.at R))
       (cases (= I (length B)) 0
-             (definition (stage.reader.vm R) (item R B I 1)) (forms R B)
+             (definition (reader.vm R) (item R B I 1)) (forms R B)
              true 1)))
 
 (define parse {(handle state) --> (span u8) --> i32}
   VM B ->
-    (let R (stack-record stage.reader)
-      (do (stage.reader.vm-> R VM)
-          (stage.reader.at-> R 0)
+    (let R (stack-record reader)
+      (do (reader.vm-> R VM)
+          (reader.at-> R 0)
           (forms R B))))
 
 (define directory {(handle state) --> (slice u8) --> i32}

@@ -2,12 +2,77 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from support import NEW, TARGETS, host
+from support import NATIVE, NEW, TARGETS, host, launch, run as execute
+
+
+def records(root):
+    # Both namespaces declare total. Its fields, accessors and references
+    # follow it, on the stack and in an arena.
+    src, image = root / "records.shen", root / "image"
+    mac = NATIVE == "macos-arm64"
+    args = ("macos.shen", src, image) if mac else ("compile.shen", NATIVE, src, image)
+    main = "{i32 --> i32} _" if mac or NATIVE.startswith("windows") else "{i32 --> usize --> i32} _ _"
+    header = f"({NATIVE.split('-')[0]} arena)\n"
+    scoped = header + """(namespace left (export total add)
+  (constant size 3)
+  (record total (sum : i32) (parts : (array i32 #size)))
+  (define add {(ref total) --> i32 --> i32}
+    T N -> (do (total.parts-> T 2 N) (total.sum-> T (wrap+ (total.sum T) (total.parts T 2))))))
+(namespace right (import left) (export run)
+  (record total (count : usize))
+  (define fill {(arena u8) --> i32}
+    A -> (let Mine (arena-record A total 3)
+              Theirs (stack-record left.total)
+              _ (total.count-> Mine 2)
+              _ (left.add Theirs 30)
+              _ (left.total.sum-> Theirs (wrap+ (left.total.sum Theirs) 10))
+           (wrap+ (left.total.sum Theirs) (i32.truncate-usize (total.count Mine)))))
+  (define run {i32 --> i32} _ -> (arena.with 64 (fn fill))))
+(define main """ + main + """ -> (right.run 0))"""
+    src.write_text(scoped)
+    host(NEW, *args)
+    execute(launch(root, "records", image.read_bytes()), 42)
+    expected = image.read_bytes()
+
+    # The declared name brings its accessors. Whole names work too.
+    whole = (scoped.replace("(arena-record A total", "(arena-record A right.total")
+             .replace("(total.count M", "(right.total.count M"))
+    chosen = (scoped.replace("(import left)", "(import (left total))")
+              .replace("(record total (count", "(record tally (count").replace("A total 3", "A tally 3")
+              .replace("(total.count", "(tally.count").replace("left.total", "total"))
+    for text in (whole, chosen):
+        src.write_text(text)
+        host(NEW, *args)
+        assert image.read_bytes() == expected
+
+    for before, after, reason in [
+        ("(export total add)", "(export add)", b"private to left"),
+        ("(import left)", "", b"import left"),
+        ("(import left)", "(import (left total))", b"conflicting import"),
+        ("(export run)", "(export run missing)", b"unknown export"),
+        ("(record total (count : usize))", "(record total (count : usize)) (record total (n : i32))",
+         b"duplicate definition"),
+        ("(left.add Theirs 30)", "(left.add Mine 30)", b"expected [ref left.total], got [ref right.total]"),
+        ("{(ref total) --> i32 --> i32}", "{total --> i32 --> i32}",
+         b"record left.total is only used by reference"),
+        ("{(ref total) --> i32 --> i32}", "{(ref total) --> total}", b"cannot return record left.total"),
+        ("(record total (count : usize))", "(record u8 (count : usize))", b"invalid record u8"),
+    ]:
+        assert before in scoped
+        src.write_text(scoped.replace(before, after))
+        assert bytes(src) in host(NEW, *args, reject=reason)
+
+    # Every way to mention a private record is refused, by itself.
+    for use in ["(let P (stack-record left.total) 0)", "(left.total.sum P)", "(left.total.sum-> P 1)",
+                "(probe 0)) (define probe {(ref left.total) --> i32} _ -> 0"]:
+        src.write_text(f"{header}(namespace left (record total (sum : i32)))\n(define main {main} -> {use})")
+        host(NEW, *args, reject=b"private to left")
 
 
 def run():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
+        records(root)
         src = root / "scope.shen"
         image = root / "image"
         scoped = """(namespace left (import right) (export run)

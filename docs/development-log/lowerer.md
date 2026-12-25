@@ -1357,3 +1357,40 @@ four inputs, within the spread of the runs.
 A template with two inputs first gave its parameters to the storage
 checks in reverse order, which compared the wrong arguments at the call.
 `contexts.py` now has a view and a word in both orders.
+
+## Records follow namespaces (2026-12-25, Apple M3 Max, macOS arm64)
+
+Record names were global, unlike functions, constants, enums and layouts.
+Two namespaces could not both declare `total`, `launch.file` and
+`stage.reader` carried their prefix by hand, and four of the runtime's
+records were used from other namespaces with nothing to say so. Resolve a
+record and its accessors as a word layout and its own, with the same
+export and import rules. The four now have an export and an import.
+
+Only a type inside `ref`, `stack-record` or `arena-record` is resolved as
+a record. A bare name in a signature is resolved too, though it is always
+a mistake, so that the error can say to write `(ref T)`.
+
+All 12 stripped builders and runners, for macOS ARM64, Linux ARM64 and
+x86-64, dynamic and static, and Windows x86-64, matched the previous
+compiler and runtime byte for byte with the same source ID.
+
+`check-values` still keyed records by the last part of their name, so a
+second record with the same short name in another namespace replaced the
+fields of the first and hid a value stored in one of its numbers. It now
+uses the whole name, and a planted mistake covers this.
+
+## Static usize fields (2026-12-25, Apple M3 Max, macOS arm64)
+
+Static records held only i32 and callbacks, so seven records split an
+address into `lo` and `hi` and put it together again at every use. A field
+can now be `usize`. It needs one new instruction for each target, an eight
+byte load, since callback slots already had the store. The stored value is
+the result of `pre.put`, as for i32. Two of the pairs are read by signal
+handlers, which now load the address whole.
+
+An array of usize was left out, as nothing wants one.
+
+The layout of the converted records is the same. The macOS ARM64 launcher
+has 188 bytes less code, 317,784 to 317,596, and all 12 stripped builders
+and runners keep their sizes, which are rounded to pages.

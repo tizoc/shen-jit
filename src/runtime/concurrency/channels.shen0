@@ -342,7 +342,7 @@
 
 (namespace fragments
   (export message down free give? in move out)
-  (import channels (heap block) (isolates actor group) objects primitives share
+  (import channels (heap block) (isolates actor group) objects primitives (share sharing)
           (storage state space) threads (value tag)))
 
 \\ A message owns a graph and detachable raw blocks. Its root and copied
