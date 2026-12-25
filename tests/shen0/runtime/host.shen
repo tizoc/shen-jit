@@ -38,8 +38,7 @@
 
 (host-check.reject "(define main {i32 --> i32} N -> true)" "type error")
 (host-check.reject "(linux buffer)
-(returns-from fake 1)
-(define fake {(arena u8) --> usize --> (slice u8)} A H -> (bytes c#34;fakec#34;))
+(define fake {A : (arena u8) --> usize --> (slice u8)} {borrows A} A H -> (bytes c#34;fakec#34;))
 (define main {i32 --> usize --> i32} N _ -> 0)" "cannot prove result borrows")
 (do (shen0.prepare (shen0.read-source "tools/shen0/examples/choose.shen0") 183 false) true)
 

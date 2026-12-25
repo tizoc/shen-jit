@@ -3,7 +3,7 @@
   (externals [handle sys.layout define-table jump-table mutable arena arena-record arena-words stack-record ref at bytes closed defstruct err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
               i64 i8 inc into let-constant let-ok main ok pre.array pre.bind pre.destination pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.record pre.sequence-into pre.success put-byte
-              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t returns-from sequence
+              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows static sequence
               skip slice span stack-bytes stack-i32 u16 u32 u64 u8 usize usize.inc word.t
               write-bytes])
   (export typed)
@@ -16,7 +16,7 @@
     where (or (view? T) (payload? T Vs) (sum? T Vs))
   T _ [_] -> 0 where (or (data-view? T) (= T (into-type)))
   T _ [] -> (error "borrowed results require a lifetime contract") where (carries-loan? T)
-  T _ [_] -> (error "returns-from requires a slice or span result, or an initialized span result, got ~S" T)
+  T _ [_] -> (error "borrows requires a slice or span result, or an initialized span result, got ~S" T)
   T Vs [] -> 0 where (or (payload? T Vs) (sum? T Vs))
   T _ _ -> (error "unsupported native type ~S" T))
 
@@ -39,7 +39,7 @@
 (define definition
   [F Sig] Site Form Vs C ->
     (let N (signature-arity F Sig Vs C)
-         _ (borrow-type C Sig N)
+         _ (borrow-type C Sig)
       [F N Sig Site Form | C])
   _ _ Form _ _ -> (error "expected a typed definition, got ~S" Form))
 
@@ -72,23 +72,95 @@
   -> [[slice u8] --> [pre.destination u8]])
 
 (define decl
-  Site [define-table | Rest] Vs [] ->
+  Site [define-table | Rest] Vs ->
     (let Plan (trap-error (table-plan Rest)
                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))
-      (append (decl Site (table-form Rest) Vs []) [Plan]))
-  Site Form Vs C ->
+      (append (decl Site (table-form Rest) Vs) [Plan]))
+  Site Form Vs ->
     (let Pair (if (poly? Form) (syntax-site Site Form) [Site Form])
-      (typed-decl (hd Pair) (nth 2 Pair) Vs C)))
+      (typed-decl (hd Pair) (nth 2 Pair) Vs)))
 
 (define typed-decl
-  Site [define F { [slice u8] --> [slice u8] } [] | Rest] Vs [] ->
+  Site [define F { [slice u8] --> [slice u8] } [] | Rest] Vs ->
     (let Sig [[slice u8] --> [slice u8]]
          Arity (signature-arity F Sig Vs [sequence])
          Form [define F { [slice u8] --> [slice u8] } [] | Rest]
       [F Arity (producer-type) Site Form (sequence-rule F [[] | Rest] Site)])
-  Site Form Vs C ->
-    (trap-error (definition (shen.typetable Form) Site Form Vs C)
+  Site Form Vs ->
+    (trap-error (read-header Site Form Vs)
                 (/. E (error "~S: ~A" (site Site) (error-to-string E)))))
+
+\\ Labels belong to the signature, independently of clause patterns.
+\\ Keep ordinary definitions on the original reader path.
+(define read-header
+  Site [define F { | Rest] Vs ->
+    (signature-labels F Rest 1 [] [] Site Vs)
+    where (or (element? : Rest) (element? { Rest))
+  Site Form Vs -> (definition (shen.typetable Form) Site Form Vs []))
+
+(define signature-labels
+  main [--> | More] 1 [] [] Site Vs ->
+    (signature-labels main More 1 [] [-->] Site Vs)
+  F [X : T Sep | More] K Names Rev Site Vs ->
+    (signature-labels F [T Sep | More] K [[X K] | Names] Rev Site Vs)
+    where (and (variable? X) (= [] (assoc X Names)) (element? Sep [--> }]))
+  _ [X : | _] _ _ _ _ _ -> (error "invalid or duplicate signature label ~S" X)
+  F [T --> | More] K Names Rev Site Vs ->
+    (signature-labels F More (+ K 1) Names [--> T | Rev] Site Vs)
+  F [T } | More] K Names Rev Site Vs ->
+    (let Header (append [define F {] (reverse [} T | Rev]))
+         Parts (contracts More Names K [])
+         Body (nth 2 Parts)
+         Form (append Header Body)
+         Source (header-site Site (length Header) (length Body))
+      (definition (shen.typetable Form) Source Form Vs (hd Parts)))
+  _ _ _ _ _ _ _ -> (error "expected a flat native signature"))
+
+(define contract-block
+  [} | Body] Rev -> [(reverse Rev) Body]
+  [X | More] Rev -> (contract-block More [X | Rev])
+  [] _ -> (error "unterminated contract"))
+
+(define contracts
+  [{ borrows | More] Names K [] ->
+    (let Block (contract-block More [])
+         Ks (borrow-names (hd Block) Names K)
+      (contracts (nth 2 Block) Names K [[borrows | Ks]]))
+  [{] _ _ _ -> (error "unterminated contract")
+  [{ Op | _] _ _ _ -> (error "unknown or duplicate contract ~S" Op)
+  Body _ _ C -> [C Body])
+
+(define borrow-names
+  [static] _ _ -> [static]
+  [] _ _ -> (error "borrows needs at least one origin")
+  Xs Names K -> (borrow-positions Xs Names K))
+
+(define borrow-positions
+  [] _ _ -> []
+  [X | More] Names K ->
+    [(nth 2 (assoc X Names)) | (borrow-positions More Names K)]
+    where (and (not (element? X More)) (cons? (assoc X Names))
+               (< (nth 2 (assoc X Names)) K))
+  [X | _] _ _ -> (error "unknown or duplicate borrow parameter ~S" X))
+
+(define skip-items
+  0 Xs -> Xs
+  N [_ | More] -> (skip-items (- N 1) More)
+  _ [] -> [])
+
+\\ Body nodes must stay aligned with their original byte offsets.
+(define header-site
+  [Path N A B Reader] H M ->
+    (let Node (source-tree.node Reader)
+         Tail (skip-items (- (length Node) M) Node)
+         Copy (:source-tree node <- [(hd Node) (nth 2 Node) | (pad-header H Tail)]
+                            file <- (source-tree.file Reader))
+      [Path N A B Copy]) where (cons? (source-tree.node Reader))
+  Site _ _ -> Site)
+
+(define pad-header
+  0 Tail -> Tail
+  N Tail -> [[] | (pad-header (- N 1) Tail)])
 
 \\ Check producer uses at their source sites. The producer clause
 \\ grammar already checks its own tail calls.
@@ -179,14 +251,8 @@
                (shen-jit.fixnum? N) (< 0 N) (<= N (if (= T i32) 65536 262144)))
   [[Site [Tag | _]] | _] _ _ _ _ _ -> (error "~S: invalid ~A declaration" (site Site) Tag)
     where (element? Tag [pre.record pre.array])
-  [[At [returns-from F K]] [Site [define F | Body]] | Rest] Ds Rs As Seen Vs ->
-    (let D (decl Site [define F | Body] Vs [K])
-      (collect Rest [D | Ds] Rs As (claim-names [F] Site Seen) Vs))
-    where (and (= (hd At) (hd Site)) (= (+ 1 (nth 2 At)) (nth 2 Site)))
-  [[At [returns-from | _]] | _] _ _ _ _ _ ->
-    (error "~S: expected (returns-from function argument-number) immediately before its definition" (site At))
   [[Site Form] | Rest] Ds Rs As Seen Vs ->
-    (let D (decl Site Form Vs [])
+    (let D (decl Site Form Vs)
          F (hd D)
       (collect Rest [D | Ds] Rs As (claim-names [F] Site Seen) Vs)))
 

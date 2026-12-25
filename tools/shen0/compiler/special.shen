@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (externals [handle argument at binary branch err first forward ge i32 image into into-capacity known
-              literal local lt pair pre.discard pre.failure pre.ok? pre.sequence-into pre.success put-byte
+              borrows literal local lt pair pre.discard pre.failure pre.ok? pre.sequence-into pre.success put-byte
               result.t scratch separate sequence size skip slice span static tag u8 usize usize.<
               usize.inc variant wide])
 
@@ -79,9 +79,8 @@
   [F 2 [T --> Sig] _ _] V Env Ctx ->
     [F Sig [T (need T V Env Ctx)]]
     where (not (callback-sig? [T --> Sig]))
-  [F 2 _ _ _ K] _ _ _ ->
+  [F 2 _ _ _ [borrows | _]] _ _ _ ->
     (error "partially applied callback ~A cannot return a loan" F)
-    where (number? K)
   _ _ _ _ -> (error "expected a concrete binary callback"))
 
 \\ A captured target is [Name Parameter]. Keep the formal callback

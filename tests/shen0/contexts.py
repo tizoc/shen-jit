@@ -34,8 +34,7 @@ BORROW = """
 """
 
 ESCAPE = """(define use {i32 --> (i32 --> (span u8)) --> (span u8)} X F -> (F X))
-(returns-from leak 1)
-(define leak {(span u8) --> i32 --> (span u8)} B X -> B)
+(define leak {B : (span u8) --> i32 --> (span u8)} {borrows B} B X -> B)
 (define main {i32 --> i32} N -> (let B (stack-bytes 1) _ (use N (leak B)) 42))"""
 
 
@@ -58,7 +57,7 @@ def run():
                    reject=b"partially applied callback leak cannot return a loan")
         call = "(use N (leak B))"
         start = ESCAPE.index(call)
-        assert f'["{source}" 4 {start} {start + len(call)}]'.encode() in msg, msg
+        assert f'["{source}" 3 {start} {start + len(call)}]'.encode() in msg, msg
         source.write_text("""(linux callbacks)
 (define add {i32 --> i32 --> i32} C N -> (wrap+ C N))
 (define main {i32 --> usize --> i32} N P -> (linux.register N (add N)))""")

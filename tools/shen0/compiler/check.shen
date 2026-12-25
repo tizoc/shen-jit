@@ -334,7 +334,7 @@
          Owner (need [arena u8] A Env Ctx)
          Count (need usize N Env Ctx)
          Depth (length Env)
-         Inner [[X [span usize] [[bound Depth] Depth [bound Depth]]] | Env]
+         Inner [[X [span usize] [[bound Depth] Depth [bound Depth] []]] | Env]
          R (need i32 Body Inner Ctx)
       [i32 [bind X pair [arena-space Owner [span Count]]
              [branch [binary usize eq [first [local pair X]] [wide 0 0]] (constant i32 Failure) R]]])

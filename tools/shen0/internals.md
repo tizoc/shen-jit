@@ -74,6 +74,15 @@ still includes the extra code and literals.
    [Checking](compiler/check.shen) also drops unreachable functions.
    [Reporting](compiler/report.shen) loads on request.
 
+The declaration reader resolves signature labels to logical argument
+positions before passing the plain type to Shen. It keeps clause locations
+aligned with the reader tree. A checked loan carries storage, lifetime,
+range and possible origins. A branch or a call with several origins takes
+the shorter lifetime and unions known origins. Unknown origins stay unknown.
+Only storage and ranges shared by both alternatives survive. A static
+return has permanent storage but its contract alone identifies no particular
+array. None of this metadata reaches the calling convention.
+
 The checker uses two records in [borrow.shen](compiler/borrow.shen).
 A `program` shares declarations and the specialization registry across
 functions. A `checker` pairs that program with the definitions visible

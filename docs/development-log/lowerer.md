@@ -1149,3 +1149,15 @@ identical expressions in one inlined function with CRLF line endings.
 Exercise both debug options during CI's GC stress step, after packaging
 and the differential tests. Keep the static Linux x86-64 stress run
 on the ordinary profile for comparison.
+
+## Declare view origins in Shen/0 signatures (2026-12-25)
+
+The detached positional declaration could lose its function name inside
+a namespace and could describe only one origin. Resolve labels inside
+each definition. Keep exact whole views and initialized prefixes distinct.
+At a branch, retain all possible origins for the return check, even when
+no single storage identity survives. Apply the same join to actual
+arguments at calls. A guard on one candidate failed to justify access
+through a choice of two different views, as required. Passing the same
+view twice preserved its bounds. Static loans survive a scratch scope
+without claiming that two different static arrays are disjoint.

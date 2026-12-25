@@ -52,8 +52,7 @@ def run():
             reject("(define main {i32 --> i32} N -> (generate " + form + "))", reason)
 
         source.write_text('(linux buffer)\n' + directive + """
-(returns-from fake 1)
-(define fake {(arena u8) --> usize --> (slice u8)} A H -> (generate (bytes "fake")))
+(define fake {A : (arena u8) --> usize --> (slice u8)} {borrows A} A H -> (generate (bytes "fake")))
 (define main {i32 --> usize --> i32} N _ -> 0)""")
         host(NEW, *args, reject=b"cannot prove result borrows a sealed buffer")
 
