@@ -882,6 +882,13 @@ As allocations need space, the runtime extends a common writable prefix in
 all three regions. Either copying space can then hold all the survivors and
 new objects even if Windows refuses the next extension.
 
+For debugging, `make GUARD_PAGES=1` reserves an extra 64 KiB after each
+movable table and each large block allocated by the runtime. Only the
+prefix rounded up to 64 KiB becomes writable. Padding goes before the
+first word so even a one-word overrun hits the guard. The capacity or
+block size gives the original mapping address on release. A hardware
+fault here bypasses the compiler's trap diagnostics.
+
 `shen-jit.trim-heap` collects, frees spare large blocks and releases unused pages.
 Linux uses `MADV_DONTNEED`. Windows lowers the allocation limit before decommitting
 the tails so it can grow again even if only some requests succeed. On macOS the

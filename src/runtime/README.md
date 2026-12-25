@@ -21,6 +21,15 @@ Use `make DIAGNOSE_TRAPS=1` to build the launcher and runner with
 [diagnosed Shen/0 checks](../../tools/shen0/spec.md). Run `make` again
 to return to an ordinary build.
 
+Use `make GUARD_PAGES=1` alone or with `DIAGNOSE_TRAPS=1` to put an
+inaccessible 64 KiB region immediately after each movable storage
+allocation and large block the runtime maps. An access there faults in
+hardware. Run under a debugger to see the offending instruction.
+The guard starts at capacity, so it misses writes past the logical end
+that still fit in the allocation. It also misses underruns and accesses
+that skip over the guard. Small objects in the copying heap, fixed
+reservations and blocks supplied by foreign code are unchanged.
+
 For independent recovery run `make deps-scheme` and `make bootstrap-scheme`.
 After fetching both sets of dependencies, `make check-bootstrap-independent`
 compares five generations built from source. In a source archive use `make deps-seed` to fetch the compiler host.

@@ -9,7 +9,7 @@
   (use shen0.runtime-input => input)
   (use shen0.machine => machine)
   (use shen0.mac => mac)
-  (externals [check-values.main define defstruct usize value fixed slots table work raw *argv* c-export bundled embed standalone payload host-macros builder runner dynamic raw-linux raw-workers signals files input linux macos windows jit args file-in
+  (externals [check-values.main define defstruct usize value fixed slots table work raw *argv* c-export bundled embed standalone payload host-macros if-guarded builder runner dynamic raw-linux raw-workers signals files input linux macos windows jit args file-in
               file-out file-table layout buffer-in file-exact stream branches words decimal
               region ffi vm-memory])
 
@@ -96,12 +96,19 @@
         (core.build-forms Forms Flags 62 4096 (/. C Op (machine.x86-64 C Op))))
   Target _ _ -> (error "unsupported runtime target ~A" Target))
 
+\\ Switch only the runtime macro. The guest compiler needs no new service.
+(define guarded
+  [Site [host-macros | Args]] ->
+    [Site [host-macros | (subst [if-guarded builder] [if-guarded runner] Args)]]
+  Row -> Row)
+
 (define compile-runtime
   Role Static Target IdFile Out Options ->
     (if (and Static (not (element? Target ["linux-arm64" "linux-x86-64"])))
         (error "static runtime requires Linux")
-        (core.write-image Out (build Target (assemble Role Static Target IdFile)
-                                     ["--unsafe" "--smt" "--strip" | Options]))))
+        (let Forms (assemble Role Static Target IdFile)
+             Source (if (element? "--guard-pages" Options) (map (function guarded) Forms) Forms)
+          (core.write-image Out (build Target Source ["--unsafe" "--smt" "--strip" | Options])))))
 
 \\ save-closed appends an image with its byte count in the last 16 bytes.
 (define snapshot
@@ -149,6 +156,8 @@
   Target _ -> (error "unsupported runtime target ~A" Target))
 
 (define runtime-options
+  Options ["--guard-pages" | Args] -> (runtime-options ["--guard-pages" | Options] Args)
+    where (not (element? "--guard-pages" Options))
   Options ["--static" "--runner" T I O] -> (compile-runtime runner true T I O Options)
   Options ["--static" T I O] -> (compile-runtime builder true T I O Options)
   Options ["--runner" T I O] -> (compile-runtime runner false T I O Options)
@@ -168,6 +177,6 @@
         (if ((shen-jit.function check-values.main) (checked Id Target Role)) true
             (error "values held across a collection: see tools/check-values.shen")))
   ["--unsafe" T I O] -> (core.write-image O (build T (assemble builder false T I) ["--unsafe" "--strip"]))
-  _ -> (error "usage: runtime.shen --unsafe [--smt [--diagnose-traps] [--static] [--runner]] TARGET ID-FILE OUTPUT"))
+  _ -> (error "usage: runtime.shen --unsafe [--smt [--diagnose-traps] [--guard-pages] [--static] [--runner]] TARGET ID-FILE OUTPUT"))
 
 (command (tl (value *argv*))))

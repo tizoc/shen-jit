@@ -1069,3 +1069,19 @@ with `--smt`. `DIAGNOSE_TRAPS=1` took the stripped macOS builder from
 360,848 to 377,232 bytes, Linux x86-64 from 364,612 to 376,900, and
 Windows from 372,736 to 385,024. Linux arm64 stayed at 458,820 bytes
 after alignment. The macOS builder had 76 diagnostic messages.
+
+## Guard the ends of runtime allocations (2026-12-25, Apple M3 Max, macOS arm64)
+
+Reused the runtime's reserve and commit services to catch overruns in
+unchecked word accesses. A guard after a rounded mapping would miss
+small overruns. Moving the padding to the front caught the first illegal
+store in a table resized from one to three words and in a large block
+with 32,769 payload words. The preceding store passed in each case.
+
+With a fixed image ID the ordinary builders and runners matched main
+byte for byte in all twelve configurations. Turning on `GUARD_PAGES=1`
+alone left all twelve file sizes unchanged after alignment. The stripped
+macOS builder was 360,848 bytes, or 377,232 with diagnostics too.
+Keep guards optional. Each mapping reserves an extra 64 KiB of address
+space and rounding large blocks to 64 KiB can also increase committed
+memory. The core suite passed locally with both options enabled.
