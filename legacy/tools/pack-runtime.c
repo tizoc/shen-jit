@@ -102,8 +102,8 @@ int main(int argc, char **argv)
         fail(argv[3]);
     encode(f, base, h.base, runner, h.size);
     long length = ftell(f);
-    if (length <= 0 || (uint64_t)length >= h.size || h.size >= h.base)
-        fail("expected delta smaller than runner and runner smaller than builder");
+    if (length <= 0 || (uint64_t)length >= h.size || h.size > h.base)
+        fail("expected delta smaller than runner and runner no larger than builder");
     h.delta = (uint32_t)length;
     h.checksum = delta_checksum(runner, h.size);
     if (fwrite(&h, sizeof h, 1, f) != 1 || ferror(f) || fclose(f))

@@ -18,12 +18,14 @@ def examples():
     yield 0, base, base[-256:] + base[:128] + base[16384:17184] + b"\0\r\n\xff"
     yield 0, b"x" * 4096, b"x" * 2048
     yield 0, base * 2, base
+    # Segment padding can leave different binaries with the same file size.
+    yield 0, base, base
+    yield 0, base, base[:-4] + b"tail"
     for n in (127, 128, 16383, 16384):
         yield 0, base, bytes(n) + base[:255] + bytes(n)
     # Invalid input and no useful delta must leave an existing output alone.
     yield 1, b"", b""
     yield 1, base, b""
-    yield 1, base, base
     yield 1, base, base + b"x"
     yield 1, base, base[:7]
     yield 1, base, bytes(256)

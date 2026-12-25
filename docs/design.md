@@ -85,7 +85,9 @@ the stage reader, installer, tracking machinery and image writer in the
 runner. Both roles share the same image ID and primitive table. The runner
 accepts only an embedded program and leaves its arguments to that program.
 The development launcher runs `tools/pack-runtime.shen` to write literal bytes and
-copy ranges that reproduce the smaller runtime, including its macOS signature.
+copy ranges that reproduce the closed runner, including its macOS signature.
+Page alignment can make the runner as large as the builder on disk even
+when it has less code. The encoded records must still be smaller than the runner.
 The delta sits between the builder and its image. Its footer holds the two
 native sizes, delta length, runner checksum and `SJRT-END`.
 

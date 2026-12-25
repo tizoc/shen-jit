@@ -375,7 +375,7 @@
                       (let Base (bit-and (vm.load Buf 0) 4294967295)
                            Delta (shr (vm.load Buf 0) 32)
                            N (bit-and (vm.load Buf 1) 4294967295)
-                        (and (> Delta 0) (< Delta N) (< N Base) (= (wrap+ Base Delta 24) End)
+                        (and (> Delta 0) (< Delta N) (<= N Base) (= (wrap+ Base Delta 24) End)
                              (if Closed (runner VM In Out (wrap- End 24) Buf)
                                  (copy (storage.state.base VM) In Out Base))))
                       (copy (storage.state.base VM) In Out End)))))))

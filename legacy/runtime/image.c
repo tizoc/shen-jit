@@ -466,7 +466,7 @@ static bool copy_prefix(FILE *f, FILE *out, long end, RuntimeCopy mode)
         if (fseek(f, end - (long)sizeof h, SEEK_SET) || fread(&h, sizeof h, 1, f) != 1)
             return false;
         if (!memcmp(h.magic, DELTA_MAGIC, sizeof h.magic)) {
-            if (!h.delta || h.delta >= h.size || h.size >= h.base ||
+            if (!h.delta || h.delta >= h.size || h.size > h.base ||
                 (uint64_t)h.base + h.delta + sizeof h != (uint64_t)end)
                 return false;
             if (mode == COPY_CLOSED)
