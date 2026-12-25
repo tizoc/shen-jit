@@ -202,6 +202,42 @@ def returns(root):
 (define main {i32 --> i32} N -> (i32.truncate-usize (apply (usize.of 42) (fn positive))))""")
 
 
+def contract_scope(root):
+    # A global constant with the same spelling must not silently change the contract.
+    scoped = """(constant w4 3)
+(namespace field (export width)
+  (constant w4 4)
+  (define width {W : usize --> R : usize}
+    {requires (one-of W #w4 8)} {ensures (one-of R #w4 8)}
+    X -> X))
+(define main {i32 --> i32} N -> (if (= (field.width 4) 4) 42 0))"""
+    check(root, scoped)
+    check(root, scoped.replace("field.width 4", "field.width 3"), b"cannot prove field.width requires")
+
+    imported = """(namespace widths (export w4 tag) (constant w4 4) (enum tag zero one))
+(namespace app (import (widths w4 tag))
+  (define width {W : usize --> R : usize}
+    {requires (one-of W #w4 #tag.one)} {ensures (one-of R #tag.one #w4)}
+    X -> X))""" + MAIN
+    check(root, imported)
+    qualified = imported.replace("(import (widths w4 tag))", "").replace(
+        "#w4", "#widths.w4").replace("#tag.one", "#widths.tag.one")
+    check(root, qualified, b"import widths")
+    check(root, qualified.replace("export w4 tag", "export tag"), b"private to widths")
+
+
+def contract_sites(root):
+    code = "(define f {D : usize --> usize} {requires (> D 0)} D -> (hex))"
+    report = check(root, code + MAIN, b"expected (hex Digits)")
+    start = code.index("(hex)")
+    assert report.count(b'["') == 1 and f" 1 {start} {start + 5}]".encode() in report, report
+
+    broken = code.replace("0)}", "0)").replace("(hex)", "D")
+    prefix = "(namespace app "
+    report = check(root, prefix + broken + ")" + MAIN, b"unterminated contract")
+    assert f" 1 {len(prefix)} {len(prefix + broken)}]".encode() in report, report
+
+
 def table_returns(root):
     code = """(define w {usize --> R : usize} {ensures (one-of R 1 2 4)}
   X -> (jump-table X 0 -> 1 1 -> 2 _ -> 4))"""
@@ -313,6 +349,8 @@ def run():
         calls(Path(tmp))
         declarations(Path(tmp))
         returns(Path(tmp))
+        contract_scope(Path(tmp))
+        contract_sites(Path(tmp))
         table_returns(Path(tmp))
         finite_sets(Path(tmp))
         finite_arithmetic(Path(tmp))

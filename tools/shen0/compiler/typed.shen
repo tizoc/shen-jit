@@ -77,12 +77,23 @@
                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))
       (append (decl Site (table-form Rest) Vs) [Plan]))
   Site [define F { | Rest] Vs ->
-    (trap-error (signature-labels F Rest 1 [] [] Site Vs)
-                (/. E (error "~S: ~A" (site Site) (error-to-string E))))
+    (let Header (trap-error (signature-labels F Rest 1 [] [] Site)
+                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))
+      (labelled-decl Header Vs))
     where (or (element? : Rest) (element? { Rest))
   Site Form Vs ->
-    (let Pair (if (poly? Form) (syntax-site Site Form) [Site Form])
+    (let Pair (expand-body Site Form)
       (typed-decl (hd Pair) (nth 2 Pair) Vs)))
+
+(define expand-body
+  Site Form -> (if (poly? Form) (syntax-site Site Form) [Site Form]))
+
+(define labelled-decl
+  [Site Form B Info] Vs ->
+    (let Pair (expand-body Site Form)
+         Input (nth 2 Pair)
+      (trap-error (attach-contracts (definition (shen.typetable Input) (hd Pair) Input Vs B) Info)
+                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))))
 
 (define typed-decl
   Site [define F { [slice u8] --> [slice u8] } [] | Rest] Vs ->
@@ -97,25 +108,22 @@
 \\ Labels belong to the signature, independently of clause patterns.
 \\ Keep ordinary definitions on the original reader path.
 (define signature-labels
-  main [--> | More] 1 [] [] Site Vs ->
-    (signature-labels main More 1 [] [-->] Site Vs)
-  F [X : T Sep | More] K Names Rev Site Vs ->
-    (signature-labels F [T Sep | More] K [[X K T] | Names] Rev Site Vs)
+  main [--> | More] 1 [] [] Site ->
+    (signature-labels main More 1 [] [-->] Site)
+  F [X : T Sep | More] K Names Rev Site ->
+    (signature-labels F [T Sep | More] K [[X K T] | Names] Rev Site)
     where (and (variable? X) (= [] (assoc X Names)) (element? Sep [--> }]))
-  _ [X : | _] _ _ _ _ _ -> (error "invalid or duplicate signature label ~S" X)
-  F [T --> | More] K Names Rev Site Vs ->
-    (signature-labels F More (+ K 1) Names [--> T | Rev] Site Vs)
-  F [T } | More] K Names Rev Site Vs ->
+  _ [X : | _] _ _ _ _ -> (error "invalid or duplicate signature label ~S" X)
+  F [T --> | More] K Names Rev Site ->
+    (signature-labels F More (+ K 1) Names [--> T | Rev] Site)
+  F [T } | More] K Names Rev Site ->
     (let Header (append [define F {] (reverse [} T | Rev]))
          Parts (contracts More Names K [] [])
          Body (nth 3 Parts)
          Form (append Header Body)
          Source (header-site Site (length Header) (length Body))
-         Pair (if (poly? Form) (syntax-site Source Form) [Source Form])
-         Input (nth 2 Pair)
-         D (definition (shen.typetable Input) (hd Pair) Input Vs (hd Parts))
-      (attach-contracts D (nth 2 Parts)))
-  _ _ _ _ _ _ _ -> (error "expected a flat native signature"))
+      [Source Form (hd Parts) (nth 2 Parts)])
+  _ _ _ _ _ _ -> (error "expected a flat native signature"))
 
 (define contract-block
   [} | Body] Rev -> [(reverse Rev) Body]

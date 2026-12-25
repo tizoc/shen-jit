@@ -288,8 +288,8 @@
     where (and (excludes-zero? Op Truth) (element? Zero [[literal 0] [wide 0 0]])
                (element? T (integers)) (not (signed? T)))
   [binary T Op Zero [local T X]] Truth Env Ds ->
-    (fact [binary T (if (= Op lt) gt eq) [local T X] Zero] Truth Env Ds)
-    where (and (element? Op [lt eq]) (element? Zero [[literal 0] [wide 0 0]]))
+    (fact [binary T (cases (= Op lt) gt (= Op ge) le true eq) [local T X] Zero] Truth Env Ds)
+    where (and (element? Op [lt ge eq]) (element? Zero [[literal 0] [wide 0 0]]))
   [binary usize Op I [size B]] Truth Env Ds ->
     (let Index (identity I Env)
          Range (extent (loan B Env Ds))

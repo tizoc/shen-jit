@@ -93,6 +93,9 @@ def divisors(root):
 
     for guard in ("(not (= D 0))", "(> D 0)", "(< 0 D)"):
         check(root, program(f"(if {guard} (quot X D) 0)"))
+    for guard in ("(<= D 0)", "(>= 0 D)"):
+        check(root, program(f"(if {guard} 0 (quot X D))"))
+        check(root, program(f"(if {guard} (quot X D) 0)"), b"unproved divisor")
     for body in ("(quot X D)", "(if (= D 0) (rem X D) 0)",
                  "(if (= X 0) 0 (quot X D))", "(if (= D 0) 0 (let D X (quot X D)))",
                  "(if (= D 0) 0 (quot X (wrap- D D)))", "(quot X 0)"):

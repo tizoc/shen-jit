@@ -232,12 +232,18 @@
 
 (define modules.args
   [} { Op | More] Resolve ->
-    (let Block (contract-block More [])
-      (append [} { Op] (hd Block) (modules.args [} | (nth 2 Block)] Resolve)))
+    [} { Op | (modules.contract More Resolve)]
     where (element? Op [borrows requires ensures])
   [] _ -> []
   [X | More] Resolve ->
     [(modules.call X Resolve) | (modules.args More Resolve)])
+
+\\ Only constants in predicates need resolution. Leave a missing closing
+\\ brace to the declaration reader, which has the definition's site.
+(define modules.contract
+  [} | More] Resolve -> (modules.args [} | More] Resolve)
+  [X | More] Resolve -> [(modules.values X Resolve) | (modules.contract More Resolve)]
+  [] _ -> [])
 
 (define modules.call
   [fn F] Resolve -> [fn (Resolve F)]
