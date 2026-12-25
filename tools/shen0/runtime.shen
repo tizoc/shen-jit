@@ -137,8 +137,10 @@
 
 (define row
   Id Target Name Role Static Main ->
-    (let Sources (append (mapcan (function private-entry) (sources Role Static Target Id))
-                          (map (/. F [["library" 0 [] []] F]) Main))
+    \\ Resolve once while the value annotations are still present.
+    (let Forms (append (mapcan (function private-entry) (sources Role Static Target Id))
+                        (map (/. F [["library" 0 [] []] F]) Main))
+         Sources (core.resolve-source Forms)
       [(cn Target (cn " " Name)) Sources (prepare Target (map (function erase) Sources))]))
 
 (define prepare

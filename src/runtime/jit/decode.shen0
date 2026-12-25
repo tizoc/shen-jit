@@ -1,14 +1,15 @@
 (namespace decode
   (export bind build cold queue decode edges facts field fix label label-count next restore-slot room?
           slow unpack words)
-  (import allocate arithmetic (emit r) encoder heap image (inventory op prim) liveness lower primitives
+  (import allocate arithmetic (emit r) encoder heap image (inventory op prim) liveness lower machine primitives
           (runtime helper) scalar sites (storage state space) (value code)))
 
 \\ Scratch belongs to one compilation. No collection or guest entry
 \\ during emission. Native code never retains pointers into this range.
 \\ Eight cached slot numbers and eight access modes, in first-use order.
 (layout build words
-  vm compiler code end labels fixes next scratch-end body cache dirty reserved caller handlers masks
+  (vm : (handle state)) (compiler : (handle machine.cursor))
+  code end labels fixes next scratch-end body cache dirty reserved caller handlers masks
   tail floats vectors integers homes kept0 kept1 following resident result
   ranges (slots 26) (modes 34) (sites 42)
   chain marks site-error arity-miss lives stopped raw refresh spill resume words)
@@ -73,7 +74,7 @@
   E P ->
     (or (= P (build.end E))
         (let Op (vm.load P 0)
-             VM (state.make (build.vm E))
+             VM (build.vm E)
              Next (next P)
              _ (edge E P Op Next)
           (cases (= Op #op.inline)
@@ -131,7 +132,7 @@
                   (let E (build.make (storage.base VM #space.compiler))
                        End (wrap+ (build.base E) Offset)
                        Fixes (heap.after End (shl Labels 3))
-                    (do (build.vm-> E (state.base VM))
+                    (do (build.vm-> E VM)
                         (build.code-> E (code.base Code))
                         (build.end-> E End)
                         (build.labels-> E End)
@@ -210,7 +211,7 @@
     (let _ (lower.spill E)
          _ (emit.imm E #r.r1 (runtime.make (field E #code.frame) Id N))
          Back (emit.address E #r.cache)
-         _ (emit.goto E (state.primitive (state.make (build.vm E))))
+         _ (emit.goto E (state.primitive (build.vm E)))
          Label (emit.label E)
       (do (if (= (build.chain E) 0) (usize.of 0) (sites.record E Label 0 0))
           (> (emit.bind E Back Label) 0))))
@@ -221,7 +222,7 @@
     \\ would overwrite the arguments when a signal takes this edge.
     (let Back (emit.address E #r.cache)
       (do (emit.imm E #r.r1 (runtime.make Words #helper.stack 0))
-          (emit.goto E (state.primitive (state.make (build.vm E))))
+          (emit.goto E (state.primitive (build.vm E)))
           (lower.here E Back)
           (emit.load E #r.cache #r.fp 16)
           true))

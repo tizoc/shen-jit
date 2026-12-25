@@ -10,7 +10,8 @@
 \\ entry first names its queue record, then its image offset. No allocation
 \\ on the guest heap or guest execution after the collection.
 (layout state words
-  vm replaces keeps dispatch current changed prints tags spawns ending guards properties accessors
+  (vm : (handle storage.state)) replaces keeps dispatch current changed prints tags
+  spawns ending guards properties accessors
   table collect inline objects heap names all codes visited count)
 (layout node words value parent outer escapes summary made tag owner subject body words)
 
@@ -22,7 +23,7 @@
 
 (define range {(handle state) --> usize --> usize --> usize}
   S Area Offset ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
       (do (vm.store (state.base S) (wrap+ #state.count Area) (heap.after (state.base S) Offset))
           (wrap+ Offset (storage.used VM Area)))))
 
@@ -35,7 +36,7 @@
       (and (storage.ensure VM #space.closed End)
            (let S (state.make (current-state VM))
                 _ (storage.fill (state.base S) 0 End 0)
-                _ (state.vm-> S (storage.state.base VM))
+                _ (state.vm-> S VM)
                 _ (state.tags-> S #vm.nil)
                 A (range S #space.cells N)
                 B (range S #space.consts A)
@@ -56,7 +57,7 @@
 
 (define index {(handle state) --> value --> value}
   S X ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Area (area VM X)
       (if (and (= Area (storage.state.live VM)) (heap.contains? VM (value.ptr X)))
           (wrap- (value.ptr X) 8)
@@ -82,7 +83,7 @@
       (or (not (value.pointer? X))
           (let Index (index S X)
             (or (> (vm.load Index 0) 0)
-                (let VM (storage.state.make (state.vm S))
+                (let VM (state.vm S)
                      I (storage.used VM #space.nodes)
                      P (node.make (unscanned (storage.pinned VM #node.words)))
                   (and (> (node.base P) 0)
@@ -98,7 +99,7 @@
 
 (define slot {(handle state) --> usize --> usize --> boolean}
   S Area I ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Map (map (state.base S) Area)
       (and (< I (storage.used VM Area))
            (or (> (vm.load Map I) 0)
@@ -107,11 +108,11 @@
                      (if (= Area #space.globals) (flow.escape S X) (keep S X))))))))
 
 (define symbol {(handle state) --> usize --> usize}
-  S Cell -> (bit-or (storage.symbol-at (storage.state.make (state.vm S)) Cell) #value.tag.symbol))
+  S Cell -> (bit-or (storage.symbol-at (state.vm S) Cell) #value.tag.symbol))
 
 (define bind {(handle state) --> usize --> boolean --> boolean}
   S Cell Arity ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          K (shl Cell 1)
       (and (> Cell 0) (< K (storage.used VM #space.cells))
            (keep S (symbol S Cell))
@@ -122,14 +123,14 @@
   S X Arity ->
     (and (= (value.tag X) #value.tag.symbol)
          (bind S (bit-and (sym.cell (sym.make (value.ptr X))) #storage.sym-cell-mask) Arity)
-         (or Arity (flow.escape S (primitives.function (storage.state.make (state.vm S)) X)))))
+         (or Arity (flow.escape S (primitives.function (state.vm S) X)))))
 
 (define global {(handle state) --> fixed --> boolean}
   S X -> (and (= (value.tag X) #value.tag.symbol) (keep S X)
               (slot S #space.globals (objects.global-index X))))
 
 (define root {(handle state) --> (slice u8) --> boolean}
-  S Name -> (let X (objects.lookup (storage.state.make (state.vm S)) Name)
+  S Name -> (let X (objects.lookup (state.vm S) Name)
               (or (= X #vm.cleared) (global S X))))
 
 (define error {(slice u8) --> i32}
@@ -190,14 +191,14 @@
     (let Item (install.nth Names 0)
          X (if Rows (install.nth Item 0) Item)
          Y (if Rows (install.nth Item 1) X)
-         VM (storage.state.make (state.vm (state.make S)))
+         VM (state.vm (state.make S))
       (and (option VM X Rows) (or (not Rows) (option VM Y true))
            (or Rows (function (state.make S) X false))
            (options S (vm.load (value.ptr Names) 1) Rows))))
 
 (define start {(handle state) --> value --> boolean}
   S Options ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Kernel (objects.global VM (bytes "shen-jit.*closed*"))
          Entry (objects.global VM (bytes "shen-jit.*entry*"))
       (and (= (value.tag Kernel) #value.tag.pair)
@@ -233,7 +234,7 @@
   S Op I ->
     (cases (sealed? Op)
              (and (slot S #space.consts I)
-                  (let X (vm.load (storage.constant (storage.state.make (state.vm S)) I) 0)
+                  (let X (vm.load (storage.constant (state.vm S) I) 0)
                     (or (= (value.tag X) #value.tag.proc)
                         (and (= (value.tag X) #value.tag.symbol) (bind S (install.cell X) false)))))
            (= Op #op.inline)
@@ -263,7 +264,7 @@
 
 (define visit {(handle state) --> usize --> boolean}
   S I ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
       (or (= I (storage.used VM #space.nodes))
           (let Node (node.make (vm.load (storage.base VM #space.nodes) I))
                _ (state.current-> S (node.base Node))
@@ -293,18 +294,18 @@
 \\ contiguous code ranges and ensures every repacked index only shrinks.
 (define copy-slot {(handle state) --> usize --> usize --> usize --> i32}
   S Area I K ->
-    (let Base (storage.base (storage.state.make (state.vm S)) Area)
+    (let Base (storage.base (state.vm S) Area)
       (vm.store Base K (if (= (vm.load (map (state.base S) Area) I) 0) #vm.cleared (vm.load Base I)))))
 
 (define cells {(handle state) --> usize --> usize --> usize --> i32}
   S End End K ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
       (do (storage.fill (storage.state.base VM) (storage.keyword 0) (storage.header 0) 0)
           (storage.publish VM #space.cells (shl K 1))
           (storage.publish VM #space.symbols (wrap* (wrap- K 1) #sym.words))
           (storage.state.free-symbol-> VM 0)))
   S I End K ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          P (sym.make (storage.symbol-at VM I))
          Q (sym.make (storage.symbol-at VM K))
          Mark (index S (bit-or (sym.base P) #value.tag.symbol))
@@ -328,7 +329,7 @@
 \\ Unreachable sealed calls all refer to one empty slot. Reserve
 \\ it at the first omission to avoid increasing any encoded index.
 (define consts {(handle state) --> usize --> usize --> usize --> usize --> i32}
-  S End End K _ -> (storage.publish (storage.state.make (state.vm S)) #space.consts K)
+  S End End K _ -> (storage.publish (state.vm S) #space.consts K)
   S I End K Empty ->
     (let Map (map (state.base S) #space.consts)
          Skip (= (vm.load Map I) 0)
@@ -390,7 +391,7 @@
 (define place {(handle state) --> usize --> usize --> i32}
   _ End End -> 0
   S Node End ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          X (node.value (node.make (vm.load Node 0)))
          Program (= (area VM X) #space.objects)
          Field (if Program (usize.of #state.objects) #state.heap)
@@ -403,7 +404,7 @@
 
 (define compact {(handle state) --> boolean}
   S ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Start (storage.base VM #space.nodes)
          End (storage.address VM #space.nodes (storage.used VM #space.nodes))
       (do (cells S 1 (wrap+ 1 (shr (storage.used VM #space.symbols) 2)) 1)
@@ -418,13 +419,13 @@
     (let X (node.value (node.make (vm.load Node 0)))
          P (value.ptr X)
       (do (when (and (not (= (value.tag X) #value.tag.symbol))
-                     (= Program (= (area (storage.state.make (writer.vm W)) X) #space.objects)))
+                     (= Program (= (area (writer.vm W) X) #space.objects)))
             (save.objects W P (heap.after P (value.words (vm.load P 0)))))
           (objects W (wrap+ Node 8) End Program))))
 
 (define write {(ref writer) --> i32}
   W ->
-    (let VM (storage.state.make (writer.vm W))
+    (let VM (writer.vm W)
          Start (storage.base VM #space.nodes)
          End (storage.address VM #space.nodes (storage.used VM #space.nodes))
       (do (objects W Start End true)
@@ -459,7 +460,7 @@
 (define printers {(handle state) --> work --> boolean}
   _ #vm.nil -> true
   S Node ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          X (node.value (node.make Node))
       (and (or (= (bindings.binding VM #prim.printer X #vm.nil) #vm.nil)
                (do (state.current-> S Node) (function S X false)))
@@ -483,7 +484,7 @@
 
 (define request {(handle state) --> value --> value --> boolean}
   S X Y ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          I (storage.used VM #space.props)
          P (storage.base VM #space.props)
          Key (if (= (value.tag X) #value.tag.symbol) X #vm.cleared)
@@ -507,7 +508,7 @@
 
 (define wanted? {(handle state) --> value --> value --> boolean}
   S Key Attr ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
       (and (not (objects.name? Attr (bytes "shen.lambda-form")))
            (wants? (storage.base VM #space.props) (storage.used VM #space.props) Key Attr))))
 
@@ -585,7 +586,7 @@
 \\ when their globals can be written by retained code.
 (define workers {(handle state) --> boolean}
   S ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Node (state.spawns S)
       (or (= Node 0)
           (and (= (state.current-> S Node) 0)
@@ -601,7 +602,7 @@
 
 (define settle {(handle state) --> usize --> boolean}
   S Start ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
       (do (state.changed-> S 0)
           (and (flow.repeat S (state.codes S))
                (visit S Start)
@@ -703,7 +704,7 @@
 (define slots {work --> usize --> usize --> usize --> i32}
   _ _ End End -> 0
   S Area I End ->
-    (let VM (storage.state.make (state.vm (state.make S)))
+    (let VM (state.vm (state.make S))
          Map (closed.map S Area)
          Parent (vm.load Map I)
       (do (unless (= Parent 0)
@@ -770,7 +771,7 @@
 
 (define prepare {(handle state) --> boolean}
   S ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Env (if (storage.ensure VM #space.paths 8) (paths.env VM (bytes "SHEN_JIT_CLOSED_REPORTc#0;")) 0)
          G (storage.used VM #space.globals)
          C (storage.used VM #space.cells)

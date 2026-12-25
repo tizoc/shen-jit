@@ -427,7 +427,7 @@
 
 (define op {(handle build) --> usize --> usize --> usize --> usize --> usize}
   E Op A B D ->
-    (let H (cursor.make (build.compiler E))
+    (let H (build.compiler E)
          \\ Only register operands consume these indices. A displacement
          \\ or immediate can be arbitrarily large.
          R (physical A)

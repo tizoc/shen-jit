@@ -349,7 +349,7 @@
   E Op A B D ->
     \\ Only register operands consume these indices. A displacement
     \\ or immediate can be arbitrarily large.
-    (let H (cursor.make (build.compiler E))
+    (let H (build.compiler E)
          R (bit-and A 31)
          S (bit-and B 31)
          T (bit-and D 31)

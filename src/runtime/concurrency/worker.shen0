@@ -316,7 +316,7 @@
 \\ Plan the graph in private scratch before reserving one contiguous
 \\ block. Mapping entries are (source, word offset). No collection
 \\ until the plan is either copied or abandoned.
-(defstruct sharing (vm : usize) (failure : usize) (offender : value)
+(defstruct sharing (vm : (handle storage.state)) (failure : usize) (offender : value)
            (words : usize) (large : usize) (spawn : usize) (given : usize))
 (mutable sharing)
 (enum share-error ok space stream procedure receiver given other)
@@ -326,7 +326,7 @@
 
 (define discover {(ref sharing) --> value --> boolean}
   S X ->
-    (let VM (state.make (sharing.vm S))
+    (let VM (sharing.vm S)
          I (storage.used VM #space.mapping)
       (cases (not (value.pointer? X)) true
              (= X (isolates.tag VM #group.end)) (do (fail S #share-error.stream X) false)
@@ -344,7 +344,7 @@
 
 (define record {(ref sharing) --> usize --> value --> usize --> boolean}
   S Slot X I ->
-    (let VM (state.make (sharing.vm S))
+    (let VM (sharing.vm S)
          Given (isolates.valid? X (isolates.tag VM #group.given))
          Next (wrap+ I 2)
       (cases (isolates.valid? X (isolates.tag VM #group.receiver))
@@ -378,7 +378,7 @@
 
 (define scan {(ref sharing) --> usize --> boolean}
   S I ->
-    (let VM (state.make (sharing.vm S))
+    (let VM (sharing.vm S)
       (or (= I (storage.used VM #space.mapping))
           (let A (value.ptr (vm.load (storage.base VM #space.mapping) I))
                H (vm.load A 0)
@@ -388,7 +388,7 @@
 
 (define plan {(ref sharing) --> (handle state) --> value --> boolean --> boolean}
   S VM X Spawn ->
-    (do (sharing.vm-> S (state.base VM))
+    (do (sharing.vm-> S VM)
         (sharing.spawn-> S (if Spawn 1 0))
         (storage.publish VM #space.share 0)
         (storage.publish VM #space.mapping 0)
@@ -433,7 +433,7 @@
 
 (define error {(ref sharing) --> usize}
   S ->
-    (let VM (state.make (sharing.vm S))
+    (let VM (sharing.vm S)
          X (sharing.offender S)
       (jump-table (sharing.failure S)
         #share-error.stream -> (runtime.error VM (bytes "the end of a stream cannot be sent"))

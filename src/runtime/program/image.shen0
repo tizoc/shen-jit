@@ -28,7 +28,7 @@
 (constant offset 2305843009213693951)
 
 (defstruct saved
-  (vm : usize) (start : usize) (symbols : usize) (program : usize)
+  (vm : (handle storage.state)) (start : usize) (symbols : usize) (program : usize)
   (heap : usize) (roots : usize) (end : usize) (moving : value)
   (fd : i32) (trusted : i32) (width : usize) (scanned : usize) (size : usize) (table-end : usize))
 (mutable saved)
@@ -176,7 +176,7 @@
 
 (define bases {(ref saved) --> usize --> i32}
   S Bases ->
-    (let VM (state.make (saved.vm S))
+    (let VM (saved.vm S)
       (do (vm.store Bases 0 0)
           (vm.store Bases 1 (storage.word (saved.moving S)))
           (vm.store Bases 2 (storage.base VM #space.objects))
@@ -184,7 +184,7 @@
 
 (define value {(ref saved) --> usize --> value --> value}
   S Index X ->
-    (let VM (state.make (saved.vm S))
+    (let VM (saved.vm S)
          Kind (shr X 61)
          Offset (bit-and X #offset)
          Tag (value.tag X)
@@ -231,9 +231,9 @@
 
 (define symbols {(slice u8) --> (ref saved) --> usize --> usize --> usize --> usize --> boolean}
   B S Index I Cell Free ->
-    (if (> Cell (shr (storage.used (state.make (saved.vm S)) #space.symbols) 2))
-        (free? (state.make (saved.vm S)) (state.free-symbol (state.make (saved.vm S))) Free)
-        (let VM (state.make (saved.vm S))
+    (if (> Cell (shr (storage.used (saved.vm S) #space.symbols) 2))
+        (free? (saved.vm S) (state.free-symbol (saved.vm S)) Free)
+        (let VM (saved.vm S)
              Wide (= (saved.width S) 8)
              X (if Wide (read-le64 B I) (read-le32 B I))
              J (wrap+ I (saved.width S))
@@ -301,7 +301,7 @@
   B S Index I Area At ->
     (if (> (wrap+ I 8) (saved.table-end S))
         0
-        (let VM (state.make (saved.vm S))
+        (let VM (saved.vm S)
              First (read-le32 B I)
              N (read-le32 B (wrap+ I 4))
              End (wrap+ First N)
@@ -367,8 +367,8 @@
   S Index Dest I N ->
     (let V (value S Index (vm.load Dest I))
       (and (not (= V #value.tag.header))
-           (or (not (storage.permanent? (state.make (saved.vm S)) Dest))
-               (fixed? (state.make (saved.vm S)) V))
+           (or (not (storage.permanent? (saved.vm S) Dest))
+               (fixed? (saved.vm S) V))
            (do (vm.store Dest I (storage.promoted V))
                (fields S Index Dest (wrap+ I 1) (wrap- N 1))))))
 
@@ -390,7 +390,7 @@
 
 (define code {(ref saved) --> (handle value.code) --> value --> boolean}
   S Code Owner ->
-    (let VM (state.make (saved.vm S))
+    (let VM (saved.vm S)
          Bytes (value.code.bytecode Code)
          N (value.code.nconst Code)
          Limit (storage.used VM #space.consts)
@@ -439,7 +439,7 @@
 
 (define raw {(ref saved) --> value --> usize --> value --> boolean}
   S Dest H Owner ->
-    (let VM (state.make (saved.vm S))
+    (let VM (saved.vm S)
          T (value.type H)
       (cases (not (value.header? H)) true
              (= T #type.code) (code S (value.code.make Dest) Owner)
@@ -475,7 +475,7 @@
             (and (cases (or (= T #type.string) (= T #type.bytes)) true
                         (= T #type.closure)
                           (let _ (relocate Bases (heap.after P #value.clo.code) Next)
-                            (entry P (state.compile-stub (state.make (saved.vm S)))))
+                            (entry P (state.compile-stub (saved.vm S))))
                         true
                           (let _ (relocate Bases Fields (heap.after Fields (value.count H)))
                             (raw S P H Owner)))
@@ -489,7 +489,7 @@
 (define reserve {(slice u8) --> (ref saved) --> boolean}
   B S ->
     (let P (saved.start S)
-         VM (state.make (saved.vm S))
+         VM (saved.vm S)
          Symbols (read-le64 B (wrap+ P 48))
          N (read-le64 B (wrap+ P 64))
          Moving (heap.restore VM N #launch.image-heap-limit)
@@ -509,7 +509,7 @@
 (define restore
   {(slice u8) --> (slice u8) --> (ref saved) --> usize --> usize --> usize --> boolean}
   Names B S Index First At ->
-    (let VM (state.make (saved.vm S))
+    (let VM (saved.vm S)
          Objects (storage.base VM #space.objects)
          Program (wrap- (saved.heap S) (saved.program S))
          Heap (wrap- (saved.roots S) (saved.heap S))
@@ -537,7 +537,7 @@
 \\ Like decode, return 0, 1 for a bad image or 2 without memory.
 (define metadata {(ref saved) --> usize --> usize --> (slice u8) --> i32}
   S First At B ->
-    (let VM (state.make (saved.vm S))
+    (let VM (saved.vm S)
          N (shr (wrap+ 63 (wrap- (saved.roots S) (saved.program S))) 6)
       (do (saved.table-end-> S (wrap+ At (wrap- (saved.end S) (saved.roots S))))
           (cases (not (storage.ensure VM #space.snapshot (wrap+ N 4))) 2
@@ -548,7 +548,7 @@
 (define decode {(handle state) --> i32 --> (slice u8) --> i32}
   VM Trusted B ->
     (let S (stack-record saved)
-         _ (saved.vm-> S (state.base VM))
+         _ (saved.vm-> S VM)
          _ (saved.trusted-> S Trusted)
       (cases (not (header? B S)) 1
              (not (reserve B S)) 2

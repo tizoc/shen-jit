@@ -34,7 +34,7 @@
 
 (define record {(handle build) --> usize --> usize --> usize --> usize}
   E Key Window End ->
-    (let P (site.make (new (state.make (build.vm E))))
+    (let P (site.make (new (build.vm E)))
       (if (= (site.base P) 0)
           (do (build.site-error-> E 1) (usize.of 0))
           (do (site.next-> P (build.sites E))

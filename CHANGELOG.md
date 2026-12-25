@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Shen/0 mutable records and word layouts can hold typed handles to
+  word layouts. Accessors check the layout and use one word of storage.
 - Shen/0 checks template bodies against the declared types before
   specialization. Arithmetic and equality on an unconstrained parameter
   now fail even if every caller supplies integers. Declare the integer
@@ -47,6 +49,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Shen/0 points to the offending word-layout accessor when its receiver
+  or stored value has the wrong type.
 - A saved or built executable now follows the umask, as other new files do.
   It was always readable and executable by everyone.
 - 256 or more curried applications or lambdas in a row now load. They were

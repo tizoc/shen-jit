@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [c-export namespace export import define-table main pre.record pre.bind fn-i32 constant enum
+  (externals [defstruct c-export namespace export import define-table main pre.record pre.bind fn-i32 constant enum
               layout words handle size-of words-of offset-of make base subview])
   (export modules.resolve modules.nested)
 
@@ -108,7 +108,7 @@
   X -> (intern (cn "#" (str X))))
 
 (define modules.key
-  [K _] -> K
+  [K | _] -> K
   K -> K)
 
 (define modules.bind
@@ -199,11 +199,18 @@
   [subview F Kind G] Resolve _ -> [subview (Resolve F) Kind (Resolve G)]
   [pre.record O | Fields] Resolve _ ->
     [pre.record O | (map (/. X (modules.field X Resolve)) Fields)]
-  [layout F words | Fields] _ M -> [layout (modules.decl M F) words | Fields]
+  [defstruct T | Fields] Resolve _ -> [defstruct T | (map (/. X (modules.member X Resolve)) Fields)]
+  [layout F words | Fields] Resolve M ->
+    [layout (modules.decl M F) words | (map (/. X (modules.member X Resolve)) Fields)]
   [layout F | Fields] Resolve M ->
     [layout (modules.decl M F) | (map (/. X (modules.width X Resolve)) Fields)]
   [Op F | Fields] _ M -> [Op (modules.decl M F) | Fields] where (element? Op [constant enum])
   Form Resolve _ -> (modules.values Form Resolve))
+
+(define modules.member
+  [K : [handle T]] Resolve -> [K : (modules.call [handle T] Resolve)]
+  [K I : [handle T]] Resolve -> [K I : (modules.call [handle T] Resolve)]
+  Field Resolve -> (modules.values Field Resolve))
 
 (define modules.values
   [H | T] Resolve -> [(modules.values H Resolve) | (modules.values T Resolve)]

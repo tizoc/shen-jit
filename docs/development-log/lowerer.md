@@ -1022,3 +1022,86 @@ arguments than the instruction holds. Join only what fits. Loading
 - An ARM64 function whose stack slots pass 32 KiB was refused as
   "displacement out of range". Name the limit. Address arithmetic for
   larger frames is not worth its code.
+
+## Keep handles in mutable Shen/0 records (2026-12-25, Apple M3 Max, macOS arm64)
+
+Eight records kept the VM as a `usize`. Declaring the field as
+`(handle storage.state)` removed 65 calls to `state.make` and eight to
+`state.base`. One call to `storage.release` now needs `state.base`.
+The value checker reads the field type instead of guessing from the
+name `vm`. A handle carries no lifetime or ownership information.
+
+Compared with the same runtime using raw VM fields, all twelve stripped
+builder and runner images were byte-identical with the same host,
+image ID and `--smt`. This includes both static Linux targets.
+
+## Keep handles in Shen/0 word layouts (2026-12-25, Apple M3 Max, macOS arm64)
+
+`closed.state.vm` and `decode.build.vm` now hold the VM handle.
+`decode.build.compiler` holds the machine cursor. This removed 58 VM
+and eight cursor reconstructions and five address extractions. Closing
+the compiler now constructs a zero cursor explicitly and a dynamic stub
+lookup takes the VM base.
+
+Typing `storage.state.emit` too would make the isolated heap probe
+depend on the JIT cursor layout. Keep that boundary as a word. The
+actor VM slot also holds a sentinel, so it remains a raw word.
+
+With the same host, image ID and `--smt`, all twelve stripped builder
+and runner images matched those with only mutable record handles.
+The macOS arm64 builder stayed at 360,848 bytes. Compiling it took
+637 ms with raw fields, 637 ms with typed mutable records and 640 ms
+with both changes. These are medians of nine builds per version in
+rotating order after one warm-up each. The difference falls within
+the variation between builds.
+
+## Diagnose Shen/0 traps (2026-12-25, Apple M3 Max, macOS arm64)
+
+A debugger could identify the function containing a trap but two
+checks in one function looked alike. Keep byte ranges through lowering
+on request. Print the failed check before trapping, including for an
+inlined expression. Checked division needs explicit tests on x86-64
+because IDIV normally raises the fault itself.
+
+Against the preceding main build, the same host and image ID produced
+identical ordinary images for all twelve builder and runner combinations
+with `--smt`. `DIAGNOSE_TRAPS=1` took the stripped macOS builder from
+360,848 to 377,232 bytes, Linux x86-64 from 364,612 to 376,900, and
+Windows from 372,736 to 385,024. Linux arm64 stayed at 458,820 bytes
+after alignment. The macOS builder had 76 diagnostic messages.
+
+## Guard the ends of runtime allocations (2026-12-25, Apple M3 Max, macOS arm64)
+
+Reused the runtime's reserve and commit services to catch overruns in
+unchecked word accesses. A guard after a rounded mapping would miss
+small overruns. Moving the padding to the front caught the first illegal
+store in a table resized from one to three words and in a large block
+with 32,769 payload words. The preceding store passed in each case.
+
+With a fixed image ID the ordinary builders and runners matched main
+byte for byte in all twelve configurations. Turning on `GUARD_PAGES=1`
+alone left all twelve file sizes unchanged after alignment. The stripped
+macOS builder was 360,848 bytes, or 377,232 with diagnostics too.
+Keep guards optional. Each mapping reserves an extra 64 KiB of address
+space and rounding large blocks to 64 KiB can also increase committed
+memory. The core suite passed locally with both options enabled.
+
+## Resolve handle fields before checking runtime values (2026-12-25)
+
+The value checker missed a heap pointer stored in a numeric field when
+the loader used the imported name `state` for `storage.state`. An indexed
+handle in the VM layout also shifted how it read later fields. Read the
+expanded, namespace-resolved declarations while they still carry the
+runtime's value annotations. Use the compiler's word indices for fields
+with gaps. Both planted stores are now reported, with no reports on the
+20 unmodified runtime configurations.
+
+## Keep the source location of Shen/0 word accessors (2026-12-25, Apple M3 Max, macOS arm64)
+
+A wrong handle in a setter pointed to the whole definition because
+the checker looked for a generated address conversion in the source.
+Check the original operands before building the load, store or address
+calculation. Six error cases check the byte range, including a bad
+getter inside a setter. With the same host, image ID and `--smt`, all
+twelve stripped builder and runner images matched the versions before
+both handle-field follow-ups.

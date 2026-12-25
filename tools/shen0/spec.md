@@ -602,6 +602,12 @@ not freeze other aliases.
 - For mutable local state, follow a nonempty `defstruct` immediately
   with `(mutable T)`. Fields hold `u8`, `i32`, `i64`, `usize`, `word.t`
   or `(array E N)` of one of those types with positive literal N.
+  A single field can also hold a handle to a declared word layout,
+  as in `(owner : (handle cursor))`. It occupies eight bytes aligned
+  to eight. Both accessors preserve the layout type. Use `cursor.make`
+  and `cursor.base` for explicit conversions. A fresh field holds the
+  handle with base zero. Initialize it with a live address before
+  dereferencing it. Storing the handle does not extend its lifetime.
   In declaration order, align each field to its element width (1, 4
   or 8 bytes). Array elements are contiguous. Round the total up to
   the largest alignment. The padded size may be at most 4096 bytes.
@@ -672,7 +678,7 @@ not freeze other aliases.
 
   `cursor.make` wraps a `usize` address as a nominal `(handle cursor)`
   and `cursor.base` extracts the address. Both conversions erase after
-  checking. Reserve the names `make`, `base` and `words`. Each field reads a
+  checking. Reserve the names `make`, `base` and `words`. A plain field reads a
   `usize` through `vm.load`. The setter takes the handle followed by a
   `usize` and returns the `i32` status of `vm.store`. The compiler rejects
   handles of another layout even with identical fields. The byte queries
@@ -690,6 +696,19 @@ not freeze other aliases.
   increasing in field order. The 1 MiB limit includes gaps. The optional
   final `words` marks the end without reserving storage. Here
   `#packet.words` is 6 and `(size-of packet)` is 48.
+
+  A word can itself hold a handle. For example,
+
+  ```shen
+  (layout node words (next : (handle node)) (data 3 : (handle cursor)))
+  ```
+
+  `node.next` returns a `(handle node)` and `node.data` returns a
+  `(handle cursor)`. Their setters require the matching handle and
+  still return `i32`. A handle occupies one word, so `#node.next` is 0,
+  `#node.data` is 3 and `#node.words` is 4. Field addresses remain
+  `usize`. A field may name its own word layout or one declared later.
+  Normal imports and visibility apply.
 
   Handles may be parameters or results. The caller retains ownership.
   No allocation, lifetime check or alignment check is implicit.

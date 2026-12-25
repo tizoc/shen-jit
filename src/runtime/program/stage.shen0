@@ -3,7 +3,7 @@
 
 \\ Stage 0 is a generated interchange format. This reader never runs
 \\ on user source. The full Shen reader lives in the booted image.
-(defstruct stage.reader (vm : usize) (at : usize))
+(defstruct stage.reader (vm : (handle storage.state)) (at : usize))
 (mutable stage.reader)
 
 (define byte {(slice u8) --> usize --> usize}
@@ -34,7 +34,7 @@
     (let C (byte B I)
          J (wrap+ I 1)
       (cases (= C 34) (do (stage.reader.at-> R J)
-                          (string (state.make (stage.reader.vm R)) B Start (wrap- K Start)))
+                          (string (stage.reader.vm R) B Start (wrap- K Start)))
              (>= K (length B)) #vm.cleared
              (= C 92)
                (let Next (byte B J)
@@ -101,7 +101,7 @@
 \\ outer list, so read the parent slot only after reading the item.
 (define list {(ref stage.reader) --> (span u8) --> usize --> usize --> value}
   R B Close Depth ->
-    (let VM (state.make (stage.reader.vm R))
+    (let VM (stage.reader.vm R)
          I (next B (stage.reader.at R))
          C (byte B I)
          P (storage.address VM #space.roots Depth)
@@ -117,7 +117,7 @@
   R B I Depth ->
     (let C (byte B I)
          J (wrap+ I 1)
-         VM (state.make (stage.reader.vm R))
+         VM (stage.reader.vm R)
       (cases (= C 34) (quote R B J J J)
              (or (= C 40) (= C 91))
                (if (and (< Depth 1024) (storage.roots VM #space.roots (wrap+ Depth 1)))
@@ -178,13 +178,13 @@
   R B ->
     (let I (next B (stage.reader.at R))
       (cases (= I (length B)) 0
-             (definition (state.make (stage.reader.vm R)) (item R B I 1)) (forms R B)
+             (definition (stage.reader.vm R) (item R B I 1)) (forms R B)
              true 1)))
 
 (define parse {(handle state) --> (span u8) --> i32}
   VM B ->
     (let R (stack-record stage.reader)
-      (do (stage.reader.vm-> R (state.base VM))
+      (do (stage.reader.vm-> R VM)
           (stage.reader.at-> R 0)
           (forms R B))))
 

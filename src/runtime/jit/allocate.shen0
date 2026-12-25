@@ -44,7 +44,7 @@
   E P ->
     (let Left (build.reserved E)
          Words (cases (> Left 0) Left
-                      (> (state.stress (state.make (build.vm E))) 0) (usize.of 2)
+                      (> (state.stress (build.vm E)) 0) (usize.of 2)
                       true (run (decode.next P) (build.end E) 2))
          Offset (wrap- 0 (shl Words 3))
       (do (if (= Left 0) (reserve E Words false) (usize.of 0))

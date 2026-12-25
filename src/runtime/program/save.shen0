@@ -7,7 +7,7 @@
 \\ The image writer is terminal. No guest frame can resume after
 \\ snapshotting. One collection selects the live heap. Large blocks
 \\ follow it in the image, with their offsets in the idle scan links.
-(defstruct writer (vm : usize) (out : work) (at : usize) (heap : usize) (program : usize) (width : usize))
+(defstruct writer (vm : (handle storage.state)) (out : work) (at : usize) (heap : usize) (program : usize) (width : usize))
 (mutable writer)
 
 (define large {usize --> usize --> usize --> usize}
@@ -66,7 +66,7 @@
   W P End ->
     (let Free (= (vm.load P 0) 0)
          Name (sym.name (sym.make P))
-         X (if Free (usize.of 0) (value (storage.state.make (writer.vm W)) Name))
+         X (if Free (usize.of 0) (value (writer.vm W) Name))
       (do (if (= (writer.width W) 8) (u64 W X) (u32 W (pack X)))
           (u64 W (if Free Name (sym.hash (sym.make P))))
           (u64 W (if Free 0 (sym.cell (sym.make P))))
@@ -94,7 +94,7 @@
 (define fields {(ref writer) --> usize --> usize --> usize --> usize --> i32}
   _ _ _ End End -> 0
   W P H I End ->
-    (do (u64 W (field (storage.state.make (writer.vm W)) H I (vm.load P I)))
+    (do (u64 W (field (writer.vm W) H I (vm.load P I)))
         (fields W P H (wrap+ I 1) End)))
 
 (define objects {(ref writer) --> usize --> usize --> i32}
@@ -104,8 +104,8 @@
          N (value.words H)
       (do (if (value.header? H)
               (fields W P H 0 N)
-              (do (u64 W (value (storage.state.make (writer.vm W)) H))
-                  (u64 W (value (storage.state.make (writer.vm W)) (vm.load P 1)))))
+              (do (u64 W (value (writer.vm W) H))
+                  (u64 W (value (writer.vm W) (vm.load P 1)))))
           (objects W (heap.after P N) End))))
 
 (define blocks {(ref writer) --> usize --> usize --> i32}
@@ -130,7 +130,7 @@
 (define slots {(ref writer) --> usize --> usize --> usize --> i32}
   _ _ End End -> 0
   W Base I End ->
-    (let X (value (storage.state.make (writer.vm W)) (vm.load Base I))
+    (let X (value (writer.vm W) (vm.load Base I))
          Packed (pack X)
       (do (u32 W Packed)
           (when (= Packed #image.escape) (u64 W X))
@@ -147,12 +147,12 @@
                   (ranges W Base Next End))))))
 
 (define roots {(ref writer) --> usize --> i32}
-  W Area -> (ranges W (storage.base (storage.state.make (writer.vm W)) Area)
-                    0 (storage.used (storage.state.make (writer.vm W)) Area)))
+  W Area -> (ranges W (storage.base (writer.vm W) Area)
+                    0 (storage.used (writer.vm W) Area)))
 
 (define header {(ref writer) --> i32}
   W ->
-    (let VM (storage.state.make (writer.vm W))
+    (let VM (writer.vm W)
       (do (u32 W #image.magic)
           (u32 W #image.version)
           (u64 W (image.build 0))
@@ -172,7 +172,7 @@
 
 (define contents {(ref writer) --> boolean --> usize}
   W Program ->
-    (let VM (storage.state.make (writer.vm W))
+    (let VM (writer.vm W)
          Heap (storage.state.live VM)
       (do (header W)
           (symbols W (storage.base VM #space.symbols)
@@ -206,7 +206,7 @@
          Total (wrap+ 20 N (storage.used VM #space.symbols) Objects (wrap* Roots 3))
       (if (and (<= Total (storage.maximum #space.snapshot))
                (storage.ensure VM #space.snapshot Total))
-          (do (writer.vm-> W (storage.state.base VM))
+          (do (writer.vm-> W VM)
               (writer.out-> W (storage.base VM #space.snapshot))
               (writer.heap-> W N)
               (writer.program-> W Objects)
@@ -286,7 +286,7 @@
 \\ Release builders carry a base binary followed by a checked delta
 \\ for the closed runner. Each record gives literals, then a base copy
 \\ with a zigzag change to the previous source/destination displacement.
-(defstruct delta (vm : usize) (base : usize) (cursor : usize) (end : usize)
+(defstruct delta (vm : (handle storage.state)) (base : usize) (cursor : usize) (end : usize)
            (size : usize))
 (mutable delta)
 
@@ -308,7 +308,7 @@
 
 (define expand {(ref delta) --> usize --> usize --> boolean}
   D I Offset ->
-    (let VM (storage.state.make (delta.vm D))
+    (let VM (delta.vm D)
          Base (storage.base VM #space.snapshot)
          Out (wrap+ (delta.end D) I)
          End (delta.size D)
@@ -337,7 +337,7 @@
          Ready (storage.ensure VM #space.snapshot (shr (wrap+ Bytes N 7) 3))
          P (storage.base VM #space.snapshot)
          Runner (wrap+ P Bytes)
-      (do (delta.vm-> D (storage.state.base VM))
+      (do (delta.vm-> D VM)
           (delta.base-> D (bit-and (vm.load Footer 0) 4294967295))
           (delta.cursor-> D (wrap+ P (delta.base D)))
           (delta.end-> D Runner)
