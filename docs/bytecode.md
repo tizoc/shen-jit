@@ -27,6 +27,11 @@ In particular, `float-load F M I` and `float-store M I F` each take four
 words including the opcode. Both check the memory and tagged byte index.
 The store then checks write permission.
 
+While it encodes a function, the loader links the words that hold label
+numbers, and then checks labels and targets by following the links. Only a
+function with handlers needs further passes over all its instructions, to check
+that every jump keeps the same handlers.
+
 During normalisation, source bindings keep their symbols. Compiler temporaries
 use integer identities local to the definition, distinct from numeric literals
 in constant nodes. The markers for inlining and loops use strings in the binder

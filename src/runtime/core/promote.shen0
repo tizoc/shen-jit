@@ -1,6 +1,6 @@
 (namespace promote
   (export locate publish room? run slots)
-  (import (storage state space) symbols (value type tag code sym)))
+  (import heap (storage state space) symbols (value type tag code sym)))
 
 \\ Plan before reserving a single block. Sources must be live objects
 \\ made by the loader. No collection during promotion.
@@ -44,6 +44,8 @@
 (define source {value --> value}
   X -> (if (= (value.tag X) #tag.symbol) (value.ptr (sym.name (sym.make (value.ptr X)))) (value.ptr X)))
 
+\\ An index with room has a queue at least as long. The limit on words
+\\ waits for the block to be reserved.
 (define add {(ref plan) --> value --> boolean}
   P X ->
     (let VM (state.make (plan.vm P))
@@ -55,15 +57,13 @@
                  (let A (source X)
                       N (if (storage.permanent? VM A) 0 (value.words (vm.load A 0)))
                       Entry (storage.address VM #space.mapping I)
-                   (and (<= N (wrap- (storage.maximum #space.objects) (plan.words P)))
-                        (storage.ensure VM #space.mapping Next)
-                        (do (when (= (value.tag X) #tag.symbol) (plan.publishing-> P 1))
-                            (vm.store Entry 0 X)
-                            (vm.store Entry 1 (plan.words P))
-                            (vm.store Slot 0 Entry)
-                            (plan.next-> P Next)
-                            (plan.words-> P (wrap+ (plan.words P) N))
-                            true))))))))
+                   (do (when (= (value.tag X) #tag.symbol) (plan.publishing-> P 1))
+                       (vm.store Entry 0 X)
+                       (vm.store Entry 1 (plan.words P))
+                       (vm.store Slot 0 Entry)
+                       (plan.next-> P Next)
+                       (plan.words-> P (wrap+ (plan.words P) N))
+                       true)))))))
 
 (define type? {value --> usize --> boolean}
   X Type -> (and (= (value.tag X) #tag.object) (= (value.type (vm.load (value.ptr X) 0)) Type)))
@@ -179,14 +179,14 @@
       (do (vm.store Slot 0 (move P (vm.load Slot 0)))
           (transfer P (wrap+ I 1) (wrap- N 1)))))
 
-(define copy {(ref plan) --> value --> fixed --> usize --> usize --> i32}
-  P A B H I ->
-    (if (= I (value.words H))
-        0
-        (let X (vm.load A I)
-             Managed (< (wrap- I (value.first H)) (value.count H))
-          (do (vm.store B I (if Managed (move P X) X))
-              (copy P A B H (wrap+ I 1))))))
+(define fields {(ref plan) --> usize --> usize --> i32}
+  _ _ 0 -> 0
+  P At N -> (do (vm.store At 0 (move P (vm.load At 0)))
+                (fields P (wrap+ At 8) (wrap- N 1))))
+
+(define copy {(ref plan) --> value --> fixed --> usize --> i32}
+  P A B H -> (do (vm.copy B A (value.words H))
+                 (fields P (heap.after B (value.first H)) (value.count H))))
 
 \\ Symbols keep their slots. Only names move. Reserve room to reindex
 \\ before committing any changes, even if all slots become published.
@@ -214,7 +214,7 @@
              Source (source X)
              B (address P (storage.address (state.make (plan.vm P)) #space.mapping I))
              Kept (storage.permanent? (state.make (plan.vm P)) Source)
-          (do (unless Kept (copy P Source B (vm.load Source 0) 0))
+          (do (unless Kept (copy P Source B (vm.load Source 0)))
               (when (= (value.tag X) #tag.symbol) (do (symbols.transfer (state.make (plan.vm P)) X)
                                                       (publish (sym.make A) (if Kept (storage.promoted Source) B))))
               (when (and (type? X #type.code) (not (= X (plan.borrowed P))))
