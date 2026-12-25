@@ -150,6 +150,9 @@ def invalid(src, dest):
         assert bytes(src) in message and dest.read_bytes() == b"old", message
     reject(src, dest, "{usize --> i32} X -> 0 where (and (>= X 0) (<= X 256)) _ -> 1",
            b"maximum 256 slots")
+    for header in ("{N : usize --> usize}", "{usize --> R : usize}",
+                   "{usize --> usize} {requires (> N 0)}", "{usize --> usize} {ensures (> R 0)}"):
+        reject(src, dest, header + " 0 -> 1 _ -> 2", b"define-table does not accept labels or contracts")
     reject(src, dest, "{float --> i32} 1 -> 2 _ -> 3", b"single integer argument")
     reject(src, dest, "{i32 --> i32 --> i32} 1 _ -> 2 _ _ -> 3", b"single integer argument")
 

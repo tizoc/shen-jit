@@ -105,8 +105,10 @@ def declarations(root):
   Out Input -> (do (into Out (map (fn bump) Input)) 0))""" + MAIN,
           b"needs a direct call")
     src, dest = root / "entry.shen", root / "entry"
-    src.write_text('(c-export "half" half)' + unary)
-    host(NEW, "shared.shen", "linux-arm64", src, dest, reject=b"needs a direct call")
+    export = '(c-export "half" half)'
+    src.write_text(unary + export)
+    report = host(NEW, "shared.shen", "linux-arm64", src, dest, reject=b"needs a direct call")
+    assert bytes(src) in report and f" 2 {len(unary)} {len(unary + export)}]".encode() in report, report
     src.write_text("(linux ffi)" + unary +
                    "(define main {i32 --> usize --> i32} N P -> (do (ffi.callback (fn half)) 0))")
     host(NEW, "compile.shen", "--unsafe", "linux-arm64", src, dest, reject=b"needs a direct call")
@@ -198,6 +200,17 @@ def returns(root):
     host(NEW, "shared.shen", "linux-arm64", src, dest)
     check(root, POSITIVE + """(define apply {usize --> (usize --> usize) --> usize} X F -> (F X))
 (define main {i32 --> i32} N -> (i32.truncate-usize (apply (usize.of 42) (fn positive))))""")
+
+
+def table_returns(root):
+    code = """(define w {usize --> R : usize} {ensures (one-of R 1 2 4)}
+  X -> (jump-table X 0 -> 1 1 -> 2 _ -> 4))"""
+    check(root, code + """(define main {i32 --> i32}
+  N -> (let D (w 1) (i32.truncate-usize (quot 84 D))))""")
+    check(root, code.replace("1 -> 2", "1 -> 3") + MAIN, b"cannot prove ensures")
+    check(root, code.replace("_ -> 4", "_ -> 5") + MAIN, b"cannot prove ensures")
+    check(root, """(define w {usize --> R : usize} {ensures (> R 0)}
+  X -> (jump-table X 1 -> X 0 -> 1 _ -> 4))""" + MAIN)
 
 
 def finite_sets(root):
@@ -300,6 +313,7 @@ def run():
         calls(Path(tmp))
         declarations(Path(tmp))
         returns(Path(tmp))
+        table_returns(Path(tmp))
         finite_sets(Path(tmp))
         finite_arithmetic(Path(tmp))
 

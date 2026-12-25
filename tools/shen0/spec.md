@@ -518,6 +518,8 @@ to an initializer. The body is in tail position. The compiler expands
 ### Checked jump tables
 
 `define-table` declares a unary function with an integer argument.
+It accepts only an unlabelled signature without contract blocks.
+For labels or contracts, use `define` with a `jump-table` body.
 Use `(jump-table Selector Clauses...)` inside an expression to access
 other arguments and local bindings. The selector is evaluated once.
 Its type must be clear from the expression, as in a `let` initializer.

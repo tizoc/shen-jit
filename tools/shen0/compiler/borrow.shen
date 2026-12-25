@@ -429,6 +429,7 @@
     (let Ds (checker.definitions Ctx)
       (do (check-returns Goals A Params (facts (assumptions P true []) Env Ds) Ctx)
           (check-returns Goals B Params (facts (assumptions P false []) Env Ds) Ctx)))
+  Goals [dispatch _ _ _ Body] Params Env Ctx -> (check-returns Goals Body Params Env Ctx)
   Goals [seq _ E] Params Env Ctx -> (check-returns Goals E Params Env Ctx)
   Goals [bind X T V E] Params Env Ctx ->
     (check-returns Goals E Params (bind-value X T V Env Ctx) Ctx)
