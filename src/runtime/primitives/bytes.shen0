@@ -1,6 +1,6 @@
 (namespace binary
-  (export byte-data copy fits? load-field range? read str string transfer width write xxh64)
-  (import data (inventory prim) io message numbers objects pointer primitives runtime
+  (export byte-data copy fits? load-field piece range? read str string transfer width write xxh64)
+  (import data heap (inventory prim) io message numbers objects pointer primitives runtime
           (storage state) (value vm type tag) xxhash))
 
 \\ Immutable strings and mutable byte buffers share a byte layout.
@@ -32,6 +32,41 @@
   VM T Start N ->
     (let-value S (objects.new VM T N)
       (do (transfer VM S 0 (primitives.arg VM 0) Start N) S)))
+
+\\ The reader takes each name from its source, so copy a short piece of
+\\ a string or byte object without a call or a collection. The last word
+\\ ends where the piece does: reading it goes no further back than the
+\\ header. Leave long pieces, native memory, a full heap and errors to
+\\ byte-data.
+(define piece {(handle state) --> value --> value --> value --> value}
+  VM A B C ->
+    (let P (wrap- A #tag.object)
+         H (if (= (value.tag A) #tag.object) (vm.load P 0) 0)
+         T (value.type H)
+         I (shr B 2)
+         N (shr C 2)
+         Whole (shr N 3)
+         Rest (bit-and N 7)
+      (if (and (or (= T #type.string) (= T #type.bytes)) (value.fix? (bit-or B C))
+               (<= I (value.size H)) (<= N (wrap- (value.size H) I))
+               (<= (wrap- N 1) 254) (heap.room? VM (wrap+ Whole 2)))
+          (let To (state.hp VM)
+               From (wrap+ P 8 I)
+            (do (vm.store To 0 (value.header #type.string N))
+                (words (wrap+ To 8) From Whole)
+                (when (> Rest 0)
+                  (vm.store To (wrap+ Whole 1)
+                    (usize.bits-word.t
+                      (word.shr (word.bits-usize (vm.load (wrap+ From (wrap- N 8)) 0))
+                                (i32.truncate-usize (shl (wrap- 8 Rest) 3))))))
+                (state.hp-> VM (heap.after To (if (> Rest 0) (wrap+ Whole 2) (wrap+ Whole 1))))
+                (bit-or To #tag.object)))
+          (data.invoke VM #prim.bytes-string A B))))
+
+(define words {usize --> usize --> usize --> i32}
+  _ _ 0 -> 0
+  To From N -> (do (vm.store To 0 (vm.load From 0))
+                   (words (wrap+ To 8) (wrap+ From 8) (wrap- N 1))))
 
 (define concat {(handle state) --> usize --> usize --> value}
   VM N M ->

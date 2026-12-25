@@ -1098,6 +1098,8 @@ defines again. The compile lock guards compiling at a first call, the JIT's tabl
 backtraces read, and the list of native code, which isolates add to; it is recursive, as the
 builder collects while it holds it.
 
+**Symbols.** Compiled code first looks for a name in its VM's table of 1,024 published
+symbols that it interned lately, which are never freed, and calls the runtime if it is not there.
 **Symbols.** Interning reserves room in the destination table before taking a symbol slot.
 The builder can keep a private name on its heap. Publishing the symbol first makes its
 name permanent and sets the published bit, then inserts it into the program's table.

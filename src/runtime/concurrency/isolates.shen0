@@ -1,6 +1,6 @@
 (namespace isolates
   (export actor lookup-actor after allocate builder free group group-of hit identify intern
-          invoke isolate lock lookup
+          invoke isolate lock lookup name-slot
           now pending? publish-word raise-stop readers remember resource running? self set
           shutdown signal stopped tag unlock valid? wait worker?)
   (import channels data fragments heap interrupt io message objects primitives promote runtime
@@ -325,7 +325,8 @@
                 (bit-or (sym.base P) #value.tag.symbol)
                 (find-name B Table Mask Name N (wrap+ Hash 1)))))))
 
-\\ Cache only published symbols. A VM never retains the input string.
+\\ Cache only published symbols, which are never freed. Compiled code
+\\ looks here before calling intern. A VM never retains the input string.
 \\ A collision is harmless because the full name must agree.
 \\ Keep searches bounded even with many names that share both ends.
 (constant probes 4)
@@ -381,16 +382,13 @@
          Hit (find-name B (vm.load G 1) (wrap- (vm.load G 0) 1) P N Hash)
       (if (= Hit #vm.cleared) (miss VM Name) Hit)))
 
-(define remember {(handle state) --> value --> usize}
-  VM Name ->
-    (let P (value.ptr Name)
-         N (value.size (vm.load P 0))
-         X (intern VM Name)
-      (do (when (and (> N 0) (= (value.tag X) #value.tag.symbol))
-            (let Table (heap.after (state.base VM) (storage.names-base 0))
-                 I (name-slot P N)
-              (place Table X I I #probes)))
-          X)))
+\\ I is the slot of the name that X was interned from.
+(define remember {(handle state) --> usize --> usize --> usize}
+  VM I X ->
+    (do (when (and (= (value.tag X) #value.tag.symbol)
+                   (= (symbols.table (sym.make (value.ptr X))) #space.published))
+          (place (heap.after (state.base VM) (storage.names-base 0)) X I I #probes))
+        X))
 
 (define miss {(handle state) --> value --> usize}
   VM Name ->

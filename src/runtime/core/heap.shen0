@@ -2,7 +2,7 @@
   (export adopted-words after alloc area-from block block-next called cell-bits charge collect
           contains? evict find guard init large large-end large-held map minimum native object
           open-reserve raw-large? register release-adopted reserve-alloc reserve-fragment? restore
-          sweep-large track)
+          room? sweep-large track)
   (import (storage state space box owner) symbols (value vm type tag sym pointer)))
 
 \\ Like heap.c, one allocation area and two alternating survivor spaces.
