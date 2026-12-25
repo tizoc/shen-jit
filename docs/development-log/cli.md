@@ -150,3 +150,9 @@ the same. mkstemp makes a private file and chmod ignores the umask, so
 compute the mode from it. POSIX can only read the umask by setting it.
 Set 077 for that moment, so that a file another thread makes is private
 rather than open. Windows ignores the mode.
+
+## A semispace over 64 GiB (2026-12-25)
+
+The Shen/0 launcher exited 1 without a word when `SHEN_JIT_SEMISPACE` was
+over 64 GiB, the largest region it reserves. Take the largest instead, as
+`SHEN_JIT_MAX_HEAP` does.
