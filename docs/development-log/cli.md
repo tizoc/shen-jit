@@ -141,3 +141,12 @@ The Shen/0 launcher exited 1 without a word when `--save`, or stage 1 in
 the build, could not write its image. The C launcher named the file. The
 message belongs to `launch`, which both paths go through: `save` cannot
 import it, as the test probes build the runtime without it.
+
+## The mode of a saved executable (2026-12-25)
+
+A saved or built executable was 0755 whatever the umask, so under 077 any
+local user who reached it could read the heap in it. The C launcher does
+the same. mkstemp makes a private file and chmod ignores the umask, so
+compute the mode from it. POSIX can only read the umask by setting it.
+Set 077 for that moment, so that a file another thread makes is private
+rather than open. Windows ignores the mode.

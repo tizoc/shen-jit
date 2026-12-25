@@ -55,6 +55,7 @@ shen-jit eval -q -l hello.shen
   With `[]` as the entry point, it keeps the launcher: `repl`, `script`, `eval`.
 - **It does not return:** it writes the file and ends the process. The path is relative to `*home-directory*`, as
   `open`'s is.
+- **The umask applies** to the file, which otherwise anyone can read and run. It holds the whole heap.
 - **All the heap lasts:** definitions, globals, property lists, macros, datatypes and type signatures, so code
   loaded later type checks against them. The stack and open files do not, and `*home-directory*` starts empty.
 - **It runs only on the kind of system it was made on.** It holds bytecode, compiled to native code on first call
