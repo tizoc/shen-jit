@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (use shen0.expansion => macros)
-  (externals [layout words jump-table bit-and bit-or bit-xor closed constant cycle enum err hex into let-constant let-ok linux macos windows missing pre.discard
+  (externals [layout words handle usize jump-table bit-and bit-or bit-xor closed constant cycle enum err hex into let-constant let-ok linux macos windows missing pre.discard
               pre.failure pre.ok? pre.program pre.sequence-into pre.success put-byte shen.x.namespace shen0.machine skip source
               stack-bytes wrap* wrap+])
   (export shared-build basename read-source read-input hex-value source-profile)
@@ -464,22 +464,27 @@
 
 \\ Normalize the word indices once. Packed byte layouts and machine
 \\ accessors then use the same offsets as the named integer literals.
+(define word-field
+  [K : [handle T]] I -> [K I [handle T]]
+  [K N : [handle T]] _ -> [K (named-number N) [handle T]]
+  Field I -> (append (enumerator Field (- I 1)) [usize]))
+
 (define word-indices
   [] I -> [[words I]]
   [words] I -> [[words I]]
   [Field | Rest] I ->
-    (let Pair (enumerator Field (- I 1))
-         K (hd Pair)
-         J (nth 2 Pair)
+    (let Row (word-field Field I)
+         K (hd Row)
+         J (nth 2 Row)
       (cases (or (not (name? K)) (= K words)) (error "invalid word field ~S" Field)
              (< J I) (error "overlapping word field ~A" K)
              (>= J 131072) (error "layout exceeds 1 MiB")
-             true [Pair | (word-indices Rest (+ J 1))])))
+             true [Row | (word-indices Rest (+ J 1))])))
 
 (define declare-words
   T Fields Names ->
     (let Rows (word-indices Fields 0)
-         New (declare-names [enum T | Rows] Names)
+         New (declare-names [enum T | (map (/. R [(hd R) (nth 2 R)]) Rows)] Names)
       [New [layout T words | Rows]]))
 
 (define declarations

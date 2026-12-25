@@ -23,7 +23,10 @@ The [specification](spec.md) defines the guest language.
    [pattern.shen](compiler/pattern.shen) checks handle fields against
    the word layouts collected first. The generated accessors retain
    the nominal type. Only the field operations in the checked tree
-   use the storage kind `usize`. [special.shen](compiler/special.shen)
+   use the storage kind `usize`. Word layouts carry a type alongside
+   each field name and index. Checking their targets after collection
+   permits forward and circular references. The accessors still expand
+   to `vm.load` and `vm.store`. [special.shen](compiler/special.shen)
    validates each template, including unused service declarations.
    It treats declaration variables as rigid and the callback as a formal
    function with the declared signature. A fresh registry keeps this

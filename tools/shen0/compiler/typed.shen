@@ -142,6 +142,13 @@
     where (cons? (assoc F Seen))
   [F | Rest] Site Seen -> (claim-names Rest Site [[F Site] | Seen]))
 
+\\ A field can refer to its own layout or one declared later.
+(define check-word-fields
+  [] _ _ -> true
+  [[K _ E] | Rest] Vs Site ->
+    (if (payload? E Vs) (check-word-fields Rest Vs Site)
+        (error "~S: unsupported word field ~A of type ~S" (site Site) K E)))
+
 \\ This entry also accepts located forms supplied by a hosted tool.
 (define collect
   [[Site [closed | _]] | _] _ _ _ _ _ ->
@@ -152,7 +159,8 @@
     (let V [[handle T] | Fields]
          Names (trap-error (map (function hd) (api V))
                  (/. E (error "~S: ~A" (site Site) (error-to-string E))))
-      (collect Rest Ds Rs As (claim-names [T | Names] Site Seen) [V | Vs]))
+         Result (collect Rest Ds Rs As (claim-names [T | Names] Site Seen) [V | Vs])
+      (do (check-word-fields Fields (nth 4 Result) Site) Result))
     where (and (record-name? T) (cons? Fields))
   [[Site [defstruct T | Fields]] [_ [Mode T]] | Rest] Ds Rs As Seen Vs ->
     (let V (trap-error (if (= Mode mutable) (record-type T Fields Vs) (value-type T Fields))

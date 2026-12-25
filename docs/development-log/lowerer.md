@@ -1034,3 +1034,23 @@ name `vm`. A handle carries no lifetime or ownership information.
 Compared with the same runtime using raw VM fields, all twelve stripped
 builder and runner images were byte-identical with the same host,
 image ID and `--smt`. This includes both static Linux targets.
+
+## Keep handles in Shen/0 word layouts (2026-12-25, Apple M3 Max, macOS arm64)
+
+`closed.state.vm` and `decode.build.vm` now hold the VM handle.
+`decode.build.compiler` holds the machine cursor. This removed 58 VM
+and eight cursor reconstructions and five address extractions. Closing
+the compiler now constructs a zero cursor explicitly and a dynamic stub
+lookup takes the VM base.
+
+Typing `storage.state.emit` too would make the isolated heap probe
+depend on the JIT cursor layout. Keep that boundary as a word. The
+actor VM slot also holds a sentinel, so it remains a raw word.
+
+With the same host, image ID and `--smt`, all twelve stripped builder
+and runner images matched those with only mutable record handles.
+The macOS arm64 builder stayed at 360,848 bytes. Compiling it took
+637 ms with raw fields, 637 ms with typed mutable records and 640 ms
+with both changes. These are medians of nine builds per version in
+rotating order after one warm-up each. The difference falls within
+the variation between builds.

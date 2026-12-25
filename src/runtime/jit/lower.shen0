@@ -156,7 +156,7 @@
   E I N -> (encoder.op E #machine.store-imm #r.vm (shl I 3) N))
 
 (define constant {(handle build) --> usize --> slots}
-  E I -> (storage.constant (state.make (build.vm E)) (wrap+ (decode.field E #code.cbase) I)))
+  E I -> (storage.constant (build.vm E) (wrap+ (decode.field E #code.cbase) I)))
 
 (define indirect {(handle build) --> usize --> slots --> usize}
   E R Address -> (encoder.op E #machine.absolute R Address 0))
@@ -194,7 +194,7 @@
           (spill E)
           (if (= Stub #state.word-stub) (usize.of 0) (scalar.save E true))
           (emit.imm E #r.r1 Param)
-          (emit.goto E (vm.load (build.vm E) Stub))
+          (emit.goto E (vm.load (state.base (build.vm E)) Stub))
           (let Label (emit.label E)
             (do (if (= (build.chain E) 0) (usize.of 0)
                     (sites.record E Label 0 0))
@@ -565,7 +565,7 @@
          _ (emit.load E #r.r1 R (wrap- (shl #sym.cell 3) #tag.symbol))
          _ (emit.and-bits E #r.r1 #r.r1 #storage.sym-cell-mask)
          _ (emit.shift-left E #r.r1 #r.r1 4)
-         _ (emit.imm E #r.r0 (storage.base (state.make (build.vm E)) #space.cells))
+         _ (emit.imm E #r.r0 (storage.base (build.vm E) #space.cells))
          _ (emit.add E #r.r0 #r.r0 #r.r1)
          _ (emit.load E #r.r0 #r.r0 0)
          Missing (allocate.miss E 7 #tag.proc)
@@ -589,7 +589,7 @@
     (let K (vm.load (decode.next P) 2)
          Name (arity-literal E (vm.load P 4))
          N (shr (arity-literal E (vm.load P 5)) 2)
-         _ (indirect E #r.r0 (wrap- (bindings.arity-cell (state.make (build.vm E)) Name) 8))
+         _ (indirect E #r.r0 (wrap- (bindings.arity-cell (build.vm E) Name) 8))
       (and (decode.fix E (allocate.miss E 7 #tag.proc) K)
            (do (emit.load E #r.r1 #r.r0 (wrap- 0 #tag.proc))
                (emit.and-bits E #r.r1 #r.r1 255)
@@ -613,7 +613,7 @@
 
 \\ Keep inline-site checks even when testing the runtime dispatcher.
 (define slow-prims? {(handle build) --> boolean}
-  E -> (> (state.slow-prims (state.make (build.vm E))) 0))
+  E -> (> (state.slow-prims (build.vm E)) 0))
 
 (define prim {(handle build) --> usize --> boolean}
   E P ->
@@ -727,7 +727,7 @@
 
 (define callee {(handle build) --> usize --> usize --> usize --> usize}
   E Op A F ->
-    (let VM (state.make (build.vm E))
+    (let VM (build.vm E)
       (cases (or (= Op #op.call) (= Op #op.tail-call))
                (indirect E #r.r1 (storage.function VM F))
              (or (= Op #op.call-value) (= Op #op.tail-call-value))
@@ -751,7 +751,7 @@
   E Op F N ->
     (and (= N (bit-and (decode.field E #code.arity) 4294967295))
          (or (= Op #op.tail-call) (= Op #op.tail-call-sealed))
-         (let VM (state.make (build.vm E))
+         (let VM (build.vm E)
               X (if (= Op #op.tail-call)
                     (vm.load (storage.function VM F) 0)
                     (sealed VM (storage.constant VM F)))

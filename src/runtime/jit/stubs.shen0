@@ -305,7 +305,7 @@
   VM A ->
     (let W (arena-words A 2 1)
          E (build.make (ffi.address (read-only W)))
-         _ (build.vm-> E (state.base VM))
+         _ (build.vm-> E VM)
          Ready (and (emit.create E #machine.enter) (publish VM E))
       (do (emit.close E)
           (if Ready 0 1))))

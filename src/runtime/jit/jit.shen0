@@ -8,7 +8,7 @@
 \\ address and chain its target, both label handles until publication.
 (define record {(handle build) --> usize --> usize --> boolean}
   E Cell Target ->
-    (let Key (storage.function (state.make (build.vm E)) Cell)
+    (let Key (storage.function (build.vm E) Cell)
          At (emit.label E)
       (and (> At 0) (> (encoder.op E #emit.machine.pad 0 0 0) 0)
            (let P (sites.record E Key At (if (= Target 0) #sites.guard #sites.test))
@@ -16,7 +16,7 @@
 
 (define self {(handle build) --> usize --> boolean}
   E Cell ->
-    (let Key (storage.function (state.make (build.vm E)) Cell)
+    (let Key (storage.function (build.vm E) Cell)
          At (emit.label E)
          Body (build.body E)
       (and (> At 0) (> (emit.bind E (emit.branch E) Body) 0)
@@ -31,7 +31,7 @@
 
 (define resolve {(handle build) --> usize --> boolean}
   E P ->
-    (let VM (state.make (build.vm E))
+    (let VM (build.vm E)
          Guard (site.make P)
          At (emit.resolve E (site.window Guard))
          Label (site.chain Guard)
@@ -71,7 +71,7 @@
 \\ the current definition. Fuse only constant operands and a dead flag.
 (define inline {(handle build) --> usize --> boolean}
   E P ->
-    (let VM (state.make (build.vm E))
+    (let VM (build.vm E)
          Name (vm.load (lower.constant E (bit-and (vm.load P 4) 2147483647)) 0)
          Body (vm.load (lower.constant E (bit-and (vm.load P 5) 2147483647)) 0)
          K (vm.load (decode.next P) 2)
@@ -84,7 +84,7 @@
 \\ Keep the original store and test so both successors see that value.
 (define result {(handle build) --> usize --> boolean}
   E P ->
-    (let VM (state.make (build.vm E))
+    (let VM (build.vm E)
          Name (vm.load (lower.constant E (bit-and (vm.load P 4) 2147483647)) 0)
          Body (vm.load (lower.constant E (bit-and (vm.load P 5) 2147483647)) 0)
       (and (if (primitives.inlined? VM Name Body)
@@ -352,7 +352,7 @@
 \\ the body's entry. Only publish after the owner has accepted the slab.
 (define publish {(handle build) --> usize --> usize}
   E Label ->
-    (let VM (state.make (build.vm E))
+    (let VM (build.vm E)
          Code (bit-or (build.code E) #tag.object)
          Base (emit.finish E)
       (if (= Base 0) 0

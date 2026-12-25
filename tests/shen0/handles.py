@@ -6,9 +6,9 @@ from support import NATIVE, NEW, TARGETS, host, launch, run as execute
 
 
 TYPED = """
-(layout cursor words address count)
+(layout cursor words (address : (handle limit)) count)
 (layout limit words address count)
-(layout packet words (count 1) tail (flags 5) words)
+(layout packet words (count 1) (tail 2 : (handle packet)) (flags 5) words)
 
 (define location {(handle packet) --> usize}
   P -> (packet.tail-address P))
@@ -21,9 +21,9 @@ TYPED = """
     (if (< I End) (walk C End (wrap+ I 1) (wrap+ Total (cursor.count C))) Total))
 
 (define use-cursor {(handle cursor) --> i32}
-  C -> (do (cursor.address-> C (cursor.base C))
+  C -> (do (cursor.address-> C (limit.make (cursor.base C)))
            (cursor.count-> C 7)
-           (if (= (cursor.address C) (cursor.base C))
+           (if (= (limit.base (cursor.address C)) (cursor.base C))
                (i32.truncate-usize (walk C 6 0 0)) 1)))
 
 (define probe {(pool u8) --> i32}
@@ -126,6 +126,12 @@ def run():
                 execute(launch(root, "handles", expected), 42)
 
         for before, after, message in [
+            ("(limit.make (cursor.base C))", "C", b"type error"),
+            ("(limit.make (cursor.base C))", "(cursor.base C)", b"type error"),
+            ("limit.base (cursor.address C)", "cursor.base (cursor.address C)", b"type error"),
+            ("tail 2 : (handle packet)", "tail 2 : (handle missing)", b"unsupported word field"),
+            ("tail 2 : (handle packet)", "tail 2 : (ref packet)", b"invalid word field"),
+            ("tail 2 : (handle packet)", "tail 1 : (handle packet)", b"overlapping word field"),
             ("packet.tail-address", "cursor.count-address", b"type error"),
             ("(flags 5)", "(flags 5) tail-address", b"duplicate definition"),
             ("(flags 5)", "(flags 2)", b"overlapping word field"),

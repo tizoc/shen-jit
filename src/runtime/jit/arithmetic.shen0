@@ -141,7 +141,7 @@
     (if (= Prim #prim.eq)
         (let _ (scalar.save E true)
              Back (emit.address E #r.cache)
-             _ (emit.goto E (state.equal-stub (state.make (build.vm E))))
+             _ (emit.goto E (state.equal-stub (build.vm E)))
              _ (lower.here E Back)
              _ (scalar.save E false)
              _ (lower.reload E)

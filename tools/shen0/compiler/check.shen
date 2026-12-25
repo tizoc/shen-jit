@@ -177,8 +177,10 @@
   [_ as-word [T --> U]] [X] Env Ctx -> [U (need T X Env Ctx)]
   [_ [word-address T I] _] [X] Env Ctx ->
     (expr [wrap+ [(member T base) X] (* 8 I)] usize Env Ctx)
-  [_ [word-get T I] _] [X] Env Ctx ->
-    (expr [vm.load [(member T base) X] I] usize Env Ctx)
+  [_ [word-get T I] [_ --> E]] [X] Env Ctx ->
+    [E (need usize [vm.load [(member T base) X] I] Env Ctx)]
+  [_ [word-set T I] [_ --> [[handle H] --> _]]] [X V] Env Ctx ->
+    (expr [vm.store [(member T base) X] I [(member H base) V]] i32 Env Ctx)
   [_ [word-set T I] _] [X V] Env Ctx ->
     (expr [vm.store [(member T base) X] I V] i32 Env Ctx)
   [_ [read-field At E N] [T --> _]] [B | Args] Env Ctx ->

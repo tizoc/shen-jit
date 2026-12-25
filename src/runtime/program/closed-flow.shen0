@@ -19,7 +19,7 @@
   S Node ->
     (let P (closed.node.summary Node)
       (if (> P 0) P
-          (let Base (closed.unscanned (storage.pinned (storage.state.make (state.vm S)) #fact.words))
+          (let Base (closed.unscanned (storage.pinned (state.vm S) #fact.words))
             (do (when (> Base 0)
                   (do (storage.fill Base #fact.caps #fact.words #vm.nil)
                       (closed.node.summary-> Node Base)))
@@ -47,7 +47,7 @@
 (define nested {work --> usize --> usize --> boolean}
   _ _ 0 -> true
   S I N ->
-    (let X (vm.load (storage.constant (storage.state.make (state.vm (state.make S))) I) 0)
+    (let X (vm.load (storage.constant (state.vm (state.make S)) I) 0)
          Code (body-of X)
       (and (image.code? Code) (closed.keep (state.make S) Code)
            (let Node (closed.node.make (node (state.make S) Code))
@@ -169,7 +169,7 @@
           (target-code? VM (closed.node.outer (closed.node.make Node))))))
 
 (define target? {(handle state) --> work --> usize --> boolean}
-  S _ 0 -> (target-code? (storage.state.make (state.vm S)) (state.current S))
+  S _ 0 -> (target-code? (state.vm S) (state.current S))
   S Marks D -> (or (objects.name? (vm.load Marks (wrap- D 2)) (bytes "shen-jit.call-target"))
                    (target? S Marks (wrap- D 2))))
 
@@ -240,7 +240,7 @@
 
 (define call {(handle state) --> work --> usize --> usize --> boolean}
   S Now P Op ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          K (if (>= Op #op.tail-call) (usize.of 1) 2)
          Args (heap.after Now (wrap+ 2 (vm.load P K)))
          N (vm.load (wrap- (decode.next P) 8) 0)
@@ -274,14 +274,14 @@
            (and (= Id #prim.value) (objects.name? X (bytes "*property-vector*"))) #vm.forward
            (and (= Id #prim.cons) (= (value.tag X) #tag.symbol)) (bit-or (value.ptr X) #tag.pair)
            (= Id #prim.hd) (head X)
-           (= Id #prim.intern) (intern (storage.state.make (state.vm S)) X)
+           (= Id #prim.intern) (intern (state.vm S) X)
            true #vm.cleared))
 
 (define operand {(handle state) --> work --> usize --> value}
   S Now X ->
     (if (= (shr X 31) 0) (vm.load Now X)
         (let I (wrap+ (value.code.cbase (value.code.make (closed.current-code S))) (bit-and X 2147483647))
-          (known (vm.load (storage.constant (storage.state.make (state.vm S)) I) 0)))))
+          (known (vm.load (storage.constant (state.vm S) I) 0)))))
 
 (define arg {(handle state) --> work --> usize --> usize --> value}
   S Now P I ->
@@ -294,7 +294,7 @@
 
 (define primitive {(handle state) --> work --> usize --> usize --> value --> value --> boolean}
   S Now P Id X Y ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Name (value.code.name (value.code.make (closed.current-code S)))
       (and (safe-args S Now P 0)
            (cases (= Y #vm.forward)
@@ -437,7 +437,7 @@
                            (put E D (if (< I #fact.held) (vm.load Facts (wrap+ #fact.caps I)) #vm.cleared))))
                   (= Op #op.closure)
                     (let I (wrap+ (value.code.cbase Code) (value.code.nconst Code) (vm.load P 2))
-                         Child (vm.load (storage.constant (storage.state.make (state.vm S)) I) 0)
+                         Child (vm.load (storage.constant (state.vm S) I) 0)
                       (and (or (not Follow)
                                (captures S (body-of Child) Now (heap.after P 4) 0 (vm.load P 3)))
                            (put E D #vm.none)))
@@ -510,7 +510,7 @@
 
 (define read {(handle state) --> (handle body) --> boolean}
   S Body ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Node (closed.node.make (body.node Body))
          P (value.code.make (value.ptr (closed.node.value Node)))
          Params (if (> (closed.node.escapes Node) 0) (usize.of 0)
@@ -547,7 +547,7 @@
 \\ Keep a decoded copy with the summaries until final repacking.
 (define code {(handle state) --> (handle value.code) --> boolean}
   S P ->
-    (let VM (storage.state.make (state.vm S))
+    (let VM (state.vm S)
          Node (closed.node.make (state.current S))
          Bytes (value.code.bytecode P)
          Name (value.code.name P)

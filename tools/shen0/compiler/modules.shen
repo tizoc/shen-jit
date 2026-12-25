@@ -108,7 +108,7 @@
   X -> (intern (cn "#" (str X))))
 
 (define modules.key
-  [K _] -> K
+  [K | _] -> K
   K -> K)
 
 (define modules.bind
@@ -200,7 +200,8 @@
   [pre.record O | Fields] Resolve _ ->
     [pre.record O | (map (/. X (modules.field X Resolve)) Fields)]
   [defstruct T | Fields] Resolve _ -> [defstruct T | (map (/. X (modules.member X Resolve)) Fields)]
-  [layout F words | Fields] _ M -> [layout (modules.decl M F) words | Fields]
+  [layout F words | Fields] Resolve M ->
+    [layout (modules.decl M F) words | (map (/. X (modules.member X Resolve)) Fields)]
   [layout F | Fields] Resolve M ->
     [layout (modules.decl M F) | (map (/. X (modules.width X Resolve)) Fields)]
   [Op F | Fields] _ M -> [Op (modules.decl M F) | Fields] where (element? Op [constant enum])
@@ -208,6 +209,7 @@
 
 (define modules.member
   [K : [handle T]] Resolve -> [K : (modules.call [handle T] Resolve)]
+  [K I : [handle T]] Resolve -> [K I : (modules.call [handle T] Resolve)]
   Field Resolve -> (modules.values Field Resolve))
 
 (define modules.values

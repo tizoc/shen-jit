@@ -105,10 +105,11 @@ def run():
 
         layout = """(linux layout vm-memory)
 (namespace graph (export edge)
-  (layout edge words id (next 2) words)
+  (layout edge words id (next 2 : (handle edge)) words)
   (define id {(handle edge) --> usize} P -> (edge.id P)))
 (namespace app (import graph)
-  (define get {(handle graph.edge) --> usize} P -> (graph.edge.id P))
+  (layout chain words (first : (handle graph.edge)))
+  (define get {(handle chain) --> usize} P -> (graph.edge.id (chain.first P)))
   (define type {i32 --> i32} X -> X)
   (define main {i32 --> usize --> i32} _ _ ->
     (if (and (= (type (offset-of graph.edge next) i32) 16)

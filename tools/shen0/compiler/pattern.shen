@@ -76,12 +76,12 @@
 
 (define word-api
   _ [] -> []
-  T [[K I] | Rest] ->
+  T [[K I E] | Rest] ->
     (let Get (member T K)
          Set (intern (cn (str Get) "->"))
          Address (intern (cn (str Get) "-address"))
-      [[Get [word-get T I] [[handle T] --> usize]]
-       [Set [word-set T I] [[handle T] --> [usize --> i32]]]
+      [[Get [word-get T I] [[handle T] --> E]]
+       [Set [word-set T I] [[handle T] --> [E --> i32]]]
        [Address [word-address T I] [[handle T] --> usize]] | (word-api T Rest)])
     where (and (valid-key? T K) (not (= K base)))
   T _ -> (error "invalid word field in ~A" T))

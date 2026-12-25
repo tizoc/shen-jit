@@ -713,7 +713,7 @@
   VM A ->
     (let W (arena-words A 2 1)
          E (build.make (ffi.address (read-only W)))
-         _ (build.vm-> E (state.base VM))
+         _ (build.vm-> E VM)
          Base (if (emit.create E #machine.enter4) (emit E) 0)
       (do (emit.close E)
           (state.outgoing-> VM Base)

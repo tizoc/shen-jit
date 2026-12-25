@@ -76,7 +76,7 @@
   [_ [define Name | Body]] -> [Name | Body])
 
 (define word-row
-  [K I] -> [K (* 8 I) 8 []])
+  [K I _] -> [K (* 8 I) 8 []])
 
 (define word-layout
   T [[words N] | Rev] Types ->

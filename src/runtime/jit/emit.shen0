@@ -31,8 +31,8 @@
 
 (define create {(handle build) --> usize --> boolean}
   E Kind ->
-    (let H (cursor.make (state.emit (state.make (build.vm E))))
-      (do (build.compiler-> E (cursor.base H))
+    (let H (cursor.make (state.emit (build.vm E)))
+      (do (build.compiler-> E H)
           (machine.start H)
           (or (= Kind #machine.start) (> (encoder.op E Kind #scalar.locals 0 0) 0)))))
 
@@ -40,22 +40,22 @@
   E -> (create E #machine.start))
 
 (define close {(handle build) --> i32}
-  E -> (build.compiler-> E 0))
+  E -> (build.compiler-> E (cursor.make 0)))
 
 (define free {(handle state) --> usize --> i32}
   VM Base -> (if (= Base 0) 0 (slab.free (cursor.make (state.emit VM)) Base)))
 
 (define release {(handle build) --> usize --> i32}
-  E Base -> (free (state.make (build.vm E)) Base))
+  E Base -> (free (build.vm E) Base))
 
 (define finish {(handle build) --> usize}
-  E -> (machine.finish (cursor.make (build.compiler E))))
+  E -> (machine.finish (build.compiler E)))
 
 (define resolve {(handle build) --> usize --> usize}
-  E Label -> (machine.resolve (cursor.make (build.compiler E)) Label))
+  E Label -> (machine.resolve (build.compiler E) Label))
 
 (define size {(handle build) --> usize}
-  E -> (machine.pos (cursor.make (build.compiler E))))
+  E -> (machine.pos (build.compiler E)))
 
 \\ Direct emitters add a build handle before the listed machine words.
 (define-emitter mov          #machine.mov      Dest Src)
@@ -70,10 +70,10 @@
 (define-emitter goto         #machine.goto     Addr)
 
 (define label {(handle build) --> usize}
-  E -> (cursor.next (cursor.make (build.compiler E))))
+  E -> (cursor.next (build.compiler E)))
 
 (define align {(handle build) --> usize --> usize}
-  E N -> (do (encoder.align (cursor.make (build.compiler E)) N) (label E)))
+  E N -> (do (encoder.align (build.compiler E) N) (label E)))
 
 (define aligned {(handle build) --> usize}
   E -> (align E 4))
@@ -92,7 +92,7 @@
 (define-emitter gt-imm       #machine.gt-imm   R N)
 
 (define bind {(handle build) --> usize --> usize --> usize}
-  E Jump Label -> (machine.bind (cursor.make (build.compiler E)) Jump Label))
+  E Jump Label -> (machine.bind (build.compiler E) Jump Label))
 
 (define-emitter call1        #machine.call1    Fn)
 (define-emitter call2        #machine.call2    Fn)

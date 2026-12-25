@@ -491,7 +491,7 @@
 \\ Ordinary calls already test the stack limit. An explicit backedge
 \\ bypasses the prologue, so only REPL loops need another check.
 (define listening? {(handle build) --> boolean}
-  E -> (> (state.listening (state.make (build.vm E))) 0))
+  E -> (> (state.listening (build.vm E)) 0))
 
 (define poll {(handle build) --> usize}
   E -> (if (listening? E)

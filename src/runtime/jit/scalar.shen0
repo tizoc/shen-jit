@@ -957,7 +957,7 @@
 \\ address and returns through the same native frame as other helpers.
 (define call {(handle build) --> usize --> usize --> usize}
   E P Op ->
-    (let VM (state.make (build.vm E))
+    (let VM (build.vm E)
          N (wrap- Op #op.float-call1)
       (do (lower.indirect E #r.r0 (storage.function VM (vm.load P 2)))
           (emit.and-bits E #r.r2 #r.r0 7)
@@ -1182,7 +1182,7 @@
 
 (define copy {(handle build) --> usize --> boolean}
   E P ->
-    (let VM (state.make (build.vm E))
+    (let VM (build.vm E)
       (if (= (state.file-sweep VM) 0) (lower.slow E P)
           (and (tagged-base E (vm.load P 4) true)
                (let _ (lower.operand E #r.r1 (vm.load P 5))
