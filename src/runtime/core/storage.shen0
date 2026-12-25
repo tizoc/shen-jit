@@ -449,10 +449,11 @@
 
 \\ A run is reusable only when every slot is free. Keep a count so
 \\ the common append path needs no scan. Never move a live range.
+\\ I can start past End, from a cursor left by a run since released.
 (define find-run {usize --> usize --> usize --> usize --> usize --> usize}
   Owners End N I Run ->
     (cases (= Run N) (wrap- I Run)
-           (= I End) #failed
+           (>= I End) #failed
            true (let Entry (vm.load Owners I)
                      Next (wrap+ I 1)
                   (cases (= Entry #owner.free)
