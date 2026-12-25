@@ -1,9 +1,10 @@
 (namespace liveness
-  (export dead run)
+  (export cleared dead? run)
   (import (decode build) heap (inventory op) (value code)))
 
-\\ Which slots each suspended call leaves dead, for the collector. One
-\\ pass over the instructions, last first, as every jump goes forward.
+\\ Which slots are live before each instruction, for the emitter, and
+\\ which each suspended call leaves dead, for the collector. One pass
+\\ over the instructions, last first, as every jump goes forward.
 \\ Bit I of a set is slot I. Slots from the limit on are never cleared.
 \\ The decoder's work list holds the powers of two up to the limit.
 (define powers {usize --> usize --> usize --> i32}
@@ -84,32 +85,48 @@
   End End Out -> Out
   P End Out -> (do (vm.store Out 0 P) (starts (decode.next P) End (wrap+ Out 8))))
 
+\\ Each set is as far from its instruction as lives says.
 (define back {(handle build) --> usize --> usize --> usize --> usize --> i32}
-  E T N P Set ->
-    (if (= P (build.fixes E)) 0
-        (back E T N (wrap- P 8) (before E T N (vm.load (wrap- P 8) 0) Set))))
+  E T N I After ->
+    (unless (= I (build.fixes E))
+      (let P (vm.load (wrap- I 8) 0)
+           Set (before E T N P After)
+        (do (vm.store (wrap+ P (build.lives E)) 0 Set)
+            (back E T N (wrap- I 8) Set)))))
+
+(define limit {(handle build) --> usize}
+  E -> (heap.minimum (decode.field E #code.frame) 64))
+
+\\ Whether nothing reads slot D from P on, nor a handler of this body.
+\\ Slots 0 and 1 have readers that the sets leave out.
+(define dead? {(handle build) --> usize --> usize --> boolean}
+  E P D ->
+    (and (> P 0) (< P (build.end E)) (> D 1) (< D (limit E))
+         (= (bit-and (bit-or (vm.load (wrap+ P (build.lives E)) 0) (build.handlers E))
+                     (vm.load (heap.after (build.base E) #build.words) D)) 0)))
 
 \\ An error in a call can reach a handler of this body, whose label is
 \\ later. The pass collects in handlers what those read, so an earlier
 \\ call keeps it, protected or not. The register allocator has its own
-\\ view of a typed body. That clears nothing, nor does one without calls.
+\\ view of a typed body, whose calls clear nothing.
 (define run {(handle build) --> usize --> boolean}
   E Top ->
-    (let N (heap.minimum (decode.field E #code.frame) 64)
+    (let N (limit E)
          T (heap.after (build.base E) #build.words)
          M (wrap- Top 16)
       (do (vm.store M 0 (wrap- 0 1))
           (build.masks-> E M)
-          (when (and (> (build.caller E) 0) (= (build.raw E) 0) (> N 2))
-            (do (powers T N 1)
-                (back E T N (starts (decode.words E) (build.end E) (build.fixes E)) (wrap- 0 1))))
+          (build.lives-> E (wrap- Top (decode.words E)))
+          (powers T N 1)
+          (back E T N (starts (decode.words E) (build.end E) (build.fixes E)) (wrap- 0 1))
+          (when (or (> (build.raw E) 0) (<= N 2)) (build.masks-> E M))
           true)))
 
 \\ Code generation visits the calls in order. Bit I is slot I + 2.
-(define dead {(handle build) --> usize --> usize}
+(define cleared {(handle build) --> usize --> usize}
   E P ->
     (let M (build.masks E)
          Key (vm.load M 0)
-      (cases (< Key P) (do (build.masks-> E (wrap+ M 16)) (dead E P))
+      (cases (< Key P) (do (build.masks-> E (wrap+ M 16)) (cleared E P))
              (= Key P) (vm.load M 1)
              true 0)))

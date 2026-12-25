@@ -11,7 +11,7 @@
   vm compiler code end labels fixes next scratch-end body cache dirty reserved caller handlers masks
   tail floats vectors integers homes kept0 kept1 following resident result
   ranges (slots 26) (modes 34) (sites 42)
-  chain marks site-error arity-miss visit stopped raw refresh spill resume words)
+  chain marks site-error arity-miss lives stopped raw refresh spill resume words)
 
 (constant edges 64)
 (constant facts 64)
@@ -127,7 +127,7 @@
                 \\ A call takes four bytes or more, and its dead slots two words.
                 Masks (wrap+ (shr N 1) 2)
              (and (<= Labels 1048576)
-                  (storage.ensure VM #space.compiler (wrap+ Size Masks))
+                  (storage.ensure VM #space.compiler (wrap+ Size Masks N))
                   (let E (build.make (storage.base VM #space.compiler))
                        End (wrap+ (build.base E) Offset)
                        Fixes (heap.after End (shl Labels 3))
@@ -142,7 +142,6 @@
                         (build.handlers-> E 0)
                         (build.reserved-> E 0)
                         (build.resident-> E 1)
-                        (build.visit-> E 0)
                         (build.tail-> E 0)
                         (build.stopped-> E 0)
                         (build.raw-> E 0)

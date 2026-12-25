@@ -1,7 +1,7 @@
 (namespace arithmetic
-  (export arith-fix bind bits boolean branch dead? dest emit exit? f0 f1 finish identity jump
+  (export arith-fix bind bits boolean branch dest emit exit? f0 f1 finish identity jump
           next same target-dead? unused?)
-  (import allocate (decode build slow) (emit r machine) encoder heap (inventory op prim) lower
+  (import allocate (decode build slow) (emit r machine) encoder heap (inventory op prim) liveness lower
           numbers runtime scalar (storage state) (value vm type tag)))
 
 \\ A fused branch leaves D alone. Prove D dead on each successor.
@@ -11,65 +11,12 @@
   P N D -> (and (not (= (vm.load P 0) D))
                 (unused? (wrap+ P 8) (wrap- N 1) D)))
 
-\\ A bounded work list holds the other successor of each fork.
-\\ Exhausting the edge budget, including on cycles, keeps the store.
 (define target {(handle build) --> usize --> usize}
   E K -> (let Label (decode.label E K)
            (if (< Label (build.fixes E)) (vm.load Label 0) 0)))
 
 (define target-dead? {(handle build) --> usize --> usize --> boolean}
-  E K D -> (dead? E (target E K) D))
-
-(define dead? {(handle build) --> usize --> usize --> boolean}
-  E P D ->
-    (do (build.visit-> E (wrap+ (build.visit E) 1))
-        (walk E D (heap.after (build.base E) #build.words) 0 #decode.edges P)))
-
-\\ Every join has a label. A path reached twice during one walk
-\\ has the same outstanding question about the same slot.
-(define seen? {(handle build) --> usize --> boolean}
-  E P ->
-    (let Label (decode.label E (vm.load P 1))
-         Visit (build.visit E)
-      (or (= (vm.load Label 2) Visit) (do (vm.store Label 2 Visit) false))))
-
-(define walk {(handle build) --> usize --> usize --> usize --> usize --> usize --> boolean}
-  E D Stack N Budget P ->
-    (and (> P 0) (< P (build.end E))
-         (let Op (vm.load P 0)
-              Next (decode.next P)
-              Killed (or (and (<= Op #op.prim) (= (vm.load P 1) D))
-                         (and (= Op #op.label) (seen? E P))
-                         (= Op #op.return)
-                         (and (>= Op #op.call) (<= Op #op.tail-call-value)
-                              (or (>= Op #op.tail-call) (= (vm.load P 1) D))))
-           (cases (= Op #op.jump)
-                    (and (> Budget 0)
-                         (walk E D Stack N (wrap- Budget 1) (target E (vm.load P 1))))
-                  (= Op #op.jump-if-false)
-                    (and (> Budget 0) (not (= (vm.load P 1) D))
-                         (do (vm.store Stack N (target E (vm.load P 2)))
-                             (walk E D Stack (wrap+ N 1) (wrap- Budget 1) Next)))
-                  (not (skips? Op P Next D)) false
-                  (not Killed) (walk E D Stack N Budget Next)
-                  (= N 0) true
-                  true (walk E D Stack (wrap- N 1) Budget (vm.load Stack (wrap- N 1)))))))
-
-\\ Calls also read their implicit argument and callee slots.
-(define skips? {usize --> usize --> usize --> usize --> boolean}
-  Op P Next D ->
-    (cases (or (= Op #op.move) (= Op #op.return))
-             (not (= (vm.load P (if (= Op #op.move) 2 1)) D))
-           (or (= Op #op.label) (= Op #op.inline) (= Op #op.const)) true
-           (= Op #op.capture) (> D 1)
-           (or (= Op #op.prim) (= Op #op.closure))
-             (unused? (heap.after P 4) (vm.load P 3) D)
-           (and (>= Op #op.call) (<= Op #op.tail-call-value))
-             (let Value (or (= Op #op.call-value) (= Op #op.tail-call-value))
-                  A (vm.load P (if (>= Op #op.tail-call) 1 2))
-                  N (vm.load (wrap- Next 8) 0)
-               (or (< D (wrap+ A (if Value 1 2))) (>= D (wrap+ A N 2))))
-           true false))
+  E K D -> (liveness.dead? E (target E K) D))
 
 (define jump {(handle build) --> usize --> usize}
   E P ->
@@ -78,7 +25,7 @@
       (if (and (< Next (build.end E))
                (= (vm.load Next 0) #op.jump-if-false)
                (= (vm.load Next 1) D)
-               (dead? E (decode.next Next) D)
+               (liveness.dead? E (decode.next Next) D)
                (target-dead? E (vm.load Next 2) D))
           Next 0)))
 
