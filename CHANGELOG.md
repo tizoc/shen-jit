@@ -57,6 +57,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- When the host refuses a large initial `SHEN_JIT_SEMISPACE`, the
+  launcher retries with a smaller heap before giving up on the image.
 - Shen/0 points to the offending word-layout accessor when its receiver
   or stored value has the wrong type.
 - A saved or built executable now follows the umask, as other new files do.

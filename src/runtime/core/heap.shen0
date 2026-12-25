@@ -67,8 +67,13 @@
          Initial (if (= Size 0) (minimum Fallback (if (< Goal 4096) 4096 Goal))
                      (if (> Goal Size) Goal Size))
          Maximum (cases (= Size 0) Fallback (< Limit Initial) Initial true Limit)
-      (if (and (<= Words Initial) (init VM Initial Maximum))
-          (let Limit (minimum Initial (usable VM))
+         \\ An explicit size can require more backing than the host allows.
+         \\ Retry at the normal startup size, keeping room for the image.
+         Normal (if (> Goal Fallback) Goal Fallback)
+      (if (and (<= Words Initial)
+               (or (init VM Initial Maximum)
+                   (and (> Initial Normal) (init VM Normal Maximum))))
+          (let Limit (minimum (minimum Initial (state.capacity VM)) (usable VM))
                Room (wrap- Limit (minimum Limit Words))
             (do (storage.publish VM #space.from Words)
                 (first-window VM Room)

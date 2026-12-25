@@ -156,3 +156,13 @@ rather than open. Windows ignores the mode.
 The Shen/0 launcher exited 1 without a word when `SHEN_JIT_SEMISPACE` was
 over 64 GiB, the largest region it reserves. Take the largest instead, as
 `SHEN_JIT_MAX_HEAP` does.
+
+## Retry a large initial heap (2026-12-25)
+
+Clamping 65 GiB to 64 GiB still asked for three writable 64 GiB regions.
+The CLI test passed on macOS but failed to load the same small image on
+the Linux and Windows CI machines. Keep the requested maximum and retry
+the initial allocation at the usual size, allowing for the image.
+A probe with a 16,384-word reservation and a 32,768-word request used
+to fail. It now gives a 1,024-word image a 4,096-word allocation window
+and still refuses an image larger than the reservation.
