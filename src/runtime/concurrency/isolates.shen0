@@ -342,7 +342,7 @@
 (define cached {usize --> usize --> usize --> usize --> usize --> usize}
   Table P N I Left ->
     (let X (vm.load Table I)
-      (if (= X 0) 0
+      (if (= X 0) (private-hit Table P N)
           (let Q (value.ptr (sym.name (sym.make (value.ptr X))))
             (cases (and (= N (value.size (vm.load Q 0)))
                         (cases (<= N 8) (= (vm.load P 1) (vm.load Q 1))
@@ -360,6 +360,18 @@
              N (value.size (vm.load P 0))
           (if (= N 0) 0 (cached Table P N (name-slot P N) (wrap- #probes 1))))
         0))
+
+\\ Table is the embedded names array passed by lower.intern.
+\\ Probe the current table without retaining private symbols across a
+\\ collection. Only a standalone VM with an up-to-date index may use it.
+(define private-hit {usize --> usize --> usize --> usize}
+  Table P N ->
+    (let VM (state.make (wrap- Table (shl (storage.names-base 0) 3)))
+         Name (bit-or P #value.tag.object)
+      (if (and (> (state.private-count VM) 0) (= (state.unindexed VM) 0)
+               (= (group-of VM) 0) (= (objects.boolean-name Name N) 0))
+          (objects.find VM #space.private (xxhash.bytes-hash (wrap+ P 8) N) Name)
+          0)))
 
 \\ Reuse the first slot on overflow. Only the owning VM writes this table.
 (define place {usize --> usize --> usize --> usize --> usize --> i32}

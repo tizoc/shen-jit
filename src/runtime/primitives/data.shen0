@@ -244,7 +244,7 @@
                   (or (= Bits (shl (usize.of 1) 63)) (<= Bits (shl (usize.of 2047) 52))))))))
 
 (namespace message
-  (export atom copy exception message number raise string template text)
+  (export argument atom copy exception message number raise string template text)
   (import binary data heap objects pointer primitives runtime (storage state space)
           (value vm type exc)))
 
@@ -397,6 +397,13 @@
                           (copy S Start Suffix 0 (length Suffix))
                           (vm.store (value.ptr (state.templates VM)) Slot S)))
                     S)))))))
+
+\\ The primitive window already roots this operand through allocation.
+(define argument {(handle state) --> (slice u8) --> (slice u8) --> usize}
+  VM Prefix Suffix ->
+    (if (runtime.quiet? VM) (runtime.raise VM #vm.nil)
+        (let-value Text (template VM Prefix Suffix true)
+          (runtime.raise-root VM Text (state.args VM)))))
 
 (define message {(handle state) --> (slice u8) --> value --> (slice u8) --> usize}
   VM Prefix X Suffix ->

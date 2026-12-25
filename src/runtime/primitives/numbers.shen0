@@ -18,12 +18,19 @@
               (vm.store A #value.float.value (usize.bits-float F))
               (bit-or A #value.tag.object)))))
 
-\\ The magnitude of a signed word. Its limit, 10^19, fits in a word.
+\\ Count and write decimal digits in pairs. A signed magnitude
+\\ has at most 19 digits, including the most negative signed word.
 (define digits {usize --> usize}
-  N -> (digits-below N 10 1))
+  N -> (cases (< N 100) (if (< N 10) 1 2)
+              (< N 10000) (if (< N 1000) 3 4)
+              (< N 1000000) (if (< N 100000) 5 6)
+              true (digits-below N 10000000 7)))
 
 (define digits-below {usize --> usize --> usize --> usize}
-  N Limit K -> (if (< N Limit) K (digits-below N (wrap* Limit 10) (wrap+ K 1))))
+  N Limit K ->
+    (cases (< N Limit) K
+           (< N (wrap* Limit 10)) (wrap+ K 1)
+           true (digits-below N (wrap* Limit 100) (wrap+ K 2))))
 
 \\ I is the index of the last digit.
 (define write {value --> usize --> usize --> i32}
@@ -31,9 +38,12 @@
 
 (define write-back {usize --> usize --> i32}
   P N ->
-    (let Q (quot N 10)
-      (do (vm.store-byte P (wrap+ 48 (wrap- N (wrap* Q 10))))
-          (if (= Q 0) 0 (write-back (wrap- P 1) Q)))))
+    (if (< N 10) (vm.store-byte P (wrap+ N 48))
+        (let Q (quot N 100)
+             I (wrap- N (wrap* Q 100))
+             Pairs (vm.address (bytes "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"))
+          (do (vm.store16 (wrap- P 1) (vm.load16 (wrap+ Pairs (shl I 1))))
+              (if (= Q 0) 0 (write-back (wrap- P 2) Q))))))
 
 \\ Conversions work in memory of the VM's own. They call nothing else.
 (define workspace? {(handle state) --> boolean}
@@ -45,10 +55,16 @@
         (let Negative (> (shr X 63) 0)
              N (shr (if Negative (wrap- (usize.of 0) X) X) 2)
              K (wrap+ (digits N) (if Negative 1 0))
-          (let-value Text (objects.new VM #type.string K)
-            (do (when Negative (objects.put Text 0 45))
-                (write Text N (wrap- K 1))
-                Text)))
+             \\ At most 20 bytes with the sign. Clear the final word
+             \\ before writing so equality sees zero padding.
+             Words (wrap+ 1 (shr (wrap+ K 7) 3))
+             A (heap.alloc VM Words)
+          (if (= A 0) (objects.oom VM)
+              (do (vm.store A 0 (value.header #type.string K))
+                  (vm.store A (wrap- Words 1) 0)
+                  (when Negative (vm.store-byte (wrap+ A 8) 45))
+                  (write-back (wrap+ A 7 K) N)
+                  (bit-or A #value.tag.object))))
         (if (workspace? VM)
             (let B (stack-bytes 32)
                  N (linux.format-in (storage.base VM #storage.space.digits)

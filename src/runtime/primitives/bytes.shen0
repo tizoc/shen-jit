@@ -14,12 +14,23 @@
     (do (vm.store-byte D (vm.load-byte S))
         (copy-bytes (wrap+ D Step) (wrap+ S Step) (wrap- N 1) Step)))
 
-\\ Only disjoint payloads. Minimal test drivers can run without libc.
+\\ Only disjoint payloads. For short copies the two pieces can overlap
+\\ each other within the result. Both reads stay inside the source.
+\\ Minimal test drivers can run without libc.
 (define transfer {(handle state) --> value --> usize --> value --> usize --> usize --> i32}
   VM D I S J N ->
-    (if (= (state.file-sweep VM) 0)
-        (copy D I S J N 1)
-        (do (io.copy VM (wrap+ (value.ptr D) 8 I) (wrap+ (value.ptr S) 8 J) N) 0)))
+    (let To (wrap+ (value.ptr D) 8 I)
+         From (wrap+ (value.ptr S) 8 J)
+      (cases (= N 0) 0
+             (= N 1) (vm.store-byte To (vm.load-byte From))
+             (<= N 3) (do (vm.store16 To (vm.load16 From))
+                          (vm.store-byte (wrap+ To (wrap- N 1)) (vm.load-byte (wrap+ From (wrap- N 1)))))
+             (<= N 7) (do (vm.store32 To (vm.load32 From))
+                          (vm.store32 (wrap+ To (wrap- N 4)) (vm.load32 (wrap+ From (wrap- N 4)))))
+             (<= N 16) (do (vm.store To 0 (vm.load From 0))
+                           (vm.store (wrap+ To (wrap- N 8)) 0 (vm.load (wrap+ From (wrap- N 8)) 0)))
+             (= (state.file-sweep VM) 0) (copy D I S J N 1)
+             true (do (io.copy VM To From N) 0))))
 
 (define join {(handle state) --> value --> value --> value --> value}
   VM S A B ->

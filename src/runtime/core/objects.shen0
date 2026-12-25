@@ -99,7 +99,7 @@
                   (insert (storage.base VM #space.published) (wrap- Cap 1) Hash X))))))
 
 (namespace objects
-  (export allocate byte byte-data find fresh global global-index hash-bytes intern kind lookup
+  (export allocate boolean-name byte byte-data find fresh global global-index hash-bytes intern kind lookup
           matches? name? new oom pair prefix put set string symbol)
   (import data heap isolates message primitives runtime (storage state space) symbols
           (value vm type tag sym) xxhash))
@@ -175,8 +175,13 @@
 
 (define same-bytes? {usize --> usize --> usize --> boolean}
   _ _ 0 -> true
-  P Q N -> (and (= (vm.load-byte P) (vm.load-byte Q))
-                (same-bytes? (wrap+ P 1) (wrap+ Q 1) (wrap- N 1))))
+  P Q N ->
+    (cases (>= N 8) (and (= (vm.load P 0) (vm.load Q 0))
+                         (same-bytes? (wrap+ P 8) (wrap+ Q 8) (wrap- N 8)))
+           (>= N 4) (and (= (vm.load32 P) (vm.load32 Q))
+                         (same-bytes? (wrap+ P 4) (wrap+ Q 4) (wrap- N 4)))
+           true (and (= (vm.load-byte P) (vm.load-byte Q))
+                     (same-bytes? (wrap+ P 1) (wrap+ Q 1) (wrap- N 1)))))
 
 \\ Whether the string X, which must be long enough, has B at I.
 (define matches? {value --> usize --> (slice u8) --> boolean}
@@ -192,7 +197,7 @@
   X B -> (and (= (value.tag X) #tag.symbol) (text? (sym.name (sym.make (value.ptr X))) B)))
 
 (define hash-bytes {usize --> value --> usize --> usize}
-  _ P N -> (vm.with-input P N (fn xxhash.hash3)))
+  _ P N -> (xxhash.bytes-hash P N))
 
 \\ Probe the same two tables as intern without allocating a string.
 (define named {table --> usize --> (slice u8) --> usize --> fixed}
@@ -302,10 +307,14 @@
 (define intern {(handle state) --> value --> fixed}
   VM Name ->
     (cases (not (primitives.is? Name #type.string)) (message.message VM (bytes "intern: ") Name (bytes " is not a string"))
-           (and (= (data.size Name) 4) (= (vm.load (value.ptr Name) 1) (hex "65757274"))) #vm.true
-           (and (= (data.size Name) 5)
-                (= (vm.load (value.ptr Name) 1) (usize.of-halves 101 (hex "736C6166")))) #vm.false
-           true (isolates.remember VM (symbol VM Name))))
+           true (let X (boolean-name Name (data.size Name))
+                  (if (> X 0) X (isolates.remember VM (symbol VM Name))))))
+
+(define boolean-name {value --> usize --> fixed}
+  Name N ->
+    (cases (and (= N 4) (= (vm.load (value.ptr Name) 1) (hex "65757274"))) #vm.true
+           (and (= N 5) (= (vm.load (value.ptr Name) 1) (usize.of-halves 101 (hex "736C6166")))) #vm.false
+           true 0))
 
 (define symbol {(handle state) --> value --> fixed}
   VM Name -> (if (> (isolates.group-of VM) 0) (isolates.intern VM Name) (private-symbol VM Name)))

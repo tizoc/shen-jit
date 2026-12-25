@@ -1435,3 +1435,70 @@ from 0.91 to 1.20 times. Run alone, catching a million missing-key
 errors from `shen.<-dict` took 158 million cycles against 151 before
 and 135 in 0.21. With the extra definition it took 160 against 147
 and 135. The instruction count changed by under 1%. This loss remains.
+
+## Decimal pairs, errors and private names (2026-12-25)
+
+Write a fixnum two decimal digits at a time. The result fits in three
+payload words even with the sign. Keep the ordinary division by 100.
+Multiplying by a fixed reciprocal and taking the high word instead
+increased the time for 19 digits on ARM64.
+
+Compare message templates a word at a time and copy short pieces
+without calling libc. When the offending value is the first primitive
+argument, its slot is already a root. Use that slot until the exception
+takes the value, including across a collection.
+
+On an empty slot in the published name cache, a standalone VM can
+probe the private table if its index is current. No private pointer
+survives in the cache. Deriving the VM from the table only on a miss
+kept a published hit at 40 million cycles per million calls on the M3
+Max. Passing the VM through the cache lookup took 48 million.
+
+Compared with 0.21 and the build with the callback changes above.
+Medians of 12 runs including startup, rotating all six orders. Each
+row runs one million iterations unless otherwise marked. The error row
+catches `(hd 3)` and takes its text, and the 2,048-name row builds the
+names as it goes. Both builds predate most of the hashing work, and
+After has slightly more of it than Before.
+
+Linux x86-64, Ryzen 5 5600X under Hyper-V, pinned to one virtual
+CPU, wall time in milliseconds.
+
+| Work | 0.21 | Before | After |
+| --- | ---: | ---: | ---: |
+| Format integers from 1,000,000 down to 1 | 33.8 | 37.4 | 36.2 |
+| Format 19-digit integers | 34.6 | 77.3 | 61.5 |
+| Render an error, 200,000 | 17.4 | 32.0 | 27.3 |
+| Catch a dictionary miss | 54.6 | 45.6 | 42.6 |
+| Intern one private name | 21.6 | 45.1 | 29.5 |
+| Intern 2,048 names, 500,000 | 28.2 | 51.3 | 35.1 |
+
+This closed 70% of the gap for the 2,048 names. A new name still
+costs a second lookup on the slow path. Inserting 100,000 different
+names took 27.1 ms against 26.8 before. Repeating a published name
+took 15.6 ms against 15.2 before and 19.7 in 0.21.
+
+macOS ARM64, Apple M3 Max, millions of cycles.
+
+| Work | 0.21 | Before | After |
+| --- | ---: | ---: | ---: |
+| Format integers from 1,000,000 down to 1 | 70 | 121 | 107 |
+| Format 19-digit integers | 96 | 231 | 189 |
+| Render an error, 200,000 | 56 | 90 | 82 |
+| Catch a dictionary miss | 133 | 161 | 119 |
+| Intern one private name | 94 | 142 | 83 |
+| Intern 2,048 names, 500,000 | 94 | 165 | 105 |
+
+This closed 85% of the gap for the 2,048 names. Inserting 100,000
+new names took 78 million cycles against 76 before. With code shifted
+by an extra definition, repeating one private name took 84 against 146
+before and 86 in 0.21. The dictionary miss took 121 against 160 before
+and 134 in 0.21, reversing the loss recorded above.
+
+Loading Datalog and Git and loading and running the JSON and Markdown
+parsers stayed within 1% of the previous build on both machines.
+Over nine rotating rounds of independent workloads the kernel suite
+took 147 ms on the Mac (148 before, 149 in 0.21) and 196 ms on Linux
+(195 before, 204 in 0.21). The four THORN problems stayed within 2%
+of the previous build. Their times were 1.01 to 1.03 times 0.21's
+on the Mac and 0.95 to 1.01 times on Linux.
