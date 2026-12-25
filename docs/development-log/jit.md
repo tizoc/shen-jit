@@ -1396,3 +1396,29 @@ than there are registers, in code without a loop. A new native case does.
 
 Leaving up to five saved registers for bounds instead of three changed
 nothing. x86-64 keeps bounds in the frame and still adds the index.
+
+## One liveness pass for the collector and the emitter (2026-12-24, Apple M3 Max)
+
+To leave out a store or fuse a test with its branch, the emitter walked the
+code ahead of each to see whether anything still read the slot, following
+both sides of every branch up to 64 edges. In samples of the kernel suite
+these walks and the decoding under them took some 6 of 38 ms of compiling.
+The pass that finds which slots a call leaves dead for the collector already
+has the slots live before each instruction, so it now keeps them, and the
+emitter tests a bit.
+
+Both ways side by side, over the kernel suite and loads of `datalog`, `smt`,
+`http`, `regex` and the numeric modules: of some 136,000 questions, 9 that
+the walk could prove the sets could not, probably as they keep what any
+handler of the function reads. The sets proved 2,262 more, as the walk gave up
+at handlers and after 64 edges.
+Functions without calls now need the pass too. Against 0.21, medians of
+10 alternating loads, as CPU time, and of 7 runs of the suite, as wall time:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Startup | 1.20 | 1.10 |
+| `datalog` | 1.14 | 1.11 |
+| `http` | 1.13 | 1.06 |
+| `smt` | 1.16 | 1.07 |
+| Kernel suite | 1.07 | 1.04 |

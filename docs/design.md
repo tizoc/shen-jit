@@ -585,17 +585,15 @@ tagged indices. For word indices a store checks write permission first.
   its first branch starts with it cached. The slot, not the register, is the root, so whatever may collect
   reloads CACHE from the slot.
 - **A result read only from CACHE is not stored,** when nothing between it and its one reader could collect.
-  Liveness walks share a work stack and an array of visited marks for one compilation, clearing the marks
-  before each walk. If either buffer could not be allocated, the store is kept.
-  Looking a few instructions ahead helps choose a register. Only the walk over both
-  successors of a branch can prove the test result dead. The JIT sometimes proves this
+  Before emitting anything the JIT finds the slots live before each instruction, in the pass that also finds
+  those a call leaves dead ([Collection](#collection)). Looking a few instructions ahead helps choose a
+  register. Only those sets, at both successors of a branch, can prove the test result dead. The JIT sometimes proves this
   while deciding whether to store the next test's input. It remembers the test instruction
   and reuses the proof when it emits the test.
 - **Neither `simple-error` nor `raise-cond` returns.** The latter raises when a `cond`
   runs out of clauses. The JIT skips a jump or return immediately after either raise.
   At a label just after a raise, only branches into the label
-  contribute facts about cached slots, pairs and vector lengths. The liveness walk checks the operands
-  and stops on that path. Both raise through a shared stub, which [Exceptions](#exceptions) describes.
+  contribute facts about cached slots, pairs and vector lengths. Both raise through a shared stub, which [Exceptions](#exceptions) describes.
 - **Tests branch directly.** The same predicate emitter can store a Boolean or branch on
   false when the jump is its last use. In a loop, equality with an identity or fixnum constant
   can instead branch on true to an out-of-line return, leaving the loop body straight ahead.
@@ -941,7 +939,7 @@ with the live slots in one word. The lowerer's jumps only go forward, so a label
 jump that goes back, which only code written by hand has, takes every slot as live. An error in a call can reach a
 handler of the same function, whose label comes after the code it protects. So the pass also collects what the handlers
 it has gone past read, and every earlier call keeps those slots, protected or not. If a handler's label comes first,
-the function clears nothing. Nor does code with float, word or vector registers, nor a call that `shen-jit.apply` makes.
+the function clears nothing. The emitter reads the same sets, to leave out stores that nothing reads. Nor does code with float, word or vector registers, nor a call that `shen-jit.apply` makes.
 
 Under `SHEN_JIT_GC_STRESS` the collector also overwrites where objects were, and new objects go past those words for as long as they
 fit, so that a stale pointer fails at once. `SHEN_JIT_SLOW_PRIMS` sends primitive operations to C for
