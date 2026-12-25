@@ -39,15 +39,16 @@
 
 (shen.x.namespace check-values
   (use shen-jit)
+  (use shen0 => core)
   (export main)
   (externals [add address adapter api api.vm area at atomic band bases binary bind bor boolean branch bulk bxor
               bytes call cells closed closed.node closed.row closed.state compiler consts convert define
               defstruct dict.table dispatch enum eq equals exception fetch ffi.call ffi.symbol files first
               fixed float flow.flow foreign.desc from ge globals gt guards handle heap.after heap.collect hp
               i32 i64 io.service isolates.builder kernel layout le limit-hp linux.syscall literal load-le
-              local lt machine mapping mul namespace natives ne next-hp nodes objects pair private props
+              local lt machine mapping mul natives ne next-hp nodes objects pair private props
               published put-byte quot raw read-field ref rem report roots rotl rotr runtime.raise-root sar
-              save-word scan-large scratch second seq share shl shr size slots space span stack state
+              save-word scan-large scratch second seq share shl shr size slots storage.space span stack state
               storage.address storage.base storage.contains? storage.publish storage.roots storage.state
               storage.used store sub symbols symbols.reset sys table tag tagged to tracks u8 usize value
               value.code value.ptr value.sym variant vm.load vm.store wide words work write-field])
@@ -101,25 +102,15 @@
         (set *fields* (new-table))
         (set *state* [])
         (set *spaces* [])
-        (read-declarations Sources "")))
-
-(define read-declarations
-  [] _ -> true
-  [[_ [namespace N | _]] | Forms] _ -> (read-declarations Forms (str N))
-  [[_ Form] | Forms] Space -> (do (declaration Space Form) (read-declarations Forms Space)))
+        (each (function declaration) Sources)))
 
 (define declaration
-  Space [define F Open | Rest] -> (put-row (value *signatures*) (full-name Space F) (signature Rest))
+  [_ [define F Open | Rest]] -> (put-row (value *signatures*) F (signature Rest))
     where (= (str Open) "{")
-  _ [defstruct T | Fields] -> (record (last-part (explode T) []) 0 Fields)
-  "storage" [layout state words | Words] -> (set *state* (state-fields 0 Words))
-  "storage" [enum space | Names] -> (set *spaces* Names)
-  _ _ -> skip)
-
-\\ A name that the build generates is whole.
-(define full-name
-  _ F -> F where (element? "." (explode F))
-  Space F -> (intern (cn Space (cn "." (str F)))))
+  [_ [defstruct T | Fields]] -> (record (last-part (explode T) []) 0 Fields)
+  [_ [layout storage.state words | Words]] -> (set *state* (state-fields 0 Words))
+  [_ [enum storage.space | Names]] -> (set *spaces* Names)
+  _ -> skip)
 
 (define signature
   [T Next | Rest] -> (if (= (str Next) "-->") [T | (signature Rest)] [T]))
@@ -135,11 +126,16 @@
 (define aligned
   N -> (if (integer? (/ N 8)) N (+ N 4)))
 
+\\ Keep the runtime's value annotations. Let the compiler assign word
+\\ indices and interpret handle fields, including explicit gaps.
 (define state-fields
   _ [] -> []
-  _ [[X N] | Words] -> [[X N none] | (state-fields (+ N 1) Words)] where (number? N)
-  N [[X _ K] | Words] -> [[X N (name K)] | (state-fields (+ N 1) Words)]
-  N [X | Words] -> [[X N none] | (state-fields (+ N 1) Words)])
+  _ [words] -> []
+  N [[X : K] | Words] -> [[X N (type-name (name K) K)] | (state-fields (+ N 1) Words)]
+  N [Field | Words] ->
+    (let Row (core.word-field Field N)
+         I (nth 2 Row)
+      [[(hd Row) I (type-name none (nth 3 Row))] | (state-fields (+ I 1) Words)]))
 
 (define name
   K -> (if (element? K [value fixed slots table work raw]) K none))

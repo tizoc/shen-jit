@@ -4,7 +4,7 @@
   (externals [layout words handle usize jump-table bit-and bit-or bit-xor closed constant cycle enum err hex into let-constant let-ok linux macos windows missing pre.discard
               pre.failure pre.ok? pre.program pre.sequence-into pre.success put-byte shen.x.namespace shen0.machine skip source
               stack-bytes wrap* wrap+])
-  (export shared-build basename read-source read-input hex-value source-profile)
+  (export shared-build basename read-source read-input hex-value resolve-source source-profile word-field)
 
 \\ Collect the original definitions before managed expansion or evaluation.
 \\ Box the reader tree to keep occurrences from walking byte tails.
@@ -502,8 +502,11 @@
     where (element? Op [constant enum])
   [Pair | Rest] Names Enums Forms -> (declarations Rest Names Enums [Pair | Forms]))
 
+(define resolve-source
+  Forms -> (modules.resolve (macros.expand-all (source-header Forms))))
+
 (define source-profile
-  Forms -> (declarations (modules.resolve (macros.expand-all (source-header Forms))) [] [] []))
+  Forms -> (declarations (resolve-source Forms) [] [] []))
 
 (define read-input
   Path false -> (read-source Path)

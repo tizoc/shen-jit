@@ -1085,3 +1085,13 @@ macOS builder was 360,848 bytes, or 377,232 with diagnostics too.
 Keep guards optional. Each mapping reserves an extra 64 KiB of address
 space and rounding large blocks to 64 KiB can also increase committed
 memory. The core suite passed locally with both options enabled.
+
+## Resolve handle fields before checking runtime values (2026-12-25)
+
+The value checker missed a heap pointer stored in a numeric field when
+the loader used the imported name `state` for `storage.state`. An indexed
+handle in the VM layout also shifted how it read later fields. Read the
+expanded, namespace-resolved declarations while they still carry the
+runtime's value annotations. Use the compiler's word indices for fields
+with gaps. Both planted stores are now reported, with no reports on the
+20 unmodified runtime configurations.
