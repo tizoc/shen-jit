@@ -235,7 +235,8 @@ static inline void shen_root(shen_vm *vm, shen_value *local) { (*vm)->root(vm, l
 static inline void shen_unroot(shen_vm *vm, size_t how_many) { (*vm)->unroot(vm, how_many); }
 
 /* Roots beyond a call. NULL if out of memory. Deleting needs no shen_vm and no lock, so it can be
-   done from anywhere, once. */
+   done from anywhere, once. A root belongs to its isolate and goes with it: never get, set or
+   delete one after that isolate ends, as a destructor run at its thread's exit would. */
 static inline shen_root_box *shen_root_new(shen_vm *vm, shen_value v) { return (*vm)->root_new(vm, v); }
 static inline shen_value shen_root_get(shen_root_box *r) { return r->api->root_get(r); }
 static inline void shen_root_set(shen_root_box *r, shen_value v) { r->api->root_set(r, v); }

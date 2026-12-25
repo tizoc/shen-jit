@@ -402,3 +402,15 @@ of 3 million). Numbers and symbols take the same time.
 An isolate that ended with the heap full printed "isolate failed" when its
 message did not fit, and now prints "out of memory". One whose backtrace
 did not fit printed "?" after the message, and now leaves the backtrace out.
+
+## Roots after their isolate, and long lists of names (2026-12-25)
+
+`shen_root_delete` can come from any thread, but crashes once the root's
+isolate has ended, as its boxes are unmapped with it. State the lifetime
+in `shen.h` instead. Keeping the blocks mapped would leak one for each
+isolate that leaves a root, and a delete racing the end needs a lock.
+
+The names given for one library share a key of 2,048 bytes, in C too, and
+a longer list is reported as not found. Sizing the key from the names
+took 16 lines for 12 and worked. Nothing comes near the limit, so
+document it.
