@@ -439,3 +439,12 @@ Kept the same lookup for host initialization and shen_global. Callers that
 need a slot even for a new name use reserve_global_slot, which may collect.
 The C API still reports the same absent value for an unnumbered name and
 an unbound slot. Tests cover both and a bound name after collection.
+
+## Closed builds of large functions (2026-12-25, Apple M3 Max, macOS arm64)
+
+The Shen/0 closed build keeps facts about 256 captures of a closure, and
+ended without a message when one had more, where the C one built it. Treat
+the rest as unknown. The property table is still looked for in every
+capture, and a name that comes from an unknown one is refused with the
+usual message. A function whose labels times slots pass 2^24 is still
+refused, now with a reason.

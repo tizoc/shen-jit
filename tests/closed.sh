@@ -322,6 +322,25 @@ parts='(sources tc- "first.shen" "second.shen")'
 runs forward '4 [3 4]' main
 parts=
 
+# A closure with more captures than the analysis keeps facts about.
+awk 'BEGIN { printf "(define wide N -> (let"; for (i = 0; i < 257; i++) printf " X%d (+ N %d)", i, i
+             printf " (freeze ["; for (i = 0; i < 257; i++) printf " X%d", i; print "])))" }' > "$dir/wide.shen"
+printf '(define main -> (let L (thaw (wide 1)) (output "~A ~A~%%" (length L) (nth 257 L))))\n' >> "$dir/wide.shen"
+parts='(sources tc- "wide.shen")'
+runs wide '257 257' main
+parts=
+# A function too large to analyse is refused with a reason.
+cat > "$dir/labels.shen" <<'EOF'
+(define labels.tests
+  0 -> [[return 2]]
+  N -> [[jump-if-false 2 N] [label N] | (labels.tests (- N 1))])
+(shen-jit.install [defun many [code many 1 17000 [] (labels.tests 1000) []]])
+(define main -> (output "~A~%" (many 7)))
+EOF
+parts='(sources tc- "labels.shen")'
+refused too-large 'requires a smaller function than this one' main
+parts=
+
 # A program's own definition of what closed programs replace.
 cat > "$dir/override.shen" <<'EOF'
 (shen-jit.sealing shen.f-error)
