@@ -18,6 +18,7 @@
           (state.word-stub-> VM (state.word-stub B))
           (state.append-stub-> VM (state.append-stub B))
           (state.equal-stub-> VM (state.equal-stub B))
+          (state.join-stub-> VM (state.join-stub B))
           (vm.copy (state.emit-address VM) (state.emit-address B)
                    (wrap- #state.count #state.emit))
           (api.open VM (api.table.number API) (api.table.make-float API)))))

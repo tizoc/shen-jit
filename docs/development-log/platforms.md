@@ -1168,3 +1168,26 @@ handler, which runs outside the trap.
 `SHEN_JIT_GC_STRESS` was read by the launcher alone, so the check that
 `shen.h` recommends found nothing in a host. Read only that variable when
 opening. The heap settings stay the host's, as it chose the reservation.
+
+## Joining long strings (2026-12-25, Apple M3 Max, macOS arm64)
+
+`cn` copied eight bytes at a time in code repeated at each use. Results
+of more than eight bytes now go to a shared stub that copies 16 at a
+time. Joining 192 and 192 bytes takes 55 cycles, against 118 before and
+42 in 0.21, and 3 KB with 3 KB 672, against 972 and 671. Short joins
+take the same as before.
+
+The first version had three mistakes that plain timings missed. GC stress
+found the first, the KL cases on x86-64 the second and reading the
+disassembly the third:
+
+- `append`'s stub falls through to the helper's when the heap is full,
+  so nothing can go between them.
+- R5 can hold a loop's variable, a tagged one on x86-64 or a raw word.
+- Vector operations number registers from 0, and `arithmetic.f0` is not
+  a register's number but an operand of the float ones. Taken as one, it
+  is where the first raw float lives.
+
+`tests/typed/float-registers.shen` now joins strings with a raw word and
+a raw float live, and fails with the third. `hm-join` in the KL cases
+keeps a tagged loop variable across a join.

@@ -46,7 +46,8 @@
   private-count floor trace-base site free-site api free-box deleted-box
   outgoing errno error-slot error-function dl open find root-floor c-limit interrupted repl-depth listening
   old-handler saved-entry
-  stats-clock gc-time longest peak large-at-peak append-stub equal-stub profile threads mutex
+  stats-clock gc-time longest peak large-at-peak append-stub equal-stub join-stub
+  profile threads mutex
   group actor program spare-words shared-index globals-end heap-map reserved spare-worker
   check-limit slow-prims perf-map
   win-error win-get win-set win-main chunks next-pinned end-pinned bases)

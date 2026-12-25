@@ -49,6 +49,11 @@
   B I End -> (do (shen-jit.f64! B I (fl* 0.5 (fl+ (shen-jit.f64 B (fx- I 8)) (shen-jit.f64 B (fx+ I 8)))))
                  (float-smooth B (fx+ I 8) End)))
 
+\\ Strings joined while the hottest float and a word are in registers: the copy uses others.
+(define float-text {fixnum --> string --> float --> float --> (string * float)}
+  0 S X Y -> (@p S Y)
+  N S X Y -> (float-text (fx- N 1) (cn S "abcdefghijklmnopqrs") X (fl+ X Y)))
+
 \\ A call that is not the definition's own, so it stays boxed.
 (define float-twice {float --> float}
   X -> (fl+ (float-swap 1 X X) 1.5))

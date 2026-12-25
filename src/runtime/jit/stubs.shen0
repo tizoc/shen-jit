@@ -1,7 +1,7 @@
 (namespace stubs
   (export close open)
   (import api arithmetic data (decode build) (emit r machine) encoder foreign jit lower machine
-          (inventory prim) primitives runtime scalar (storage state) (value vm type tag)))
+          (inventory prim) primitives runtime scalar (storage state) text (value vm type tag)))
 
 \\ All guest bodies and shared stubs run in the adapter's frame.
 \\ Preserve raw FP and HP across the callback boundary. The helpers
@@ -268,6 +268,8 @@
     (let _ (adapter E)
          Failed (failure E)
          Unwind (unwind E Failed)
+         Join (text.join E)
+         \\ Append falls through to the helper when it cannot finish.
          Append (append E)
          Prim (helper E Unwind (ffi.callback (fn primitives.primitive)))
          Bounds (thrower E Prim #prim.get-address)
@@ -292,6 +294,7 @@
                (state.raise-> VM (emit.resolve E Raise))
                (state.quiet-> VM (emit.resolve E Quiet))
                (state.append-stub-> VM (emit.resolve E Append))
+               (state.join-stub-> VM (emit.resolve E Join))
                (state.primitive-> VM (emit.resolve E Prim))
                (state.alloc-> VM (emit.resolve E Alloc))
                (state.word-stub-> VM (emit.resolve E Words))

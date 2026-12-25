@@ -293,6 +293,8 @@
 (shen-jit.seal +)
 (optimise +)
 (typed.check "float registers load" [float-registers] (module.load "tests/typed/float-registers.shenmod"))
+(typed.check "strings joined in a loop with raw registers" (@p "abcdefghijklmnopqrsabcdefghijklmnopqrsabcdefghijklmnopqrs" 4.0)
+             (float-text 3 "" 0.5 2.5))
 (optimise -)
 (shen-jit.seal -)
 

@@ -1,7 +1,7 @@
 (namespace text
-  (export equal literal? primitive)
+  (export equal join literal? primitive)
   (import allocate arithmetic data (decode build) (emit r machine) encoder heap
-          (inventory prim) lower primitives storage (value vm type tag)))
+          (inventory prim) lower primitives (storage state) (value vm type tag)))
 
 \\ Compare a short literal by value. The header must match before
 \\ reading payload words, including the final word's zero padding.
@@ -65,7 +65,7 @@
                  (do (emit.imm E #r.r3 0) (emit.eq E #r.r2 #r.r3)))
          _ (encoder.op E #machine.load-byte #r.r0 #r.r0 (wrap- 8 #tag.object))
          Done (if Pos
-                  (let _ (lower.vm E #r.r1 #storage.state.chars)
+                  (let _ (lower.vm E #r.r1 #state.chars)
                        _ (emit.imm E #r.r2 #vm.nil)
                        Cold (emit.eq E #r.r1 #r.r2)
                        _ (emit.shift-left E #r.r0 #r.r0 3)
@@ -140,65 +140,85 @@
          _ (emit.store E #r.cache (wrap- 8 #tag.object) #r.r0)
          _ (emit.mov E #r.r0 #r.cache)
          Done (emit.branch E)
-      (do (lower.here E Long)
-          (join E)
+         _ (lower.here E Long)
+         _ (emit.mov E #r.r2 #r.cache)
+         Back (emit.address E #r.cache)
+      (do (emit.goto E (state.join-stub (build.vm E)))
+          (lower.here E Back)
           (lower.here E Done))))
 
-\\ Copy the prefix including its zero padding, then overwrite that
-\\ padding with the suffix. R2 marks the exact join, even when R3
-\\ advances past it on the last aligned store.
+\\ Copy 16 bytes at a time from Source to Dest while Limit is above
+\\ Cursor, one of the two. Vector register 0 is never a raw home.
+(define chunks {(handle build) --> usize --> usize --> usize --> usize --> usize}
+  E Dest Source Limit Cursor ->
+    (let Test (emit.branch E)
+         Loop (emit.label E)
+         _ (encoder.op E #machine.v-load 0 Source 0)
+         _ (encoder.op E #machine.v-store 0 Dest 0)
+         _ (emit.offset E Source Source 16)
+         _ (emit.offset E Dest Dest 16)
+      (do (lower.here E Test)
+          (emit.bind E (emit.gt E Limit Cursor) Loop))))
+
+\\ A shared stub. R2 holds the new string, longer than one word, and
+\\ CACHE the return address. R5 can hold a caller's loop variable.
+\\ Copy the prefix in R0 with its padding, its first word alone if it
+\\ has an odd number, so that no store passes that padding. The suffix
+\\ in R1 then overwrites the padding.
 (define join {(handle build) --> usize}
   E ->
-    (let Data (wrap- (usize.of 8) #tag.object)
-         _ (emit.offset E #r.r3 #r.cache Data)
-         _ (emit.load E #r.r2 #r.r0 (wrap- 0 #tag.object))
-         _ (emit.shift-right E #r.r2 #r.r2 8)
-         _ (emit.add E #r.r2 #r.r2 #r.r3)
-         _ (emit.offset E #r.r0 #r.r0 Data)
-         Suffix (emit.eq E #r.r3 #r.r2)
-         Prefix (emit.label E)
-         _ (emit.load E #r.r4 #r.r0 0)
-         _ (emit.store E #r.r3 0 #r.r4)
-         _ (emit.offset E #r.r0 #r.r0 8)
-         _ (emit.offset E #r.r3 #r.r3 8)
-         _ (emit.bind E (emit.gt E #r.r2 #r.r3) Prefix)
-         _ (lower.here E Suffix)
-         _ (emit.load E #r.r3 #r.r1 (wrap- 0 #tag.object))
-         _ (emit.shift-right E #r.r3 #r.r3 8)
+    (let Entry (emit.label E)
+         Data (wrap- (usize.of 8) #tag.object)
+         _ (emit.load E #r.r4 #r.r0 Data)
+         _ (emit.store E #r.r2 Data #r.r4)
+         _ (emit.load E #r.r4 #r.r0 (wrap- 0 #tag.object))
+         _ (emit.shift-right E #r.r4 #r.r4 8)
+         _ (emit.offset E #r.r3 #r.r4 7)
+         _ (emit.and-bits E #r.r3 #r.r3 8)
+         _ (emit.offset E #r.r3 #r.r3 Data)
+         _ (emit.add E #r.r0 #r.r0 #r.r3)
+         _ (emit.add E #r.r3 #r.r3 #r.r2)
+         _ (emit.offset E #r.r4 #r.r4 Data)
+         _ (emit.add E #r.r4 #r.r4 #r.r2)
+         _ (chunks E #r.r3 #r.r0 #r.r4 #r.r3)
+         \\ R4 is the exact join, R0 the suffix length and R3 the end.
+         _ (emit.load E #r.r0 #r.r1 (wrap- 0 #tag.object))
+         _ (emit.shift-right E #r.r0 #r.r0 8)
          _ (emit.offset E #r.r1 #r.r1 Data)
-         _ (emit.imm E #r.r0 8)
-         _ (encoder.op E #machine.sub #r.r4 #r.r3 #r.r0)
-         Long (emit.gt-imm E #r.r3 7)
-         \\ A short suffix can share the last eight bytes with the
-         \\ zero-padded prefix. The whole result exceeds eight bytes.
-         Empty (emit.eq-imm E #r.r3 0)
-         _ (emit.add E #r.r2 #r.r2 #r.r4)
-         _ (encoder.op E #machine.sub #r.r0 #r.r0 #r.r3)
-         _ (emit.shift-left E #r.r0 #r.r0 3)
-         _ (emit.load E #r.r3 #r.r1 0)
-         _ (encoder.op E #machine.m-shl #r.r3 #r.r3 #r.r0)
-         _ (emit.load E #r.r4 #r.r2 0)
-         _ (emit.or-bits E #r.r4 #r.r4 #r.r3)
+         _ (emit.add E #r.r3 #r.r4 #r.r0)
+         Long (emit.gt-imm E #r.r0 15)
+         Middle (emit.gt-imm E #r.r0 7)
+         Empty (emit.eq-imm E #r.r0 0)
+         \\ A short suffix shares the last eight bytes with the prefix
+         \\ or its zero padding, as the whole result exceeds eight.
+         _ (emit.imm E #r.r4 8)
+         _ (encoder.op E #machine.sub #r.r4 #r.r4 #r.r0)
+         _ (emit.shift-left E #r.r4 #r.r4 3)
+         _ (emit.load E #r.r1 #r.r1 0)
+         _ (encoder.op E #machine.m-shl #r.r1 #r.r1 #r.r4)
+         _ (emit.load E #r.r0 #r.r3 (wrap- 0 8))
+         _ (emit.or-bits E #r.r0 #r.r0 #r.r1)
          Done (emit.branch E)
-         \\ Copy whole words up to the final eight bytes, allowing
-         \\ overlap on the last copy. Both reads stay inside the source.
+         \\ Otherwise the last copy may overlap the one before it.
+         _ (lower.here E Middle)
+         _ (emit.add E #r.r0 #r.r0 #r.r1)
+         _ (emit.load E #r.r1 #r.r1 0)
+         _ (emit.store E #r.r4 0 #r.r1)
+         _ (emit.load E #r.r0 #r.r0 (wrap- 0 8))
+         _ (lower.here E Done)
+         _ (emit.store E #r.r3 (wrap- 0 8) #r.r0)
+         _ (lower.here E Empty)
+         _ (emit.mov E #r.r0 #r.r2)
+         _ (emit.jump E #r.cache)
          _ (lower.here E Long)
-         _ (emit.add E #r.r0 #r.r1 #r.r4)
-         _ (emit.add E #r.r3 #r.r2 #r.r4)
-         Last (emit.eq E #r.r1 #r.r0)
-         Words (emit.label E)
-      (do (emit.load E #r.r4 #r.r1 0)
-          (emit.store E #r.r2 0 #r.r4)
-          (emit.offset E #r.r1 #r.r1 8)
-          (emit.offset E #r.r2 #r.r2 8)
-          (emit.bind E (emit.gt E #r.r0 #r.r1) Words)
-          (lower.here E Last)
-          (emit.load E #r.r4 #r.r0 0)
-          (emit.mov E #r.r2 #r.r3)
-          (lower.here E Done)
-          (emit.store E #r.r2 0 #r.r4)
-          (lower.here E Empty)
-          (emit.mov E #r.r0 #r.cache))))
+         _ (emit.offset E #r.r0 #r.r0 (wrap- 0 16))
+         _ (emit.add E #r.r0 #r.r0 #r.r1)
+         _ (chunks E #r.r4 #r.r1 #r.r0 #r.r1)
+      (do (encoder.op E #machine.v-load 0 #r.r0 0)
+          (encoder.op E #machine.v-store 0 #r.r3 (wrap- 0 16))
+          (emit.mov E #r.r0 #r.r2)
+          (emit.jump E #r.cache)
+          Entry)))
 
 \\ Reserve at least two words for forwarding, clearing the padding
 \\ before copying the payload. All guards precede the cache write.
@@ -212,7 +232,7 @@
          _ (emit.imm E #r.r3 16)
          _ (lower.here E Nonempty)
          _ (emit.add E #r.r3 #r.r3 #r.hp)
-         _ (lower.vm E #r.r4 #storage.state.limit-hp)
+         _ (lower.vm E #r.r4 #state.limit-hp)
          Full (emit.gt E #r.r3 #r.r4)
          _ (emit.mov E #r.r4 #r.hp)
          _ (emit.mov E #r.hp #r.r3)

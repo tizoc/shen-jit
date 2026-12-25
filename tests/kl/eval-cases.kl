@@ -539,6 +539,8 @@ register on x86-64 outside Windows, which C does not keep. = and cn call C here,
 (value hm-str (defun hm-str (N S) (if (= N 0) S (hm-str (- N 1) (cn S S)))))
 (value hm-cn (defun hm-cn (N S T) (if (= N 0) (= S T) (do (cn S T) (hm-cn (- N 1) S T)))))
 (value true (hm-cn 100 (hm-str 4 "abc") (hm-str 4 "abc")))
+(value hm-join (defun hm-join (N S) (if (= N 0) S (hm-join (- N 1) (cn S "abcdefghi")))))
+(value "abcdefghiabcdefghiabcdefghi" (hm-join 3 ""))
 (value hm-gc (defun hm-gc (N A B) (if (= N 0) (cons A B) (hm-gc (- N 1) B (cons N ())))))
 (value ((2) 1) (hm-gc 100 0 0))
 (value (7) (r-loop4 7))
