@@ -174,6 +174,8 @@ success holds and returns the error of the first failure without running the res
 `do` refuses to drop a result or a boolean, so a failure is not ignored by accident. Write
 `(let _ (try-it X) Body)` to ignore one on purpose.
 
+[`crc.shen0`](../tools/shen0/examples/crc/crc.shen0) puts both to use to print the CRC-32 of a file.
+
 The alias checker also reasons about overlap. Because `normalize` consumes at least as many bytes as
 it writes, **in-place** transformation `(into Input (normalize Input))` compiles cleanly. By
 contrast, mapping a byte function in place with `(into Buf (map (fn upper) Buf))` is rejected at
@@ -258,6 +260,8 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
   because its set excludes zero. Addition, subtraction and multiplication
   by a literal also carry this information. If a width is 4 or 8,
   `(wrap+ Width 16)` is 20 or 24 and can serve as a divisor.
+  [`wav.shen0`](../tools/shen0/examples/wav/wav.shen0) describes a WAV file with such helpers. Without
+  its test for a sample rate of zero, it does not compile.
 - **Proof-checked SMT elimination.** Passing `--smt` asks Shen/JIT's own SMT solver
   ([Integer formulas](smt.md)) to prove additional bounds and overflow checks during lowering. For
   example, under `--smt` both overflow checks in `offset` below are proved unreachable and dropped:

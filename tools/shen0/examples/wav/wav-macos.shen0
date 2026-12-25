@@ -1,0 +1,2 @@
+(define main {i32 --> i32}
+  Argc -> (wav.run Argc))

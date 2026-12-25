@@ -1,0 +1,2 @@
+(define main {i32 --> usize --> i32}
+  Argc _ -> (crc.run Argc))

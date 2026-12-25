@@ -208,6 +208,14 @@ through `(output Source)` and `(transfer Source)`, then Destination
 through `(send Destination)`. The file scopes retain responsibility for
 closing the descriptors on success and failure.
 
+[crc.shen0](examples/crc/crc.shen0) prints the CRC-32 of a file. It
+builds its digits with `into` and passes errors on with `let-ok`.
+[wav.shen0](examples/wav/wav.shen0) lists the chunks of a WAV file and
+describes its sound. Contracts on its helpers make the compiler refuse
+a call that could divide by zero or read a field of the wrong width,
+and an arena holds both the file and a record that indexes it. Each has
+manifests for Linux and macOS, like copy.
+
 ## Validation
 
 Run `make test-shen0` from the repository root on dynamic Linux or macOS

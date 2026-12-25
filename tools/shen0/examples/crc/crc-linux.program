@@ -1,0 +1,4 @@
+(pre.program app)
+(linux args file-in file-out chunks)
+(source app "crc-linux.shen0" crc)
+(source crc "crc.shen0")

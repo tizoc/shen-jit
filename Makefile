@@ -827,6 +827,7 @@ test-shen0: check-values $(BUILD)/shen-jit $(FFI_TEST_LIB)
 	python3 -B tests/shen0/ffi/check.py
 	python3 -B tests/shen0/scale.py
 	python3 -B tests/shen0/names.py
+	python3 -B tests/shen0/examples.py
 	python3 -B tests/shen0/runtime/runtime_input.py
 	python3 -B tests/shen0/runtime/invalid_code.py
 	python3 -B tests/shen0/runtime/images.py

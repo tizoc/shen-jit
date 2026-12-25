@@ -1,0 +1,4 @@
+(pre.program app)
+(linux args file-in file-out buffer-in)
+(source app "wav-linux.shen0" wav)
+(source wav "wav.shen0")

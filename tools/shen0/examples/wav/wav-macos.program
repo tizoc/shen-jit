@@ -1,0 +1,4 @@
+(pre.program app)
+(macos args file-in file-out buffer-in)
+(source app "wav-macos.shen0" wav)
+(source wav "wav.shen0")

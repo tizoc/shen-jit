@@ -1437,3 +1437,16 @@ with it, so the service stays safe. A plain `usize` would not do, as any
 number would pass for a region.
 
 The macOS arm64 launcher has 128 bytes less code, 317,596 to 317,468.
+
+## Examples for what the runtime does not use (2026-12-25)
+
+`into`, `let-ok`, most contracts and `arena-record` stayed in Shen/0 for
+general programs, but only tests used them. Two examples now do: `crc`,
+the CRC-32 of a file, and `wav`, which describes a WAV file. The WAV
+index holds 64 chunks in 776 bytes, more than a stack record can, which is
+what `arena-record` is for. `tests/shen0/examples.py` compiles every example
+for each of its targets, which nothing did before, and compares the native
+ones with Python's `zlib` and `wave`.
+
+Writing them met two limits. A guard cannot read a record field, so such a
+test goes in the body, and a shift count must be a literal.

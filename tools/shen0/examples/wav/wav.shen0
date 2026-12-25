@@ -1,0 +1,157 @@
+\\ Describe a WAV file of up to 64 MiB. Print the size of each chunk in
+\\ it, then the format of the sound and how long it lasts.
+(namespace wav
+  (export run))
+
+(constant largest 67108864)
+(constant slots 64)
+(enum tag
+  (riff (hex "46464952")) (wave (hex "45564157"))
+  (format (hex "20746D66")) (data (hex "61746164")))
+(enum failed (not-wav 3) truncated full missing unsupported output)
+
+\\ Where each chunk is. This is more than a stack record can hold.
+(record index
+  (count : usize)
+  (tag : (array u32 64)) (start : (array u32 64)) (size : (array u32 64)))
+
+(define room? {(slice u8) --> usize --> usize --> boolean}
+  B I N -> (and (<= I (length B)) (<= N (- (length B) I))))
+
+\\ A file can end anywhere, so reading a number can fail. Every caller
+\\ must give a width that this can read.
+(define field {(slice u8) --> usize --> W : usize --> (result.t (i32 * usize))}
+  {requires (one-of W 2 4)}
+  B I W -> (cases (not (room? B I W)) (err #failed.truncated)
+                  (= W 2)             (ok (read-le16 B I))
+                  true                (ok (read-le32 B I))))
+
+(define begin {(slice u8) --> (result.t (i32 * usize))}
+  B -> (let-ok Riff (field B 0 4)
+               Wave (field B 8 4)
+         (if (and (= Riff #tag.riff) (= Wave #tag.wave))
+             (ok 12)
+             (err #failed.not-wav))))
+
+\\ Record the chunks from I to the end. An odd one has a byte of padding.
+(define scan {(slice u8) --> (ref index) --> usize --> (result.t (i32 * usize))}
+  B X I -> (ok (index.count X)) where (>= I (length B))
+  B X I ->
+    (let-ok Tag (field B I 4)
+            Size (field B (+ I 4) 4)
+      (let N (index.count X)
+           Start (+ I 8)
+        (cases (>= N #slots)              (err #failed.full)
+               (not (room? B Start Size)) (err #failed.truncated)
+               true
+                 (do (index.tag-> X N (u32.truncate-usize Tag))
+                     (index.start-> X N (u32.truncate-usize Start))
+                     (index.size-> X N (u32.truncate-usize Size))
+                     (index.count-> X (+ N 1))
+                     (scan B X (+ Start (+ Size (rem Size 2)))))))))
+
+(define find {(ref index) --> u32 --> usize --> (result.t (i32 * usize))}
+  X Tag N -> (cases (>= N (index.count X))  (err #failed.missing)
+                    (= (index.tag X N) Tag) (ok N)
+                    true                    (find X Tag (+ N 1))))
+
+\\ A sample takes whole bytes.
+(define width {usize --> Bytes : usize}
+  {ensures (one-of Bytes 1 2 3 4)}
+  Bits -> 1 where (<= Bits 8)
+  Bits -> 2 where (<= Bits 16)
+  Bits -> 3 where (<= Bits 24)
+  _ -> 4)
+
+\\ Neither division needs a check, as no call can pass a zero.
+(define frames {usize --> Channels : usize --> Width : usize --> usize}
+  {requires (> Channels 0) (one-of Width 1 2 3 4)}
+  Bytes Channels Width -> (quot (quot Bytes Width) Channels))
+
+(define millis {usize --> Rate : usize --> usize}
+  {requires (> Rate 0)}
+  Frames Rate -> (quot (* Frames 1000) Rate))
+
+(define text {(slice u8) --> (result.t (i32 * i32))}
+  B -> (if (= (io.write 1 B) 0) (ok 0) (err #failed.output)))
+
+(define number {usize --> (result.t (i32 * i32))}
+  N -> (let Digit (stack-bytes 1 [(u8.truncate-usize (+ 48 (rem N 10)))])
+         (let-ok _ (if (> N 9) (number (quot N 10)) (ok 0))
+           (text (read-only Digit)))))
+
+(define line {(slice u8) --> usize --> (result.t (i32 * i32))}
+  Name N -> (let-ok _ (text Name)
+                    _ (number N)
+              (text (bytes "c#10;"))))
+
+(define low {u32 --> u8}
+  N -> (u8.truncate-u32 N))
+
+(define printable {u8 --> u8}
+  C -> (if (and (>= C 32) (< C 127)) C 63))
+
+(define label {u32 --> (result.t (i32 * i32))}
+  Tag ->
+    (let Raw (stack-bytes 5 [(low Tag) (low (shr Tag 8)) (low (shr Tag 16)) (low (shr Tag 24)) 32])
+         Clean (stack-bytes 5)
+      (let-ok Name (into Clean (map (fn printable) Raw))
+        (text Name))))
+
+(define list {(ref index) --> usize --> (result.t (i32 * i32))}
+  X N -> (if (= N (index.count X))
+             (ok 0)
+             (let-ok _ (label (index.tag X N))
+                     _ (line (bytes "") (usize.from-u32 (index.size X N)))
+               (list X (+ N 1)))))
+
+\\ PCM is format 1, floats are 3, and 65534 is either with more channels.
+(define sound {(slice u8) --> usize --> usize --> (result.t (i32 * i32))}
+  B At Bytes ->
+    (let-ok Format (field B At 2)
+            Channels (field B (+ At 2) 2)
+            Rate (field B (+ At 4) 4)
+            Bits (field B (+ At 14) 2)
+      (if (or (not (or (= Format 1) (= Format 3) (= Format 65534)))
+              (= Channels 0) (= Rate 0) (= Bits 0) (> Bits 32))
+          (err #failed.unsupported)
+          (let Width (width Bits)
+               Frames (frames Bytes Channels Width)
+            (let-ok _ (line (bytes "channels ") Channels)
+                    _ (line (bytes "rate ") Rate)
+                    _ (line (bytes "bits ") Bits)
+                    _ (line (bytes "frames ") Frames)
+              (line (bytes "ms ") (millis Frames Rate)))))))
+
+(define describe {(slice u8) --> (ref index) --> (result.t (i32 * i32))}
+  B X ->
+    (let-ok First (begin B)
+            _ (scan B X First)
+            _ (list X 0)
+            Format (find X #tag.format 0)
+            Data (find X #tag.data 0)
+      (sound B (usize.from-u32 (index.start X Format)) (usize.from-u32 (index.size X Data)))))
+
+(define status {(result.t (i32 * i32)) --> i32}
+  (:ok _) -> 0
+  (:err Code) -> Code)
+
+\\ One arena owns the bytes of the file and the index of its chunks.
+(define load {i32 --> (arena u8) --> i32}
+  Input A ->
+    (let X (arena-record A index 114)
+      (let File (buffer.new A)
+           Read (buffer.read A File Input #largest)
+        (if (= Read 0)
+            (status (describe (buffer.sealed A File) X))
+            Read))))
+
+(define opened {i32 --> i32}
+  Input -> (arena.with (+ #largest 4096) (load Input)))
+
+(define path {(slice u8) --> i32}
+  Path -> (io.with-input Path (fn opened)))
+
+(define run {i32 --> i32}
+  2 -> (io.with-arg (i32.of 1) (fn path))
+  _ -> 2)

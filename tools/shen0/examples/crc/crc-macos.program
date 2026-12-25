@@ -1,0 +1,4 @@
+(pre.program app)
+(macos args file-in file-out chunks)
+(source app "crc-macos.shen0" crc)
+(source crc "crc.shen0")

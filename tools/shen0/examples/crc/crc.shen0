@@ -1,0 +1,78 @@
+\\ Print the CRC-32 of a file, the checksum that gzip and zip store.
+(namespace crc
+  (export run))
+
+(constant polynomial (hex "EDB88320"))
+(constant ones (hex "FFFFFFFF"))
+(record sum (value : u32))
+
+\\ What each byte does to the remainder. Starts zeroed, filled by run.
+(pre.array table i32 256)
+
+(define divide {usize --> u32 --> u32}
+  0 C -> C
+  Bits C -> (divide (- Bits 1)
+                    (if (= (bit-and C 1) 0)
+                        (shr C 1)
+                        (bit-xor (shr C 1) #polynomial))))
+
+(define fill {usize --> i32}
+  256 -> 0
+  I -> (do (pre.put table I (i32.bits-u32 (divide 8 (u32.truncate-usize I))))
+           (fill (+ I 1))))
+
+(define update {(slice u8) --> usize --> u32 --> u32}
+  Bytes I C -> C where (>= I (length Bytes))
+  Bytes I C ->
+    (let Slot (bit-and (bit-xor C (u32.from-u8 (at Bytes I))) 255)
+         Change (u32.bits-i32 (pre.get table (usize.from-u32 Slot)))
+      (update Bytes (+ I 1) (bit-xor (shr C 8) Change))))
+
+(define add {(ref sum) --> (slice u8) --> i32}
+  Sum Chunk -> (do (sum.value-> Sum (update Chunk 0 (sum.value Sum))) 1))
+
+(define checksum {i32 --> (result.t (i32 * u32))}
+  Input ->
+    (let Sum (stack-record sum)
+         _ (sum.value-> Sum #ones)
+         Status (io.chunks Input (add Sum))
+      (if (= Status 0)
+          (ok (bit-xor (sum.value Sum) #ones))
+          (err Status))))
+
+\\ The eight hexadecimal digits of C as numbers, highest first.
+(define split {(span u8) --> usize --> u32 --> i32}
+  Out I C -> 0 where (>= I (length Out))
+  Out I C -> (do (put-byte Out I (u8.truncate-u32 (shr C 28)))
+                 (split Out (+ I 1) (shl C 4))))
+
+(define digit {u8 --> u8}
+  N -> (+ N 48) where (< N 10)
+  N -> (wrap+ N 87))
+
+\\ let-ok stops at the first error. into maps the digits to text in one
+\\ loop and lends just the part of Text that it wrote.
+(define print {i32 --> (result.t (i32 * i32))}
+  Input ->
+    (let Digits (stack-bytes 8)
+         Text (stack-bytes 8)
+      (let-ok C (checksum Input)
+              Hex (let _ (split Digits 0 C)
+                    (into Text (map (fn digit) Digits)))
+        (if (and (= (io.write 1 Hex) 0) (= (io.write 1 (bytes "c#10;")) 0))
+            (ok 0)
+            (err 3)))))
+
+(define status {(result.t (i32 * i32)) --> i32}
+  (:ok _) -> 0
+  (:err Code) -> Code)
+
+(define opened {i32 --> i32}
+  Input -> (status (print Input)))
+
+(define path {(slice u8) --> i32}
+  Path -> (io.with-input Path (fn opened)))
+
+(define run {i32 --> i32}
+  2 -> (do (fill 0) (io.with-arg (i32.of 1) (fn path)))
+  _ -> 2)
