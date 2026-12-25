@@ -97,11 +97,11 @@
   Target _ _ -> (error "unsupported runtime target ~A" Target))
 
 (define compile-runtime
-  Role Static Target IdFile Out ->
+  Role Static Target IdFile Out Options ->
     (if (and Static (not (element? Target ["linux-arm64" "linux-x86-64"])))
         (error "static runtime requires Linux")
         (core.write-image Out (build Target (assemble Role Static Target IdFile)
-                                     ["--unsafe" "--smt" "--strip"]))))
+                                     ["--unsafe" "--smt" "--strip" | Options]))))
 
 \\ save-closed appends an image with its byte count in the last 16 bytes.
 (define snapshot
@@ -148,21 +148,26 @@
   "linux-x86-64" Forms -> (core.prepare Forms 62 true)
   Target _ -> (error "unsupported runtime target ~A" Target))
 
+(define runtime-options
+  Options ["--static" "--runner" T I O] -> (compile-runtime runner true T I O Options)
+  Options ["--static" T I O] -> (compile-runtime builder true T I O Options)
+  Options ["--runner" T I O] -> (compile-runtime runner false T I O Options)
+  Options [T I O] -> (compile-runtime builder false T I O Options)
+  _ _ -> (error "expected [--static] [--runner] TARGET ID-FILE OUTPUT"))
+
 (define command
   ["--unsafe" "--smt" "--closed-library" T Id Image Wrappers Out] ->
     (library T (append (assemble bundled false T Id) (core.read-source Wrappers))
              (snapshot Image) Out)
   ["--unsafe" "--smt" "--library" T Id Image Out] ->
     (library T (assemble embed false T Id) (shen-jit.read-file Image false) Out)
-  ["--unsafe" "--smt" "--static" "--runner" T I O] -> (compile-runtime runner true T I O)
-  ["--unsafe" "--smt" "--static" T I O] -> (compile-runtime builder true T I O)
-  ["--unsafe" "--smt" "--runner" T I O] -> (compile-runtime runner false T I O)
-  ["--unsafe" "--smt" T I O] -> (compile-runtime builder false T I O)
+  ["--unsafe" "--smt" "--diagnose-traps" | Args] -> (runtime-options ["--diagnose-traps"] Args)
+  ["--unsafe" "--smt" | Args] -> (runtime-options [] Args)
   ["--check-values" Target Role Id] ->
     (do (module.load "tools/check-values.shenmod")
         (if ((shen-jit.function check-values.main) (checked Id Target Role)) true
             (error "values held across a collection: see tools/check-values.shen")))
   ["--unsafe" T I O] -> (core.write-image O (build T (assemble builder false T I) ["--unsafe" "--strip"]))
-  _ -> (error "usage: runtime.shen --unsafe [--smt [--static] [--runner]] TARGET ID-FILE OUTPUT"))
+  _ -> (error "usage: runtime.shen --unsafe [--smt [--diagnose-traps] [--static] [--runner]] TARGET ID-FILE OUTPUT"))
 
 (command (tl (value *argv*))))

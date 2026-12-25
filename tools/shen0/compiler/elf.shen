@@ -212,8 +212,9 @@
 (define build-forms
   Forms Options Machine Align Emit ->
     (let Code (smt (code Emit) (element? "--smt" Options))
-         Prepared (prepare Forms Machine (element? "--unsafe" Options))
-         Selected (select-program Prepared (element? "--keep-unused" Options))
+         Selected (diagnosed Options
+                    (freeze (select-program (prepare Forms Machine (element? "--unsafe" Options))
+                                    (element? "--keep-unused" Options))))
          Starts (lower.emit-program Code (hd Selected) (nth 2 Selected))
          Bare (elf Machine Align Code)
          Header (cases (= Machine 34404) 4096
@@ -232,5 +233,5 @@
 
 \\ The drivers take each flag at most once, before positional arguments.
 (define option?
-  Flag Options -> (and (element? Flag ["--smt" "--program" "--unsafe" "--report" "--keep-unused" "--strip"])
+  Flag Options -> (and (element? Flag ["--smt" "--program" "--unsafe" "--report" "--keep-unused" "--strip" "--diagnose-traps"])
                        (not (element? Flag Options)))))

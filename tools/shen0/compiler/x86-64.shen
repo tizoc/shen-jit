@@ -32,12 +32,34 @@
           (instruction C x-sized Wide 3 (x-three 131 (+ 192 Bits) N))
           (instruction C x-sized Wide 5 (x-two (+ 5 Bits) N)))))
 
+(define x-guard
+  C Cond Reason ->
+    (if (= (core.code.message C) [])
+        (instruction C branch-le 4 (x-four Cond 2 15 11))
+        (do (instruction C branch-le 2 (x-two Cond 5)) (core.defer-trap C Reason))))
+
+\\ Replace the shared encoder's final jb +2 and ud2.
+(define x-bounds
+  C -> (if (= (core.code.message C) []) skip
+           (do (core.next C (- (core.position C) 4)) (x-guard C 114 "index out of bounds"))))
+
+\\ IDIV faults on zero and on MIN / -1. Test both before exchanging
+\\ the numerator in rcx and divisor in rax. IDIV already clobbers rdx.
+(define x-div-check
+  C -> (do (instruction C branch-le 3 (x-three 72 133 192))  \\ test rax,rax
+           (x-guard C 117 "division by zero")
+           (instruction C branch-le 4 (x-four 72 131 248 255))  \\ cmp rax,-1
+           (instruction C branch-le 2 (x-two 117 13))           \\ jne done
+           (instruction C branch-le 3 (x-three 72 137 202))     \\ mov rdx,rcx
+           (instruction C branch-le 3 (x-three 72 247 218))     \\ neg rdx
+           (x-guard C 113 "division overflow")))
+
 (define x-narrow-check
   C T ->
     (let Code (cases (= T i8) 190 (= T u8) 182 (= T i16) 191 true 183)
       (do (instruction C branch-le 3 (x-three 15 Code 208))     \\ movs/z edx, al/ax
           (instruction C branch-le 2 (x-two 57 208))            \\ cmp eax, edx
-          (instruction C branch-le 4 (x-four 116 2 15 11)))))   \\ je +2; ud2
+          (x-guard C 116 "integer overflow"))))   \\ je +2; ud2
 
 (define x-checked
   C T Op ->
@@ -46,16 +68,16 @@
     where (< (core.bits T) 32)
   C T checked-add ->
     (do (instruction C x-add (= (core.bits T) 64))
-        (instruction C branch-le 4 (x-four (if (core.signed? T) 113 115) 2 15 11)))
+        (x-guard C (if (core.signed? T) 113 115) "integer overflow"))
   C T checked-sub ->
     (do (x-op C sub (core.signed? T) (= (core.bits T) 64))
-        (instruction C branch-le 4 (x-four (if (core.signed? T) 113 115) 2 15 11)))
+        (x-guard C (if (core.signed? T) 113 115) "integer overflow"))
   C T checked-mul ->
     (if (core.signed? T)
         (do (instruction C x-mul (= (core.bits T) 64))
-            (instruction C branch-le 4 (x-four 113 2 15 11)))
+            (x-guard C 113 "integer overflow"))
         (do (instruction C x-sized (= (core.bits T) 64) 2 (x-two 247 225))  \\ mul ecx/rcx
-            (instruction C branch-le 4 (x-four 115 2 15 11)))))
+            (x-guard C 115 "integer overflow"))))
 
 (define x-op
   C Op Signed Width ->
@@ -64,7 +86,9 @@
         (instruction C x-uxtb))
     where (element? Op [eq lt le gt ge])
   C Op Signed Width ->
-    (do (instruction C x-exchange Width)
+    (do (if (and (element? Op [checked-quot checked-rem]) (not (= (core.code.message C) [])))
+            (x-div-check C) skip)
+        (instruction C x-exchange Width)
         (if Signed (instruction C x-extend Width) (instruction C x-clear))
         (if Signed (instruction C x-sdiv Width) (instruction C x-udiv Width))
         (if (element? Op [rem checked-rem]) (instruction C x-remainder Width) skip))
@@ -279,6 +303,7 @@
           (instruction C x-tail 3 (x-two 65 Op) M))))
 
 (define x86-64
+  C halt -> (instruction C branch-le 2 (x-two 15 11))
   _ [compact? K D] -> (x-short? K D)
   C [compact Op] ->
     (let At (x86-64 C Op)
@@ -406,14 +431,14 @@
   C [field-index W] ->
     (instruction C branch-le 4 (x-four 72 141 4 (cases (= W 1) 1 (= W 4) 129 true 193)))
   C [scratch N] -> (do (instruction C x-sp) (instruction C x-count N))
-  C check-index -> (instruction C x-check-index)
+  C check-index -> (do (instruction C x-check-index) (x-bounds C))
   C keep-left -> (instruction C x-keep-left)
   C keep-word -> (instruction C x-keep-word)
   \\ Reject an offset past the end or a short remainder before reading.
   C [load-le K] ->
     (do (instruction C branch-le 5 (x-five 89 90 72 41 194))  \\ pop rcx; pop rdx; sub rdx,rax
         (instruction C x-tail 2 (x-two 114 6) (x-four 72 131 250 K))  \\ jb trap; cmp rdx,K
-        (instruction C branch-le 4 (x-four 115 2 15 11))       \\ jae +2; ud2
+        (x-guard C 115 "byte range out of bounds")       \\ jae +2; ud2
         (cases (= K 2) (instruction C branch-le 4 (x-four 15 183 4 1))
                (= K 4) (instruction C branch-le 3 (x-three 139 4 1))
                (= K 8) (instruction C branch-le 4 (x-four 72 139 4 1))))
@@ -502,7 +527,7 @@
   C [binary T Op] ->
     (do (x-op C Op (core.signed? T) (= (core.bits T) 64))
         (x-narrow C T))
-  C [check-array N] -> (instruction C x-check-array N)
+  C [check-array N] -> (do (instruction C x-check-array N) (x-bounds C))
   C fetch-indexed -> (instruction C x-fetch-indexed)
   C store-indexed -> (instruction C x-store-indexed)
   C fetch -> (instruction C x-fetch)

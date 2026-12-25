@@ -4,6 +4,22 @@
 [choose](examples/choose.shen0) through checking and code generation.
 The [specification](spec.md) defines the guest language.
 
+## Diagnosed checks
+
+`--diagnose-traps` keeps the reader site of each potentially trapping
+expression by identity in the function's checker trace. A temporary
+dictionary connects traces to definitions and specializations. After
+selection, the compiler marks the retained expressions so the original
+function and byte range follow them through inlining. Only a surviving
+check on the instruction tape needs a failure branch.
+
+The failure blocks follow the ordinary code and use the target's existing
+stderr write and literal relocations. ARM64 can replace a BRK with one
+branch. On x86-64 the success branch skips a five-byte jump, and IDIV
+needs explicit zero and overflow tests. Branch shortening discards the
+first pass's failure offsets before replay. The common 512 KiB limit
+still includes the extra code and literals.
+
 ## Follow one call
 
 1. Read `build` in [compile.shen](compile.shen). The driver collects

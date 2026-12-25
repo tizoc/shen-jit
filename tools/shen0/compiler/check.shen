@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (externals [handle base wrap+ vm.load vm.store jump-table dispatch sub ref bound arena arena-record arena-words arena-space sys.room sys.take stack-record read-field write-field field-index
-              add checked-add checked-sub checked-mul
+              add checked-add checked-sub checked-mul checked-quot checked-rem marked
               address array array-view at at-i32 at-usize binary bor branch bxor byte-array bytes construct
               convert eq err fetch ffi ffi.callback first fl* fl+ fl- fl/ fl< fl> float fn-i32 functions halves i32 i64
               inc indirect install into invert known le linux literal local lt main ok pair pre.bind
@@ -9,7 +9,7 @@
               read-le16 read-le32 read-le64 load-le quot read-only readable rem result.t rotl rotr scratch second seq
               sequence shl shr size skip sle slice slt span stack-bytes stack-i32 store sys sys.boot sys.interrupt
               sys.restorer sys.sample sys.worker tag tagged u32 u8 usize usize.inc variant wide word word.t write write-bytes])
-  (export check-bodies-with select-program check-library edges prepare-plain public-form source-name
+  (export diagnosed check-bodies-with select-program check-library edges prepare-plain public-form source-name
           expand-space body-events entry-keys call-info)
 
 \\ Independently check representations before any native lowering.
@@ -249,6 +249,7 @@
          Outer (trace.expression Trace)
          _ (trace.expression-> Trace E)
          R (infer E Want Env Ctx)
+         _ (if (= (trace.sites Trace) []) skip (remember Trace (nth 2 R)))
          _ (trace.expression-> Trace Outer)
       R) where (cons? E)
   E Want Env Ctx -> (infer E Want Env Ctx))
@@ -557,6 +558,67 @@
   [[dispatch | _]] _ -> (error "expected unary table body")
   _ D -> D)
 
+\\ Collect by identity while checking. Attach locations only after admission
+\\ and reachability, so they cannot affect proofs or overload resolution.
+(set *trap-sites* [])
+
+(define track-sites
+  Trace F Site Form ->
+    (let Table (value *trap-sites*)
+      (if (= Table []) skip
+          (do (trace.sites-> Trace [Site Form []]) (shen.dict-> Table F Trace)))))
+
+(define checked-site?
+  [binary _ Op _ _] -> (element? Op [checked-add checked-sub checked-mul checked-quot checked-rem])
+  [read-field _ [field-index | _]] -> true
+  [write-field _ [field-index | _] _] -> true
+  [Op | _] -> (or (element? Op [at at-i32 at-usize fetch store load-le]) (put? Op))
+  _ -> false)
+
+(define remember
+  Trace E ->
+    (let Info (trace.sites Trace)
+         Site (hd Info) Form (nth 2 Info)
+         At (blame Site Form Trace)
+      (trace.sites-> Trace [Site Form [[E At] | (nth 3 Info)]]))
+    where (checked-site? E)
+  _ _ -> skip)
+
+(define source-of
+  E [[Node At] | Rest] Default -> (if (shen-jit.same? E Node) At (source-of E Rest Default))
+  _ [] Default -> Default)
+
+(define mark-checks
+  E F Sites Default ->
+    (let Body (map (/. X (mark-checks X F Sites Default)) E)
+      (if (checked-site? E) [marked (make-string "~A ~S" F (source-of E Sites Default)) Body] Body))
+    where (cons? E)
+  E _ _ _ -> E)
+
+(define mark-body
+  Table [F Params E] ->
+    (let Hit (shen-jit.dict-find Table F)
+         Info (if (cons? Hit) (trace.sites (tl Hit)) [])
+         Default (if (= Info []) [] (site (hd Info)))
+         Sites (if (= Info []) [] (nth 3 Info))
+      [F Params (mark-checks E F Sites Default)]))
+
+(define mark-program
+  Table [[Kind Ds Layout] | Rest] -> [[Kind (map (mark-body Table) Ds) Layout] | Rest]
+    where (element? Kind [linux functions])
+  _ Program -> Program)
+
+(define diagnosed
+  Options Work ->
+    (let Old (value *trap-sites*)
+         Table (shen.dict 256)
+         _ (set *trap-sites* Table)
+         Result (trap-error (thaw Work)
+                  (/. E (do (set *trap-sites* Old) (simple-error (error-to-string E)))))
+         _ (set *trap-sites* Old)
+      (mark-program Table Result)) where (element? "--diagnose-traps" Options)
+  _ Work -> (thaw Work))
+
 (define checked
   [F _ _ Site _ [sequence Rows]] P ->
     (trap-error (sequence-loop F Rows (program.proofs P))
@@ -564,6 +626,7 @@
   [F N Sig Site Form | Info] Program ->
     (let Ctx (checking Program)
          Trace (checker.trace Ctx)
+         _ (track-sites Trace F Site Form)
       (trap-error
         (let Input (normal Sig Form (program.values Program) Trace)
           (dispatch-body Info (check-function [F N Sig Site Input] Ctx)))

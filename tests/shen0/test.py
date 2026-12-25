@@ -21,6 +21,7 @@ import scratch
 import storage
 import records
 import region
+import traps
 import numeric
 import lowering
 import bulk
@@ -326,6 +327,7 @@ if __name__ == "__main__":
         storage.run()
         records.run()
         region.run()
+        traps.run()
         numeric.run()
         type_cases.run()
         lowering.run()

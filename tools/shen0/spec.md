@@ -440,9 +440,8 @@ of a stronger type.
   `(< I (length B))` and `(bit-xor (at B I) 32)`. On `i8`..`u64` and
   `usize`, `+`, `-` and `*` trap on overflow (the compiler elides the
   trap when flow facts, operand bounds or `--smt` prove the result fits
-  in the type). A trap terminates the process with a signal and no
-  message; check untrusted inputs explicitly when overflow should return
-  an error. Wrapping addition, subtraction and multiplication
+  in the type). A trap terminates the process silently by default.
+  Check untrusted inputs explicitly when overflow should return an error. Wrapping addition, subtraction and multiplication
   (`wrap+`, `wrap-`, `wrap*`, and `+`/`-`/`*` on `word.t`) reduce modulo
   the width. The polyadic forms include `+` and `*` (which group from the
   left, so each step checks overflow in source order), and `wrap+`,
@@ -986,6 +985,22 @@ row naming its immediate caller. Two calls from G give two rows. The
 surviving body owns the emitted bytes. The separate analyzer
 uses Datalog to report roots, calls and propagated effects before inlining. This report
 alone is no proof of safety or freedom from allocation.
+
+`--diagnose-traps` asks the executable compiler to write a short message
+to standard error before a failed overflow, checked division, index or
+little-endian read check terminates the process. For example,
+
+```text
+Shen/0 trap: integer overflow in main ["sum.shen" 1 32 48]
+```
+
+The fields are the source path, one-based form number and zero-based
+byte offsets with an exclusive end. Rewritten expressions can report the
+enclosing definition. Hosts without reader positions give empty offsets.
+The diagnostic remains with `--strip` and can reveal source paths.
+The write is best effort. An invalid address in unsafe code, a fault in
+foreign code or a JIT fault has no such check. The flag changes neither
+source admission nor the obligation to keep storage live.
 
 An executable or shared library ends with the names of its functions, in
 the symbol table of its format, so that debuggers, crash reports and profilers can say

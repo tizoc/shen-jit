@@ -37,10 +37,11 @@
 (defstruct trace
   (mutable expression)
   (mutable rewrites)
-  (mutable caller))
+  (mutable caller)
+  (mutable sites))
 
 (define trace
-  -> (:trace expression <- [] rewrites <- [] caller <- []))
+  -> (:trace expression <- [] rewrites <- [] caller <- [] sites <- []))
 
 (define rewrite
   T Old Work ->

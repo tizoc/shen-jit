@@ -146,7 +146,7 @@ bootstrap: $(BUILD)/shen0-jit$(EXE)
 # when switching profiles, even if no source file changed.
 .PHONY: shen0-profile
 $(BUILD)/shen0-profile: shen0-profile | $(BUILD)
-	printf '%s' '$(if $(STATIC),static)' > $@.tmp
+	printf '%s' '$(if $(STATIC),static)$(if $(DIAGNOSE_TRAPS),-diagnose-traps)' > $@.tmp
 	if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
 
 $(BUILD)/shen0-image.id: $(BUILD)/shen0-profile VERSION generated.sha256 src/lowerer/stage0.h $(SHEN0_SOURCES) | $(BUILD)
@@ -168,7 +168,7 @@ ifndef SCHEME_BOOTSTRAP
 	  { echo "compiler host cannot load modules: run make deps or set SHEN0_HOST to a current launcher" >&2; exit 1; }
 endif
 	SHEN_JIT_PATH=lib SHEN_JIT_MAX_HEAP=1G $(HOST_ENV) "$(SHEN0_HOST)" $(SCHEME_ARGS) script $(HOST_DRIVER) tools/shen0/runtime.shen \
-	  --unsafe --smt $(if $(STATIC),--static) $(SHEN0_ROLE) $(SHEN0_TARGET) $< $@.tmp
+	  --unsafe --smt $(if $(DIAGNOSE_TRAPS),--diagnose-traps) $(if $(STATIC),--static) $(SHEN0_ROLE) $(SHEN0_TARGET) $< $@.tmp
 	chmod +x $@.tmp
 ifdef CHECK_INDEPENDENT
 	cp $@.tmp $@.unsigned

@@ -26,6 +26,9 @@ Each platform has its own manifest beside it. The other targets are
 `linux-x86-64`, `macos-arm64` and `windows-x86-64`.
 `tools/shen0/macos.shen` takes the same flags and leaves out the target.
 
+Add `--diagnose-traps` before the target for [source locations on failed
+checks](spec.md). Use it for debugging, since it adds code and source paths.
+
 The compiler does not make its output executable. Run `chmod +x` on it
 and, on macOS, sign it with `codesign --sign - FILE`. The start of
 [compiler internals](internals.md) has a script that does this for the

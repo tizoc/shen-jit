@@ -1054,3 +1054,18 @@ The macOS arm64 builder stayed at 360,848 bytes. Compiling it took
 with both changes. These are medians of nine builds per version in
 rotating order after one warm-up each. The difference falls within
 the variation between builds.
+
+## Diagnose Shen/0 traps (2026-12-25, Apple M3 Max, macOS arm64)
+
+A debugger could identify the function containing a trap but two
+checks in one function looked alike. Keep byte ranges through lowering
+on request. Print the failed check before trapping, including for an
+inlined expression. Checked division needs explicit tests on x86-64
+because IDIV normally raises the fault itself.
+
+Against the preceding main build, the same host and image ID produced
+identical ordinary images for all twelve builder and runner combinations
+with `--smt`. `DIAGNOSE_TRAPS=1` took the stripped macOS builder from
+360,848 to 377,232 bytes, Linux x86-64 from 364,612 to 376,900, and
+Windows from 372,736 to 385,024. Linux arm64 stayed at 458,820 bytes
+after alignment. The macOS builder had 76 diagnostic messages.

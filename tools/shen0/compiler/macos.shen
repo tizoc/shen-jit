@@ -111,8 +111,9 @@
 (define build-forms
   Forms Options ->
     (let Code (core.smt (core.code (function emit)) (element? "--smt" Options))
-         Prepared (prepare Forms (element? "--unsafe" Options))
-         Selected (core.select-program Prepared (element? "--keep-unused" Options))
+         Selected (core.diagnosed Options
+                    (freeze (core.select-program (prepare Forms (element? "--unsafe" Options))
+                                    (element? "--keep-unused" Options))))
          Entry (program Code (hd Selected) (nth 2 Selected))
          Imports (core.code.imports Code)
          Bare (make-image Code (hd Entry) Imports)
@@ -126,4 +127,4 @@
     (command Rest [Option | Options])
     where (core.option? Option Options)
   [Source Dest] Options -> (core.write-image Dest (build Source Options))
-  _ _ -> (error "usage: shen-jit script tools/shen0/macos.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] SOURCE OUTPUT")))
+  _ _ -> (error "usage: shen-jit script tools/shen0/macos.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] [--diagnose-traps] SOURCE OUTPUT")))
