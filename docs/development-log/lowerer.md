@@ -1422,9 +1422,18 @@ the runtime does not use all of them: together they are about 280 lines of
 the compiler, and they are what general programs would come for. So do the
 `process`, `input`, `workers` and `callbacks` services.
 
-`region` still takes a `(pool u8)`, whose second word was the capacity of a
-ticket pool and is now always zero.
-
 All 12 images, builders and runners for macOS arm64, Linux arm64 and
 x86-64, dynamic and static, and Windows x86-64, are the same as before,
 byte for byte with the same source ID.
+
+## A region is one word (2026-12-25, Apple M3 Max, macOS arm64)
+
+`region.with` lent a `(pool u8)`, the pair of an address and a capacity that
+ticket pools used, with a capacity of zero to tell the two apart. With the
+pools gone every capacity was zero, and `region.grow`, `region.use` and
+`vm.base` still tested it. The handle is now an address of its own type,
+`region`. A function can take one, but not return it, store it or compute
+with it, so the service stays safe. A plain `usize` would not do, as any
+number would pass for a region.
+
+The macOS arm64 launcher has 128 bytes less code, 317,596 to 317,468.

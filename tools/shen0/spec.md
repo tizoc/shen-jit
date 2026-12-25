@@ -894,10 +894,11 @@ those writes.
 
 The [region service](lib/memory.shen0) borrows a stable, growing
 sequence of words. `(region.with Max Use)` reserves 1 to 2³³ words
-with an initially empty accessible prefix. It passes a scoped
-`(pool u8)` to Use. The callback returns i32. On return the whole
-mapping is released. Invalid sizes return 115, reservation failure 110,
-initial protection failure 111 and release failure 113.
+with an initially empty accessible prefix. It passes a handle of type
+`region` to Use, which functions can take but not return or store. The
+callback returns i32. On return the whole mapping is released. Invalid
+sizes return 115, reservation failure 110, initial protection failure
+111 and release failure 113.
 
 `(region.grow R N)` returns true when the accessible prefix is now N
 words. The operation permits equality. Shrink, overflow, exceeding Max
@@ -922,7 +923,7 @@ The service uses the status codes of `region.with`. Include the
 `arena` service to allocate from the arena.
 
 Some services take scoped capabilities such as `(arena u8)` and
-`(pool u8)`. Treat a handle as meaningful only within its owning
+`region`. Treat a handle as meaningful only within its owning
 storage. A copied handle grants no longer lifetime. For example, the
 [buffer library](lib/arena.shen0) seals a buffer before lending a
 readable view. Resource protocols also depend on audited library code.

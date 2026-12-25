@@ -146,7 +146,7 @@
 (define metadata {(ref saved) --> (span u8) --> i32}
   S B -> (image.metadata S 0 (wrap- (saved.program S) (saved.symbols S)) (read-only B)))
 
-(define sections {(ref saved) --> (pool u8) --> i32}
+(define sections {(ref saved) --> region --> i32}
   S R ->
     (let Fd (saved.fd S)
          VM (saved.vm S)
@@ -205,7 +205,7 @@
   VM B -> (image.decode VM 0 (read-only B)))
 
 \\ Pipes have no trailer to seek to. Commit one more chunk on demand.
-(define fill {(ref file) --> (pool u8) --> usize --> usize --> i32}
+(define fill {(ref file) --> region --> usize --> usize --> i32}
   F R N End ->
     (let VM (file.vm F)
          P (vm.base R)
@@ -219,7 +219,7 @@
                    (= (foreign.errno VM) 4) (fill F R N End)
                    true 1)))))
 
-(define stream {(ref file) --> (pool u8) --> i32}
+(define stream {(ref file) --> region --> i32}
   F R -> (fill F R 0 0))
 
 (define load {(ref file) --> (arena u8) --> i32}

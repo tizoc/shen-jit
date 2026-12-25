@@ -1,4 +1,4 @@
-"""Stable, scoped growth and separation from ordinary ticket pools."""
+"""Stable, scoped growth through a region handle."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,7 +16,7 @@ CHECK = """
             (if (= (at New 8192) 11) (i32.truncate-usize (at Old 8191)) 1))
         2))
 
-(define grow {(pool u8) --> (span usize) --> i32}
+(define grow {region --> (span usize) --> i32}
   R Old ->
     (if (< 8191 (length Old))
         (do (put-usize Old 8191 99)
@@ -31,7 +31,7 @@ CHECK = """
 (define empty {(span usize) --> i32}
   W -> (if (= (length W) 0) 0 5))
 
-(define probe {(pool u8) --> i32}
+(define probe {region --> i32}
   R -> (if (and (= (region.use R (fn empty)) 0)
                 (region.grow R 0) (region.grow R 1)
                 (region.grow R 8192) (region.grow R 8192))
@@ -91,20 +91,34 @@ def run():
             ("(sys.region-commit 0 0 0)", b"reserved Linux service name sys.region-commit"),
             ("(region.arena (usize.of 40) (fn empty))", b"type error"),
             ("(sys.word-span 0 1)", b"reserved Linux service name sys.word-span"),
-            ("(sys.pool 0 0)", b"reserved Linux service name sys.pool"),
+            ("(sys.region 0)", b"reserved Linux service name sys.region"),
+            ("(sys.base R)", b"reserved Linux service name sys.base"),
             ("(region.use (usize.of 0) (fn empty))", b"type error"),
             ("(region.use W (fn empty))", b"type error"),
+            ("(region.grow (usize.of 65536) 1)", b"type error"),
+            ("(= R R)", b"type error"),
+            ("(wrap+ R 1)", b"type error"),
+            ("(vm.load R 0)", b"type error"),
+            ("(put-usize W 0 R)", b"type error"),
             ("(at W 0)", b"unproved usize"),
         ]:
             src.write_text(f"({system} region)\n"
                            "(define empty {(span usize) --> i32} W -> 0)\n"
-                           f"(define bad {{(span usize) --> i32}} W -> (do {expr} 0))\n"
+                           f"(define bad {{region --> (span usize) --> i32}} R W -> (do {expr} 0))\n"
                            f"(define main {sig} -> 0)")
+            host(NEW, *args, src, dest, reject=error)
+        for form, error in [
+            ("(define leak {region --> region} R -> R)", b"unsupported native type region"),
+            ("(define leak {region --> (result.t (i32 * region))} R -> (ok R))", b"unsupported native type"),
+            ("(record keep (handle : region))", b"expected a field type or fixed array, got region"),
+            ("(pre.record keep (handle region 0))", b"invalid field type or function in keep.handle"),
+        ]:
+            src.write_text(f"({system} region)\n{form}\n(define main {sig} -> 0)")
             host(NEW, *args, src, dest, reject=error)
 
         if not mac:
             src.write_text("""(linux region workers)
-(define probe {(pool u8) --> i32} R -> 0)
+(define probe {region --> i32} R -> 0)
 (define worker {i32 --> i32} N -> (region.with (usize.of 42) (fn probe)))
 (define main {i32 --> usize --> i32} N P -> 0)""")
             host(NEW, *args, src, dest, reject=b"worker reaches forbidden effect sys")

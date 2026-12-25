@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [handle sys.layout jump-table record arena arena-record arena-words stack-record ref at bytes err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
+  (externals [handle sys.layout jump-table record arena arena-record arena-words stack-record ref region at bytes err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
               i64 i8 inc into let-constant let-ok main ok pre.array pre.bind pre.destination pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.record pre.sequence-into pre.success put-byte
               put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires ensures one-of nonzero static sequence
@@ -13,7 +13,7 @@
   [[ref T] --> More] Vs C -> (+ 1 (count-args More Vs C))
     where (cons? (assoc [ref T] Vs))
   [T --> More] Vs C -> (+ 1 (count-args More Vs C))
-    where (or (view? T) (payload? T Vs) (sum? T Vs))
+    where (or (view? T) (= T region) (payload? T Vs) (sum? T Vs))
   T _ [_] -> 0 where (or (data-view? T) (= T (into-type)))
   T _ [] -> (error "borrowed results require a lifetime contract") where (carries-loan? T)
   T _ [_] -> (error "borrows requires a slice or span result, or an initialized span result, got ~S" T)

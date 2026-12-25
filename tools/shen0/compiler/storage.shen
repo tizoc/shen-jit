@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [handle array byte-array fn-i32 i32 ref usize literal pair result.t tagged wide])
+  (externals [handle array byte-array fn-i32 i32 ref region usize literal pair result.t tagged wide])
   (export name? index-of offset static-word? argument-slots physical push-slots slot-count)
 
 \\ Private calls keep the last scalar in a register. A pair occupies one
@@ -11,6 +11,7 @@
 (define kind
   [handle _] -> usize
   [ref _] -> usize
+  region -> usize
   [result.t _] -> tagged
   Type -> (if (scalar? Type) Type pair))
 

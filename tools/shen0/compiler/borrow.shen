@@ -3,7 +3,7 @@
   (use shen-jit)
   (externals [borrows nonzero one-of dispatch ref add sub mul checked-add checked-sub checked-mul
               arena argument array-view at binary bound branch byte bytes eq fixed fl< fl>
-              forward ge gt i32 image into le literal local lt pair pool put-byte put-i32 put-usize
+              forward ge gt i32 image into le literal local lt pair put-byte put-i32 put-usize
               read-only result.t scratch separate seq size skip sle slice slt span static sys
               sys.expect sys.len sys.payload sys.span tagged u8 usize variant whole wide])
   (export direct-proof? assumptions put? put-type)
@@ -50,7 +50,7 @@
   T -> (and (view-shape? T) (element? (nth 2 T) [u8 i32 usize])))
 
 (define view?
-  T -> (or (data-view? T) (element? T [[pool u8] [arena u8]])))
+  T -> (or (data-view? T) (= T [arena u8])))
 
 \\ Only the success arm can carry this borrow. A tagged result is
 \\ never a view itself and cannot satisfy a whole-view contract.

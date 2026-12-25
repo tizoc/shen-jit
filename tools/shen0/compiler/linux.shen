@@ -3,14 +3,14 @@
   (externals [address c-import arena args array-view atomic branches bulk buffer buffer-in file-exact callbacks chunks clone decimal
               elf-writer encoder encoder-memory fetch file-in file-out file-scope file-table files first
               fn-i32 functions i32 i64 image indirect install
-              io jit kernel kernel-arg layout linux windows machine macho-writer vm-memory main pair paths pool region
+              io jit kernel kernel-arg layout linux windows machine macho-writer vm-memory main pair paths region
               process safe save-word second signals skip slice span stdio store sys
               ffi ffi.callback raw-workers raw-linux sys.kernel sys.thread sys.set-thread sys.ccall sys.dlopen sys.dlsym sys.dlclose
               sys.increment sys.store-release sys.acquire sys.address sys.arena sys.aux sys.barrier sys.base sys.boot
-              sys.capacity sys.cache-info sys.clean sys.clock sys.clone sys.close sys.code sys.copy-words sys.exchange
+              sys.cache-info sys.clean sys.clock sys.clone sys.close sys.code sys.copy-words sys.exchange
               sys.execve sys.fchmod sys.fill-words sys.fork sys.futex sys.install sys.interrupt sys.invalidate
               sys.invoke sys.limit sys.mask sys.mmap sys.mprotect sys.munmap sys.openat
-              sys.origin sys.pc sys.pool sys.publish sys.quit sys.read sys.release sys.restorer
+              sys.origin sys.pc sys.publish sys.quit sys.read sys.region sys.release sys.restorer
               sys.load-byte sys.save-byte sys.load16 sys.save16 sys.load32 sys.save32 sys.sqrt-bits read-field write-field seq literal sys.sample sys.save sys.sigaction sys.slot sys.span sys.start sys.timer
               sys.unlinkat sys.wait4 sys.word sys.word-address sys.word-span sys.write target u8 unsafe usize words worker workers])
   (export worker-bans kernel-args library prepare portable-services file-services service-order)
@@ -66,9 +66,8 @@
    [sys.arena [usize --> [usize --> [arena u8]]]]
    [sys.origin [[arena u8] --> usize]]
    [sys.limit [[arena u8] --> usize]]
-   [sys.pool [usize --> [usize --> [pool u8]]]]
-   [sys.base [[pool u8] --> usize]]
-   [sys.capacity [[pool u8] --> usize]]
+   [sys.region [usize --> region]]
+   [sys.base [region --> usize]]
    [sys.save [usize --> [usize --> i32]]]
    [sys.word-span [usize --> [usize --> [span usize]]]]
    [sys.span [usize --> [usize --> [span u8]]]]
@@ -124,10 +123,11 @@
     where (element? Op [sys.copy-words sys.fill-words])
   [Op Sig] [A N] Env Ctx ->
     [(result Sig) [pair (need usize A Env Ctx) (need usize N Env Ctx)]]
-    where (element? Op [sys.span sys.word-span sys.pool sys.arena])
+    where (element? Op [sys.span sys.word-span sys.arena])
   [Op [T --> usize]] [P] Env Ctx ->
-    [usize [(if (element? Op [sys.base sys.origin]) first second) (need T P Env Ctx)]]
-    where (element? Op [sys.base sys.capacity sys.origin sys.limit])
+    [usize [(if (= Op sys.origin) first second) (need T P Env Ctx)]]
+    where (element? Op [sys.origin sys.limit])
+  [Op [T --> R]] [P] Env Ctx -> [R (need T P Env Ctx)] where (element? Op [sys.region sys.base])
   [sys.store-release _] [A X] Env Ctx ->
     [i32 [seq [atomic sys.store-release (need usize A Env Ctx) (need usize X Env Ctx)] [literal 0]]]
   [sys.save16 _] [A X] Env Ctx ->

@@ -27,7 +27,7 @@ TYPED = """
            (if (= (limit.base (cursor.address C)) (cursor.base C))
                (i32.truncate-usize (walk C 6 0 0)) 1)))
 
-(define probe {(pool u8) --> i32}
+(define probe {region --> i32}
   R -> (if (and (= (size-of cursor) (usize.of 16)) (= (offset-of cursor count) (usize.of 8))
                 (region.grow R (words-of packet))
                 (= (location (packet.make (vm.base R))) (wrap+ (vm.base R) (offset-of packet tail)))
@@ -55,7 +55,7 @@ RAW = """
            (if (= (vm.load C 0) C)
                (i32.truncate-usize (walk C 6 0 0)) 1)))
 
-(define probe {(pool u8) --> i32}
+(define probe {region --> i32}
   R -> (if (and (= 16 (usize.of 16)) (= 8 (usize.of 8))
                 (region.grow R 6)
                 (= (location (vm.base R)) (wrap+ (vm.base R) 16))

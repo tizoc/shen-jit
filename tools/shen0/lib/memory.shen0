@@ -29,7 +29,7 @@
 \\ Reserve a stable address range plus a private header. The first two
 \\ words hold the logical length and maximum in words. Use 64 KiB units
 \\ so each protection change starts on a page boundary on every target.
-\\ The capacity of its pool is always zero.
+\\ A region is the address of its header, which only this file can read.
 (define sys.region-size {usize --> usize}
   N -> (shl (wrap+ 1 (shr (wrap+ N 8191) 13)) 16))
 
@@ -42,7 +42,7 @@
 (define sys.region-close {usize --> usize --> i32 --> i32}
   P Size Status -> (if (= (sys.munmap P Size) 0) Status 113))
 
-(define region.with {usize --> ((pool u8) --> i32) --> i32}
+(define region.with {usize --> (region --> i32) --> i32}
   Max Use ->
     (if (or (= Max 0) (> Max (usize.of-halves 2 0)))
         115
@@ -52,31 +52,24 @@
               110
               (let P (usize.bits-i64 R)
                    Status (if (sys.region-commit P 0 65536)
-                              (do (sys.save (wrap+ P 8) Max) (Use (sys.pool P 0)))
+                              (do (sys.save (wrap+ P 8) Max) (Use (sys.region P)))
                               111)
                 (sys.region-close P Size Status))))))
 
-(define region.grow {(pool u8) --> usize --> boolean}
+(define region.grow {region --> usize --> boolean}
   R N ->
-    (if (= (sys.capacity R) 0)
-        (let P (sys.base R)
-             Old (sys.word P)
-          (if (and (>= N Old) (<= N (sys.word (wrap+ P 8))))
-              (let A (sys.region-size Old)
-                   B (sys.region-size N)
-                (if (sys.region-commit P A B)
-                    (do (sys.save P N) true)
-                    false))
-              false))
-        false))
+    (let P (sys.base R)
+         Old (sys.word P)
+      (if (and (>= N Old) (<= N (sys.word (wrap+ P 8)))
+               (sys.region-commit P (sys.region-size Old) (sys.region-size N)))
+          (do (sys.save P N) true)
+          false)))
 
 \\ Each loan keeps its original length even during nested growth.
-(define region.use {(pool u8) --> ((span usize) --> i32) --> i32}
+(define region.use {region --> ((span usize) --> i32) --> i32}
   R Use ->
-    (if (= (sys.capacity R) 0)
-        (let P (sys.base R)
-          (Use (sys.word-span (wrap+ P 65536) (sys.word P))))
-        115))
+    (let P (sys.base R)
+      (Use (sys.word-span (wrap+ P 65536) (sys.word P)))))
 
 \\ The arena needs its full byte limit from the first loan. Use the
 \\ header unit as a trailing guard instead. Only the arena sees the
@@ -120,15 +113,15 @@
   Address X -> (sys.save-byte Address X))
 
 \\ Recover the region handle only from the exact base returned here.
-(define vm.base {(pool u8) --> usize}
-  R -> (if (= (sys.capacity R) 0) (wrap+ (sys.base R) (sys.region-size 0)) 0))
+(define vm.base {region --> usize}
+  R -> (wrap+ (sys.base R) (sys.region-size 0)))
 
 \\ The caller owns Count committed, writable words at Base.
 (define vm.fill {usize --> usize --> usize --> i32}
   Base Value Count -> (sys.fill-words Base Value Count))
 
 (define vm.grow {usize --> usize --> boolean}
-  Base N -> (and (> Base 0) (region.grow (sys.pool (wrap- Base (sys.region-size 0)) 0) N)))
+  Base N -> (and (> Base 0) (region.grow (sys.region (wrap- Base (sys.region-size 0))) N)))
 
 \\ The two committed word ranges must not overlap.
 (define vm.copy {usize --> usize --> usize --> i32}
