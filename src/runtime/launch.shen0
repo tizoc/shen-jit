@@ -138,7 +138,7 @@
 \\ The main image may follow a launcher or an old image. Read its
 \\ trailer first. Only compact symbols and sparse roots need temporary
 \\ buffers. Read both object sections into their final reservations.
-(defstruct launch.file (vm : usize) (fd : i32) (seek : usize) (self : i32))
+(defstruct launch.file (vm : (handle storage.state)) (fd : i32) (seek : usize) (self : i32))
 (mutable launch.file)
 
 (define exact {i32 --> usize --> usize --> boolean}
@@ -150,7 +150,7 @@
 (define sections {(ref saved) --> (pool u8) --> i32}
   S R ->
     (let Fd (saved.fd S)
-         VM (state.make (saved.vm S))
+         VM (saved.vm S)
          P (vm.base R)
          Names (wrap- (saved.program S) (saved.symbols S))
          Roots (wrap- (saved.end S) (saved.roots S))
@@ -208,7 +208,7 @@
 \\ Pipes have no trailer to seek to. Commit one more chunk on demand.
 (define fill {(ref launch.file) --> (pool u8) --> usize --> usize --> i32}
   F R N End ->
-    (let VM (state.make (launch.file.vm F))
+    (let VM (launch.file.vm F)
          P (vm.base R)
       (if (= N End)
           (if (region.grow R (wrap+ (shr End 3) 8192))
@@ -235,7 +235,7 @@
     (let H (if-static (usize.of 1) (io.libc 0))
          Seek (if (= H 0) (usize.of 0) (entries.symbol H (bytes "lseekc#0;")))
          File (stack-record launch.file)
-         _ (launch.file.vm-> File (state.base VM))
+         _ (launch.file.vm-> File VM)
          _ (launch.file.fd-> File Fd)
          _ (launch.file.self-> File (if Self 1 0))
          _ (launch.file.seek-> File Seek)

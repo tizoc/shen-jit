@@ -139,7 +139,9 @@ the static ones) from its entry points, along every path. It reports a
 value that is used after a collection, stored where the collector does not
 look, or given a name that denies it. It also reports a root read after its
 window closed, and a failure that is lost or used as an object. It has no
-list of exceptions.
+list of exceptions. Spell the VM type in mutable record fields as
+`(handle storage.state)`. The check reads field declarations before
+namespace resolution, so it needs the full layout name.
 
 When it reports code that is right, say in the source what the code knows:
 a function that only returns its argument, such as `storage.promoted`,

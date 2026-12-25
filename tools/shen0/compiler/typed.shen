@@ -155,7 +155,7 @@
       (collect Rest Ds Rs As (claim-names [T | Names] Site Seen) [V | Vs]))
     where (and (record-name? T) (cons? Fields))
   [[Site [defstruct T | Fields]] [_ [Mode T]] | Rest] Ds Rs As Seen Vs ->
-    (let V (trap-error (if (= Mode mutable) (record-type T Fields) (value-type T Fields))
+    (let V (trap-error (if (= Mode mutable) (record-type T Fields Vs) (value-type T Fields))
                        (/. E (error "~S: ~A" (site Site) (error-to-string E))))
          Names (map (function hd) (api V))
       (collect Rest Ds Rs As (claim-names [T | Names] Site Seen) [V | Vs]))

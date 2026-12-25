@@ -19,7 +19,11 @@ The [specification](spec.md) defines the guest language.
    The Linux service clause also checks service
    permissions and records which definitions the compiler injected.
 3. [typed.shen](compiler/typed.shen) uses `shen.typetable` to read signatures,
-   checks arities and reserves names. [special.shen](compiler/special.shen)
+   checks arities and reserves names. For mutable records,
+   [pattern.shen](compiler/pattern.shen) checks handle fields against
+   the word layouts collected first. The generated accessors retain
+   the nominal type. Only the field operations in the checked tree
+   use the storage kind `usize`. [special.shen](compiler/special.shen)
    validates each template, including unused service declarations.
    It treats declaration variables as rigid and the callback as a formal
    function with the declared signature. A fresh registry keeps this

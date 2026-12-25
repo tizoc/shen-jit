@@ -35,33 +35,35 @@
 \\ A mutable declaration has a distinct key [ref T]. Fields keep
 \\ byte offsets. An array of one still requires an index.
 (define record-fields
-  _ [] _ At A -> [(align At A)]
-  T [[K : U] | Rest] Seen At A ->
-    (let Shape (field-shape U) E (hd Shape) N (nth 2 Shape)
+  _ [] _ At A _ -> [(align At A)]
+  T [[K : U] | Rest] Seen At A Vs ->
+    (let Shape (field-shape U Vs) E (hd Shape) N (nth 2 Shape)
          Width (field-width E)
          Offset (align At Width)
          Next (+ Offset (* Width (if (= N []) 1 N)))
          _ (if (> Next 4096) (error "record ~A exceeds 4096 bytes" T) skip)
-         Tail (record-fields T Rest [K | Seen] Next (if (> Width A) Width A))
+         Tail (record-fields T Rest [K | Seen] Next (if (> Width A) Width A) Vs)
       [(hd Tail) [K Offset E N] | (tl Tail)])
     where (and (valid-key? T K) (not (element? K Seen)))
-  T _ _ _ _ -> (error "invalid or duplicate field in ~A" T))
+  T _ _ _ _ _ -> (error "invalid or duplicate field in ~A" T))
 
 (define field-width
+  [handle _] -> 8
   u8 -> 1
   i32 -> 4
   T -> 8 where (element? T [i64 usize word.t])
   T -> (error "expected mutable field type or fixed array, got ~S" T))
 
 (define field-shape
-  [array E N] -> [E N] where (and (shen-jit.fixnum? N) (> N 0) (<= N 4096))
-  E -> [E []] where (symbol? E)
-  U -> (error "expected mutable field type or fixed array, got ~S" U))
+  [array E N] _ -> [E N] where (and (symbol? E) (shen-jit.fixnum? N) (> N 0) (<= N 4096))
+  [handle T] Vs -> [[handle T] []] where (cons? (assoc [handle T] Vs))
+  E _ -> [E []] where (symbol? E)
+  U _ -> (error "expected mutable field type or fixed array, got ~S" U))
 
 (define record-type
-  T Fields -> [[ref T] | (record-fields T Fields [] 0 1)]
+  T Fields Vs -> [[ref T] | (record-fields T Fields [] 0 1 Vs)]
     where (and (record-name? T) (cons? Fields))
-  T _ -> (error "invalid mutable record ~S" T))
+  T _ _ -> (error "invalid mutable record ~S" T))
 
 (define field-api
   T [K At E N] ->

@@ -37,6 +37,8 @@ On either host, the [Shen/0 checker](../tools/shen0/internals.md) reads
 signatures with Shen and checks bodies directly. It validates templates
 with rigid parameters and repeats the traversal for concrete instances.
 It leaves the host's inference state alone.
+A mutable record can store a handle to a word layout. Its accessors
+check the layout identity before lowering the handle to one machine word.
 The [offline kit](building.md#offline-recovery-from-source) builds this host
 from Scheme sources with Chez and regenerates stage 0. The ordinary
 source archive carries stage 0 and uses a supplied host. Both runtimes

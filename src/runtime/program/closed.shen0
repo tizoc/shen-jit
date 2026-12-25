@@ -418,13 +418,13 @@
     (let X (node.value (node.make (vm.load Node 0)))
          P (value.ptr X)
       (do (when (and (not (= (value.tag X) #value.tag.symbol))
-                     (= Program (= (area (storage.state.make (writer.vm W)) X) #space.objects)))
+                     (= Program (= (area (writer.vm W) X) #space.objects)))
             (save.objects W P (heap.after P (value.words (vm.load P 0)))))
           (objects W (wrap+ Node 8) End Program))))
 
 (define write {(ref writer) --> i32}
   W ->
-    (let VM (storage.state.make (writer.vm W))
+    (let VM (writer.vm W)
          Start (storage.base VM #space.nodes)
          End (storage.address VM #space.nodes (storage.used VM #space.nodes))
       (do (objects W Start End true)

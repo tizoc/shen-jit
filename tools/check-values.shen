@@ -30,7 +30,7 @@
 \\ What it does not see:
 \\ - It believes names where it knows no better: a word loaded from an object or an unnamed area may be a
 \\   value or a number, and a function that only returns its argument renames it.
-\\ - It knows the state by its name in signatures, VM for a local word and vm for a field. What is read from
+\\ - It knows the state by its type in signatures and fields and by VM for a local word. What is read from
 \\   a state that a local word of another name holds is a word like any other.
 \\ - It knows an area of memory by the number in the source. One that a caller chooses is plain memory.
 \\ - Work memory holds no values when an entry point is called.
@@ -50,7 +50,7 @@
               save-word scan-large scratch second seq share shl shr size slots space span stack state
               storage.address storage.base storage.contains? storage.publish storage.roots storage.state
               storage.used store sub symbols symbols.reset sys table tag tagged to tracks u8 usize value
-              value.code value.ptr value.sym variant vm vm.load vm.store wide words work write-field])
+              value.code value.ptr value.sym variant vm.load vm.store wide words work write-field])
 
 \\ Lists, tables and sets of bits
 
@@ -129,7 +129,7 @@
   T Offset [[X _ i32] | Fields] -> (record T (+ Offset 4) Fields)
   T Offset [[X _ K] | Fields] ->
     (let At (aligned Offset)
-      (do (put-row (value *fields*) [T At] (if (= X vm) state (name K)))
+      (do (put-row (value *fields*) [T At] (type-name (name K) K))
           (record T (+ At 8) Fields))))
 
 (define aligned
@@ -1015,7 +1015,7 @@
     (let Name (record-field K Offset)
          _ (use W "a stored word")
          _ (cases (and (= Name fixed) (hot? W)) (flag "stores as fixed a word that may move")
-                  (element? Name [none raw]) (store-field [none none none] W)
+                  (element? Name [none raw state]) (store-field [none none none] W)
                   (and (= Name slots) (hot? W)) (flag "stores a value as root slots")
                   true skip)
       [[(number-word any) (if (hot? W) (keeps (if (cons? K) (record-bit (nth 2 K)) (all-work)) S) S) | Env]]))

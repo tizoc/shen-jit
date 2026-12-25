@@ -182,10 +182,10 @@
   [_ [word-set T I] _] [X V] Env Ctx ->
     (expr [vm.store [(member T base) X] I V] i32 Env Ctx)
   [_ [read-field At E N] [T --> _]] [B | Args] Env Ctx ->
-    [E [read-field | (field-place (need T B Env Ctx) At E N Args Env Ctx)]]
+    [E [read-field | (field-place (need T B Env Ctx) At (kind E) N Args Env Ctx)]]
   [_ [write-field At E N] [T --> _]] [B | Args] Env Ctx ->
     (let Rev (reverse Args)
-         Place (field-place (need T B Env Ctx) At E N (reverse (tl Rev)) Env Ctx)
+         Place (field-place (need T B Env Ctx) At (kind E) N (reverse (tl Rev)) Env Ctx)
       [E [write-field | (append Place [(need E (hd Rev) Env Ctx)])]]) where (cons? Args)
   [F _ _ _ _ [sequence | _]] _ _ _ -> (error "~A requires an explicit into destination" F)
   D [Arg Callback] Env Ctx ->

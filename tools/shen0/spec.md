@@ -602,6 +602,12 @@ not freeze other aliases.
 - For mutable local state, follow a nonempty `defstruct` immediately
   with `(mutable T)`. Fields hold `u8`, `i32`, `i64`, `usize`, `word.t`
   or `(array E N)` of one of those types with positive literal N.
+  A single field can also hold a handle to a declared word layout,
+  as in `(owner : (handle cursor))`. It occupies eight bytes aligned
+  to eight. Both accessors preserve the layout type. Use `cursor.make`
+  and `cursor.base` for explicit conversions. A fresh field holds the
+  handle with base zero. Initialize it with a live address before
+  dereferencing it. Storing the handle does not extend its lifetime.
   In declaration order, align each field to its element width (1, 4
   or 8 bytes). Array elements are contiguous. Round the total up to
   the largest alignment. The padded size may be at most 4096 bytes.

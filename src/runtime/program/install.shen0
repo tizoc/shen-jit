@@ -113,14 +113,14 @@
 \\ Each recursive call has its own root for the current form and
 \\ child list. Build children first so all levels share one word buffer.
 (defstruct loader
-  (vm : usize) (roots : slots) (base : usize) (arity : usize) (frame : usize)
+  (vm : (handle storage.state)) (roots : slots) (base : usize) (arity : usize) (frame : usize)
   (constants : usize) (children : usize) (previous : fixed) (captures : usize) (used : usize)
   (marks : usize) (labels : usize) (scoped : usize) (last : usize))
 (mutable loader)
 
 (define emit {(ref loader) --> usize --> usize --> boolean}
   L X Limit ->
-    (let VM (state.make (loader.vm L))
+    (let VM (loader.vm L)
          I (loader.used L)
       (and (< X Limit)
            (or (< I (storage.capacity VM #space.compiler))
@@ -157,7 +157,7 @@
     (if (pair? X)
         (let Rest (tail X)
           (and (pair? Rest) (= (tail Rest) #vm.nil)
-               (= (keyword (state.make (loader.vm L)) (head X) #opcode) #op.const)
+               (= (keyword (loader.vm L) (head X) #opcode) #op.const)
                (let K (number (head Rest))
                  (and (< K (loader.constants L))
                       (emit L (bit-or K #flag) #storage.constant-limit)))))
@@ -181,7 +181,7 @@
              (and (= (value.tag Name) #tag.symbol)
                   (emit L (if (or (= Op #op.call) (= Op #op.tail-call))
                               (cell Name)
-                              (sealed-slot (state.make (loader.vm L)) Name))
+                              (sealed-slot (loader.vm L) Name))
                         #storage.constant-limit)))
          (emit L N 256)))
 
@@ -325,7 +325,7 @@
       (cases (or (= N 0) (= N #storage.failed)) #rejection.instruction
              (= Op #op.count) #rejection.unknown
              (if Counted (< N 3) (not (= N (wrap- (image.format Op) 47)))) #rejection.count
-             (and (= Op #op.prim) (= (prim (state.make (loader.vm L)) B (wrap- N 3))
+             (and (= Op #op.prim) (= (prim (loader.vm L) B (wrap- N 3))
                                      #prim.count)) #rejection.primitive
              (and (= Op #op.capture) (over? B 4095)) #rejection.capture
              (and (= Op #op.closure) (> (wrap- N 3) 4096)) #rejection.closure
@@ -342,7 +342,7 @@
              true #rejection.operand)))
 
 (define reject {(ref loader) --> usize --> boolean}
-  L Reason -> (do (state.rejection-> (state.make (loader.vm L)) Reason) false))
+  L Reason -> (do (state.rejection-> (loader.vm L) Reason) false))
 
 \\ Primitive lookup needs the final arity. Reserve both fields, then
 \\ fill them from the number of operands actually written.
@@ -350,7 +350,7 @@
   L List Prim ->
     (and (pair? List) (slot L (head List))
          (let Rest (tail List)
-              VM (state.make (loader.vm L))
+              VM (loader.vm L)
               At (loader.used L)
               Start (wrap+ At 2)
            (and (pair? Rest) (storage.ensure VM #space.compiler Start)
@@ -367,7 +367,7 @@
 (define instruction {(ref loader) --> value --> boolean}
   L I ->
     (if (pair? I)
-        (let Op (keyword (state.make (loader.vm L)) (head I) #opcode)
+        (let Op (keyword (loader.vm L) (head I) #opcode)
           (or (and (emit L Op #op.count)
                    (do (loader.last-> L Op) true)
                    (if (or (= Op #op.prim) (= Op #op.closure))
@@ -454,7 +454,7 @@
 
 (define flow {(ref loader) --> boolean}
   L ->
-    (let VM (state.make (loader.vm L))
+    (let VM (loader.vm L)
          Used (loader.used L)
          N (loader.labels L)
          Scoped (> (loader.scoped L) 0)
@@ -529,7 +529,7 @@
 
 (define candidate {(ref loader) --> usize --> usize --> fixed}
   L Start End ->
-    (let VM (state.make (loader.vm L))
+    (let VM (loader.vm L)
          Old (loader.previous L)
          A (value.code.make (value.ptr Old))
          Form (vm.load (loader.roots L) 0)
@@ -550,7 +550,7 @@
 
 (define reserve {(ref loader) --> boolean}
   L ->
-    (let VM (state.make (loader.vm L))
+    (let VM (loader.vm L)
          Base (storage.constants VM (wrap+ (loader.constants L) (loader.children L)))
       (and (not (= Base #storage.failed))
            (do (loader.base-> L Base)
@@ -565,7 +565,7 @@
 
 (define code {(ref loader) --> value}
   L ->
-    (let VM (state.make (loader.vm L))
+    (let VM (loader.vm L)
          Start (storage.base VM #space.compiler)
          End (heap.after Start (loader.used L))
          Old (candidate L Start End)
@@ -582,7 +582,7 @@
 
 (define allocate {(ref loader) --> usize --> usize --> fixed --> value}
   L Start H Old ->
-    (let VM (state.make (loader.vm L))
+    (let VM (loader.vm L)
          Reuse (> Old 0)
          P (value.code.make (heap.alloc VM (if Reuse (usize.of #value.code.words)
                                                (wrap+ #value.code.words (value.words H)))))
@@ -630,7 +630,7 @@
 (define uses {(ref loader) --> value --> i32}
   _ #vm.nil -> 0
   L List ->
-    (let VM (state.make (loader.vm L))
+    (let VM (loader.vm L)
          I (head List)
          Rest (if (and (pair? I) (= (keyword VM (head I) #opcode) #op.closure)) (tail I) #vm.nil)
          Args (if (pair? Rest) (tail Rest) #vm.nil)
@@ -646,7 +646,7 @@
 (define children {(ref loader) --> usize --> boolean}
   L I ->
     (if (= I (loader.children L)) true
-        (let VM (state.make (loader.vm L))
+        (let VM (loader.vm L)
              Roots (loader.roots L)
              List (vm.load Roots 1)
              Slot (storage.constant VM (wrap+ (loader.base L) (loader.constants L) I))
@@ -689,7 +689,7 @@
                           (or (flow L) (reject L #rejection.flow)))
                Result (if Ready (code L) #vm.cleared)
             (do (when (and (= Result #vm.cleared) (< (loader.base L) #storage.failed))
-                  (storage.release VM (loader.base L) (wrap+ Count Children)))
+                  (storage.release (state.base VM) (loader.base L) (wrap+ Count Children)))
                 Result))
           (let _ (reject L (if (over? (nth Form 2) 255)
                                #rejection.arity #rejection.malformed))
@@ -709,7 +709,7 @@
         true
           (let L (stack-record loader)
                Roots (storage.address VM #space.roots I)
-               _ (loader.vm-> L (state.base VM))
+               _ (loader.vm-> L VM)
                _ (loader.roots-> L Roots)
                _ (loader.previous-> L Previous)
                _ (loader.captures-> L Captures)

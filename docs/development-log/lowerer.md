@@ -1022,3 +1022,15 @@ arguments than the instruction holds. Join only what fits. Loading
 - An ARM64 function whose stack slots pass 32 KiB was refused as
   "displacement out of range". Name the limit. Address arithmetic for
   larger frames is not worth its code.
+
+## Keep handles in mutable Shen/0 records (2026-12-25, Apple M3 Max, macOS arm64)
+
+Eight records kept the VM as a `usize`. Declaring the field as
+`(handle storage.state)` removed 65 calls to `state.make` and eight to
+`state.base`. One call to `storage.release` now needs `state.base`.
+The value checker reads the field type instead of guessing from the
+name `vm`. A handle carries no lifetime or ownership information.
+
+Compared with the same runtime using raw VM fields, all twelve stripped
+builder and runner images were byte-identical with the same host,
+image ID and `--smt`. This includes both static Linux targets.

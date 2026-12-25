@@ -63,9 +63,52 @@ RAW = """
 """
 
 
+FIELDS = """
+(namespace link (export cursor) (layout cursor words count))
+(namespace client (import (link cursor)) (export probe)
+  (layout other words count)
+  (defstruct box (tag : u8) (owner : (handle cursor)))
+  (mutable box)
+  (define probe {(arena u8) --> i32}
+    A -> (let B (stack-record box)
+              C (arena-record A box 3)
+           (if (and (= (cursor.base (box.owner B)) 0)
+                    (= (cursor.base (box.owner C)) 0))
+               (let V (box.owner-> B (cursor.make 42))
+                    _ (box.owner-> C (box.owner B))
+                 (if (= (cursor.base V) (cursor.base (box.owner C)))
+                     (i32.truncate-usize (cursor.base V)) 2)) 1))))
+"""
+
+
+def fields(root):
+    src, image = root / "fields.shen", root / "out"
+    mac = NATIVE == "macos-arm64"
+    args = ("macos.shen", "--unsafe") if mac else ("compile.shen", "--unsafe", NATIVE)
+    header = f"({NATIVE.split('-')[0]} layout vm-memory arena)"
+    sig = "{i32 --> i32} _" if mac else "{i32 --> usize --> i32} _ _"
+    program = header + FIELDS + f"(define main {sig} -> (arena.with (usize.of 64) (fn client.probe)))"
+    src.write_text(program)
+    host(NEW, *args, src, image)
+    execute(launch(root, "fields", image.read_bytes()), 42)
+    for before, after, reason in [
+        ("(cursor.make 42)", "(other.make 42)", b"type error"),
+        ("(cursor.make 42)", "(usize.of 42)", b"type error"),
+        ("cursor.base V", "other.base V", b"type error"),
+        ("(handle cursor)", "(handle missing)", b"expected mutable field"),
+        ("(handle cursor)", "(array (handle cursor) 2)", b"expected mutable field"),
+        ("(handle cursor)", "(ref box)", b"expected mutable field"),
+        ("(mutable box)", "(value box)", b"immutable scalar"),
+        ("(export cursor)", "", b"private to link"),
+    ]:
+        src.write_text(program.replace(before, after, 1))
+        host(NEW, *args, src, image, reject=reason)
+
+
 def run():
     with TemporaryDirectory() as directory:
         root = Path(directory)
+        fields(root)
         src, image = root / "program.shen", root / "out"
         for target in TARGETS:
             mac = target == "macos-arm64"
