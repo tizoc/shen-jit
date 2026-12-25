@@ -991,12 +991,13 @@ to standard error before a failed overflow, checked division, index or
 little-endian read check terminates the process. For example,
 
 ```text
-Shen/0 trap: integer overflow in main ["sum.shen" 1 32 48]
+Shen/0 trap: integer overflow in main at sum.shen:1:33
 ```
 
-The fields are the source path, one-based form number and zero-based
-byte offsets with an exclusive end. Rewritten expressions can report the
-enclosing definition. Hosts without reader positions give empty offsets.
+Line numbers and byte columns start at one. A tab counts as one byte.
+Rewritten expressions can report the enclosing definition. Hosts without
+reader positions report the path and form number instead. A generated
+check without a source site shows `<generated>`.
 The diagnostic remains with `--strip` and can reveal source paths.
 The write is best effort. An invalid address in unsafe code, a fault in
 foreign code or a JIT fault has no such check. The flag changes neither

@@ -10,7 +10,7 @@ All notable changes to this project are documented in this file. The format is b
 - Shen/0 mutable records and word layouts can hold typed handles to
   word layouts. Accessors check the layout and use one word of storage.
 
-- Shen/0 executables can print a failing check and its source location
+- Shen/0 executables can print a failing check with its file, line and byte column
   with `--diagnose-traps`. Use `make DIAGNOSE_TRAPS=1` for the runtime.
   Add `GUARD_PAGES=1` to catch accesses just past movable tables and
   runtime-allocated large heap blocks.

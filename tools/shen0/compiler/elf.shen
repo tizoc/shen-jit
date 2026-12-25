@@ -211,7 +211,7 @@
 \\ describes the same image as compilation without the flag.
 (define build-forms
   Forms Options Machine Align Emit ->
-    (diagnosed Options (freeze (build-image Forms Options Machine Align Emit))))
+    (diagnosed Options Forms (freeze (build-image Forms Options Machine Align Emit))))
 
 (define build-image
   Forms Options Machine Align Emit ->

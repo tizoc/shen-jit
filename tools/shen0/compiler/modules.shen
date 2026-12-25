@@ -28,11 +28,11 @@
 \\ body instead covers the rest of its file, up to another namespace.
 (define modules.nested
   [P N _ _ Reader] Forms ->
-    (modules.children P N Forms (source-tree.node Reader) (source-tree.size Reader))
+    (modules.children P N Forms (source-tree.node Reader) (source-tree.file Reader))
   Site Forms -> (map (/. F [Site F]) Forms))
 
 (define modules.children
-  P N Forms [_ _ _ _ | Kids] Size -> (locate P N Forms Kids Size))
+  P N Forms [_ _ _ _ | Kids] File -> (locate P N Forms Kids File))
 
 (define modules.groups
   [] -> []

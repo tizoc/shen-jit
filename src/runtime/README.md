@@ -19,7 +19,8 @@ build/shen0-jit repl
 
 Use `make DIAGNOSE_TRAPS=1` to build the launcher and runner with
 [diagnosed Shen/0 checks](../../tools/shen0/spec.md). Run `make` again
-to return to an ordinary build.
+to return to an ordinary build. CI enables both debug options for GC
+stress except on static Linux x86-64, which exercises the ordinary build.
 
 Use `make GUARD_PAGES=1` alone or with `DIAGNOSE_TRAPS=1` to put an
 inaccessible 64 KiB region immediately after each movable storage

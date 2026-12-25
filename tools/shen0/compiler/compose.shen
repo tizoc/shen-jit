@@ -12,12 +12,12 @@
 \\ source positions, so keep the form number and leave its byte range empty.
 (define locate
   _ _ [] _ _ -> []
-  Path N [Form | Rest] [Node | Nodes] Size ->
-    (let Reader (:source-tree node <- Node size <- Size)
-      [[(append [Path N | (range Node Size)] [Reader]) Form]
-       | (locate Path (+ N 1) Rest Nodes Size)])
-  Path N [Form | Rest] [] Size ->
-    [[[Path N [] []] Form] | (locate Path (+ N 1) Rest [] Size)])
+  Path N [Form | Rest] [Node | Nodes] File ->
+    (let Reader (:source-tree node <- Node file <- File)
+      [[(append [Path N | (range Node (source-file.size File))] [Reader]) Form]
+       | (locate Path (+ N 1) Rest Nodes File)])
+  Path N [Form | Rest] [] File ->
+    [[[Path N [] []] Form] | (locate Path (+ N 1) Rest [] File)])
 
 (define read-source
   Path -> (read-forms Path false))
@@ -28,17 +28,18 @@
 \\ Keep the original child nodes and byte offsets when opening a shared
 \\ encoder or writer. Application forms never take this path.
 (define from-reader
-  Path true [[shen.x.namespace shen0.machine | Forms]] [[_ _ _ _ | Nodes]] Size ->
-    (locate Path 1 Forms Nodes Size)
-  Path true [[shen.x.namespace shen0.machine | Forms]] [] Size ->
-    (locate Path 1 Forms [] Size)
-  Path _ Forms Nodes Size -> (locate Path 1 Forms Nodes Size))
+  Path true [[shen.x.namespace shen0.machine | Forms]] [[_ _ _ _ | Nodes]] File ->
+    (locate Path 1 Forms Nodes File)
+  Path true [[shen.x.namespace shen0.machine | Forms]] [] File ->
+    (locate Path 1 Forms [] File)
+  Path _ Forms Nodes File -> (locate Path 1 Forms Nodes File))
 
 (define read-forms
   Path Service ->
     (let Bytes (read-file-as-bytelist Path)
          Read (shen.x.source-positions.read-with-positions Bytes)
-      (from-reader Path Service (hd Read) (nth 2 Read) (length Bytes)))
+      (from-reader Path Service (hd Read) (nth 2 Read)
+                   (:source-file size <- (length Bytes) bytes <- Bytes starts <- [])))
     where (trap-error (do (shen-jit.function shen.x.source-positions.read-with-positions) true)
                       (/. E false))
   Path Service ->
@@ -298,7 +299,7 @@
 (define syntax-site
   [Path N A B Reader] Form ->
     (let Pair (syntax-tree Form (source-tree.node Reader) [Path N A B Reader])
-         Copy (:source-tree node <- (nth 2 Pair) size <- (source-tree.size Reader))
+         Copy (:source-tree node <- (nth 2 Pair) file <- (source-tree.file Reader))
       [[Path N A B Copy] (hd Pair)])
   Site Form -> [Site (hd (syntax-tree Form [] Site))])
 

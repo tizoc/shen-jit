@@ -110,7 +110,7 @@
 
 (define build-forms
   Forms Options ->
-    (core.diagnosed Options (freeze (build-image Forms Options))))
+    (core.diagnosed Options Forms (freeze (build-image Forms Options))))
 
 (define build-image
   Forms Options ->

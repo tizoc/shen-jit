@@ -580,8 +580,10 @@
   Trace [write-field _ Base _] -> (remember Trace Base) where (= (hd Base) field-index)
   Trace E ->
     (let Info (trace.sites Trace)
-         At (blame (nth 2 Info) (nth 3 Info) Trace)
-      (save-site E (make-string "~A ~S" (hd Info) At))) where (checked-site? E)
+         Site (nth 2 Info)
+         At (blame Site (nth 3 Info) Trace)
+         File (trap-file (value *trap-sites*) Site)
+      (save-site E (make-string "~A at ~A" (hd Info) (trap-location At File)))) where (checked-site? E)
   _ _ -> skip)
 
 (define bucket
@@ -597,7 +599,7 @@
 
 \\ Generated checks without a reader node still name their function.
 (define function-site
-  F -> (if (= (value *trap-sites*) []) [] (make-string "~A []" F)))
+  F -> (if (= (value *trap-sites*) []) [] (make-string "~A at <generated>" F)))
 
 (define trap-site
   E -> (source-of E (bucket E)) where (and (not (= (value *trap-sites*) [])) (checked-site? E))
@@ -616,14 +618,16 @@
   _ _ E -> E)
 
 (define diagnosed
-  Options Work ->
+  Options Forms Work ->
     (let Old (value *trap-sites*)
-         _ (set *trap-sites* (shen.dict 1024))
+         Table (shen.dict 1024)
+         _ (map (remember-file Table) Forms)
+         _ (set *trap-sites* Table)
          Result (trap-error (thaw Work)
                   (/. E (do (set *trap-sites* Old) (simple-error (error-to-string E)))))
          _ (set *trap-sites* Old)
       Result) where (element? "--diagnose-traps" Options)
-  _ Work -> (thaw Work))
+  _ _ Work -> (thaw Work))
 
 (define checked
   [F _ _ Site _ [sequence Rows]] P ->

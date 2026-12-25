@@ -37,6 +37,10 @@ def run():
             host(NEW, *args)
             assert plain == output.read_bytes()
 
+        source.write_text(directive + "\n  (define main {i32 --> i32} N -> (generate (+ N 1)))")
+        host(NEW, "compile.shen", "--diagnose-traps", *args[1:])
+        assert bytes(source) + b":2:3" in output.read_bytes()
+
         def reject(text, reason):
             source.write_text(directive + "\n" + text)
             assert bytes(source) in host(NEW, *args, reject=reason)

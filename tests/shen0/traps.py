@@ -68,20 +68,20 @@ def run():
         start = program.index(inner)
         image = build(root, NATIVE, src, *flags)
         result = subprocess.run([launch(root, "nested", image)], capture_output=True, timeout=5)
-        assert b"in add " in result.stderr and f"1 {start} {start + len(inner)}]".encode() in result.stderr, result
+        assert result.stderr == f"Shen/0 trap: integer overflow in add at {src}:1:{start + 1}\n".encode(), result
 
         # Two identical expressions have different source ranges even when
         # inlined. Only the second expression is reached with argc == 1.
         expr = "(+ X 2147483647)"
-        program = f"""(define plus {{i32 --> i32}} X -> (if (= X 0) {expr} {expr}))
+        program = f"""(define plus {{i32 --> i32}} X -> (if (= X 0) {expr}
+    {expr}))
 (define main {{i32 --> i32}} N -> (plus N))"""
-        src.write_text(program)
-        start = program.rindex(expr)
+        src.write_bytes(program.replace("\n", "\r\n").encode())
         plain = build(root, NATIVE, src)
         assert b"Shen/0 trap:" not in plain
         image = build(root, NATIVE, src, *flags, "--smt")
         result = subprocess.run([launch(root, "second", image)], capture_output=True, timeout=5)
-        assert b"in plus " in result.stderr and f"1 {start} {start + len(expr)}]".encode() in result.stderr, result
+        assert result.stderr == b"Shen/0 trap: integer overflow in plus at " + bytes(src) + b":2:5\n", result
         src.write_text("""(define main {i32 --> i32} N ->
           (if (= (i64.checked-quot 7 -1) -7) (+ N 41) 0))""")
         execute(launch(root, "success", build(root, NATIVE, src, *flags)), 42)

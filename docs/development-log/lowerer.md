@@ -1135,3 +1135,17 @@ overflow diagnostics on every target with both debug options. The
 Windows builder returned to 385,024 bytes. The other sizes held.
 The native heap probe rejected three oversized requests and still
 faulted at the first out-of-bounds word in both allocation paths.
+
+## Read trap locations directly (2026-12-25, Apple M3 Max, macOS arm64)
+
+The byte offsets in the original diagnostic required opening the file
+to locate a failed check. Index line starts lazily from the bytes the
+reader saw. Host macros discard child positions, so keep the file for
+the invocation range too. Before the guarded reservation fix, three of 84
+checks in the macOS builder needed this fallback. All 84 then had
+one-based lines and byte columns. The regression distinguishes two
+identical expressions in one inlined function with CRLF line endings.
+
+Exercise both debug options during CI's GC stress step, after packaging
+and the differential tests. Keep the static Linux x86-64 stress run
+on the ordinary profile for comparison.

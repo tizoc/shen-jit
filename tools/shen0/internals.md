@@ -13,6 +13,8 @@ substitution and constant folding copy the location when they rebuild a
 checked node. Proofs and instruction selection see the ordinary expression
 tree. Lowering puts the location on surviving checks on the instruction
 tape. Generated checks without a reader node use the function name.
+The first trap location in each file indexes line starts from the original
+reader bytes. Later locations share that index.
 The compiler restores the previous dictionary even if compilation fails.
 
 The failure blocks follow the ordinary code and use the target's existing

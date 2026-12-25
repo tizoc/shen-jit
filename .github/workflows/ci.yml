@@ -285,6 +285,11 @@ jobs:
         run: make test-differential
       - name: GC stress
         if: matrix.platform == 'linux-x86_64' || needs.tarball.outputs.mode == 'full'
+        # Keep one ordinary stress run on full builds. The release archives
+        # and differential tests above always use the ordinary runtime.
+        env:
+          DIAGNOSE_TRAPS: ${{ matrix.platform != 'linux-x86_64-static' && '1' || '' }}
+          GUARD_PAGES: ${{ matrix.platform != 'linux-x86_64-static' && '1' || '' }}
         run: make -j2 "KERNEL_DIR=$KERNEL_DIR" test-kernel-stress test-kl-stress test-lib-stress
       - name: Mutated code objects
         if: matrix.platform == 'linux-x86_64-static'
