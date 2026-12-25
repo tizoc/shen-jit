@@ -99,6 +99,9 @@
     (do (instruction C x-sized Width 2 (x-two 41 193))
         (instruction C x-sized Width 2 (x-two 137 200)))
   C add  _ Width -> (instruction C x-add Width)
+  C mul-high _ _ ->
+    (do (instruction C branch-le 3 (x-three 72 247 225))  \\ mul rcx
+        (instruction C branch-le 3 (x-three 72 137 208)))  \\ mov rax,rdx
   C mul  _ Width -> (instruction C x-mul Width)
   C band _ Width -> (instruction C x-band Width)
   C bor  _ Width -> (instruction C x-bor Width)

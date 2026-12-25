@@ -142,8 +142,11 @@
   _ _ [local _ _] _ -> true
   _ _ [literal _] _ -> true
   _ _ [wide _ _] _ -> true
+  \\ ARM64 names the high product's destination. On x86-64 mul
+  \\ overwrites rdx, which may still hold a private argument.
   C F [binary T Op A B] _ ->
-    (and (word-op? T Op) (word-body? C F A false) (word-body? C F B false))
+    (and (or (word-op? T Op) (and (= Op mul-high) (nth 3 (emit C registers))))
+         (word-body? C F A false) (word-body? C F B false))
   C F [branch T A B] Tail ->
     (and (word-body? C F T false) (word-body? C F A Tail) (word-body? C F B Tail))
   C F [bind _ _ A B] Tail -> (and (word-body? C F A false) (word-body? C F B Tail))
@@ -449,6 +452,13 @@
 \\ Return the jumps for one truth value. The other falls through.
 \\ A short circuit either joins those jumps or skips just the RHS.
 (define edges-to
+  \\ Expose a leaf comparison before choosing the branch, while the
+  \\ caller still knows whether to jump on true or false.
+  C [call F Args] Stack Path Truth ->
+    (let Body (inline.replacement (assoc F (code.leaves C)) Args)
+      (if (= Body [])
+          (test-edge C [call F Args] Stack Path Truth)
+          (edges-to C Body Stack Path Truth)))
   C [binary boolean eq [literal 0] X] Stack Path Truth ->
     (edges-to C X Stack Path (not Truth))
   C [binary boolean eq X [literal 0]] Stack Path Truth ->
@@ -457,6 +467,9 @@
     (short-edges C P Q Stack Path Truth false)
   C [branch P [literal 1] Q] Stack Path Truth ->
     (short-edges C P Q Stack Path Truth true)
+  C Test Stack Path Truth -> (test-edge C Test Stack Path Truth))
+
+(define test-edge
   C Test Stack Path Truth ->
     (let Kind (condition C Test Stack Path)
          Jump (cases (= Truth false) Kind

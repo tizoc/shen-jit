@@ -1230,3 +1230,38 @@ Looked at and not tried:
   ones, and walking nested ones takes about 3.5% of loading Datalog.
 - 35% of the runtime's instructions move one register to another. Fewer
   need another register allocator.
+
+## Products and branches in Shen/0 (2026-12-25, Apple M3 Max, macOS arm64)
+
+The high half of a word product took four multiplies and the carries
+between them. `usize.mul-high` uses `umulh` on ARM64 and the high result
+of `mul` on x86-64. On x86-64 that result overwrites rdx, so a leaf
+using it cannot assume that its incoming arguments survive.
+
+On ARM64 both multiplies now read and write their allocated registers.
+
+For the product of a word's low half and a word's high half, ARM64 now
+shifts the second word and uses UMULL, which reads the low 32 bits of
+both registers. That saved 9% at 8 KiB in a scalar XXH3 loop. Fusing
+the add as well with UMADDL retired fewer instructions but cost 33%,
+so the add stays separate.
+
+Expand a leaf predicate before choosing its branch. A comparison can
+then jump directly, even under negation. The
+ARM64 builder has 435 `cset` instructions against 545 and 17,010 register
+copies in 79,174 instructions against 17,051 in 79,407. The 35% counted above
+included other uses of `mov`.
+
+Tried three more volatile ARM64 registers and, separately, binding
+computed arguments at every small scalar leaf that could not take
+them by substitution. Neither consistently reduced the time to load
+libraries. Left both out.
+
+Loading Datalog, Git, SMT and HTTP and loading and running the Markdown
+and JSON parsers took within 2% of the previous build's cycles and
+within 3% of 0.21's.
+
+Over nine alternating rounds of the independent workloads, median
+wall time was 156 ms for the kernel suite (159 before and in 0.21).
+The four THORN problems still took 1.03 to 1.05 times 0.21's time,
+within 2% of the previous build. No general speedup showed up.

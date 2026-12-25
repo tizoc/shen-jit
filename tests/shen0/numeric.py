@@ -6,13 +6,27 @@ from tempfile import TemporaryDirectory
 from support import NATIVE, NEW, host, launch, run as execute
 
 CHECK = """
+(define add-high {usize --> usize --> usize --> usize --> usize}
+  A B C D -> (if (= D 0) 0 (wrap+ (usize.mul-high A B) C D)))
+
+(define halves {usize --> usize --> usize}
+  A B -> (wrap* (bit-and A 4294967295) (shr B 32)))
+
 (define correct? {i64 --> i64 --> boolean}
   X Y ->
     (let A (float.from-i64 X)
          B (float.from-i64 Y)
          Min (i64.of-halves 2147483648 0)
+         Max (usize.of-halves 4294967295 4294967295)
          Nan (usize.of-halves 2146959360 49)
-      (and (= (i64.checked-quot X Y) -2) (= (i64.checked-rem X Y) -1)
+      (and (= (usize.mul-high Max 0) 0)
+           (= (usize.mul-high Max 1) 0)
+           (= (halves Max Max) (usize.of-halves 4294967294 1))
+           (= (halves (usize.of-halves 7 11) (usize.of-halves 13 17)) 143)
+           (= (add-high Max Max 20 24) 42)
+           (= (usize.mul-high Max Max) (wrap- Max 1))
+           (= (usize.mul-high (usize.of-halves 1 0) (usize.of-halves 1 0)) 1)
+           (= (i64.checked-quot X Y) -2) (= (i64.checked-rem X Y) -1)
            (= (i64.checked-quot Y X) 0) (= (i64.checked-rem Y X) 3)
            (= (i64.checked-quot X -1) 7) (= (i64.checked-rem X -1) 0)
            (= (i64.checked-quot Min 1) Min) (= (i64.checked-rem Min 3) -2)
@@ -37,7 +51,8 @@ def run():
         host(NEW, *driver, src, dest)
         execute(launch(root, "check", dest.read_bytes()), 42)
 
-        for expr in ("(float.from-i64 (usize.of 3))", "(usize.bits-float (i64.of 0))",
+        for expr in ("(usize.mul-high (i64.of 1) 2)", "(float.from-i64 (usize.of 3))",
+                     "(usize.bits-float (i64.of 0))",
                      "(fl/ (float 1) (i64.of 1))", "(i64.checked-rem (usize.of 1) 2)"):
             src.write_text(f"({system})\n(define main {sig} -> (do {expr} 0))")
             host(NEW, *driver, src, dest, reject=b"type error")

@@ -369,6 +369,13 @@
   C -> (not (nth 3 (emit C registers))))
 
 (define replay
+  \\ UMULL reads the low halves. Shift the high half into w0 and
+  \\ leave the original low operand in its allocated register.
+  C [[I [r-load A]] [_ [mask usize 4294967295]] [_ keep-left] [_ [r-load B]]
+     [_ [shift usize shr 32]] [_ [binary usize mul]] | Rest] Labels Removed P F ->
+    (do (emit C [direct shift 0 B shr 32])
+        (play C [[I [direct binary umull 0 A 0]] | Rest] Labels Removed P F))
+    where (not (x86? C))
   C [[I [r-load A]] [_ [mask usize M]] | Rest] Labels Removed P F ->
     (play C [[I [direct band 0 A M]] | Rest] Labels Removed P F) where (not (x86? C))
   \\ A save stages the value for a later pop. The accumulator dies.
@@ -383,12 +390,15 @@
   C [[I [r-load A]] [_ [shift usize Op N]] | Rest] Labels Removed P F ->
     (play C [[I [direct shift 0 A Op N]] | Rest] Labels Removed P F)
     where (and (element? Op [shr shl sar]) (not (x86? C)))
+  C [[I [r-left A]] [_ [r-load B]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
+    (play C [[I [direct binary Op 0 A B]] | Rest] Labels Removed P F)
+    where (and (element? Op [mul mul-high]) (not (x86? C)))
   C [[I [v-left V]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
     (play C [[I [direct binary Op 0 (interval.reg V) 0]] | Rest] Labels (tl Removed) P F)
-    where (and (not (= (interval.reg V) [])) (element? Op [add sub band bor bxor]) (not (x86? C)))
+    where (and (not (= (interval.reg V) [])) (element? Op [add sub band bor bxor mul mul-high]) (not (x86? C)))
   C [[I keep-left] [_ [r-load R]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
     (play C [[I [direct binary Op 0 0 R]] | Rest] Labels Removed P F)
-    where (and (element? Op [add sub band bor bxor]) (not (x86? C)))
+    where (and (element? Op [add sub band bor bxor mul mul-high]) (not (x86? C)))
   \\ The caller can load a stack word straight into its argument
   \\ register. Use the same rebasing as an ordinary stack read.
   C [[_ [v-read D [left-slot] J _]] [_ [direct mov R 1]] | Rest] Labels Removed P F ->

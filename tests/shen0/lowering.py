@@ -149,10 +149,12 @@ def conditions(root):
 (define mark {i32 --> boolean}
   D -> (do (log.digits-> (wrap+ (wrap* (log.digits) 10) D))
            (= D 2)))
+(define one? {i32 --> boolean} X -> (= X 1))
 (define main {i32 --> i32}
   N -> (if (and (or (mark 1) (mark 2) (mark 3))
                 (not (and (mark 4) (mark 5)))
-                (= false (not (= N 1))))
+                (not (one? 2))
+                (= false (not (one? N))))
            (log.digits)
            7))
 """)
@@ -164,8 +166,10 @@ def conditions(root):
             exe = launch(root, "condition-run", image.read_bytes())
             execute(exe, 124)
             execute(exe, 7, "extra")
+        # Keep one? reachable in both programs. Only the spelling of
+        # the final test changes, and both should branch directly.
         negative = root / "negation.shen"
-        negative.write_text(source.read_text().replace("(= false (not", "(not (not"))
+        negative.write_text(source.read_text().replace("(= false (not (one? N)))", "(not (not (= N 1)))"))
         reference = image.read_bytes()
         host(NEW, *args, negative, image)
         assert image.read_bytes() == reference, target

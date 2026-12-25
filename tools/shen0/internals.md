@@ -428,7 +428,9 @@ Small integer constants can go directly into their argument registers
 after the last evaluation. A stack argument can use a single load. This
 also handles a call within an argument. Restrict the convention to
 non-escaping functions. A leaf can reuse its incoming registers if
-all operations preserve them. In a framed function the arguments
+all operations preserve them. For example, `usize.mul-high` can name its
+destination on ARM64, but on x86-64 the high half goes into rdx, which
+can still hold an argument. In a framed function the arguments
 start as live intervals,
 assigned before any locals. Only call-live intervals need preserved
 registers. Self transfers extend these intervals to the end of the
@@ -462,7 +464,9 @@ can load directly into the left operand register. Adjacent reads
 can feed a word operation, field access or comparison directly.
 A word store fused with the load of its value leaves no result, so
 only a setter whose result is discarded can become one.
-A masked comparison with zero can test the bits in place. Fold
+When the test calls a leaf, try its inline expansion before selecting
+the branch. A comparison can then feed the jump directly, even under
+negation. A masked comparison with zero can test the bits in place. Fold
 constant arithmetic at the operand width before selecting immediates. Branches use instruction numbers until
 replay maps them to byte offsets. A conditional jump can follow a
 comparison within one operation, so record the patch address separately.

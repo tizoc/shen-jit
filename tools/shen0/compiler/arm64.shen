@@ -147,6 +147,7 @@
   C shr  false Width -> (instruction C arm-shr Width)
   C add  _ Width -> (instruction C arm-add Width)
   C sub  _ Width -> (instruction C arm-sub Width)
+  C mul-high _ _ -> (instruction C branch-le 4 2613083168)  \\ umulh x0,x1,x0
   C mul  _ Width -> (instruction C arm-mul Width)
   C band _ Width -> (instruction C arm-band Width)
   C bor  _ Width -> (instruction C arm-bor Width)
@@ -210,7 +211,8 @@
   [mov D A] -> (+ 2852127712 (* A 65536) D)
   [binary Op D A B] ->
     (+ (cases (= Op add) 2332033024 (= Op sub) 3405774848
-              (= Op band) 2315255808 (= Op bor) 2852126720 (= Op bxor) 3388997632)
+              (= Op band) 2315255808 (= Op bor) 2852126720 (= Op bxor) 3388997632
+              (= Op mul) 2600500224 (= Op mul-high) 2613083136 (= Op umull) 2610985984)
        (* B 65536) (* A 32) D)
   [adjust Op D A N] -> (+ (if (= Op add) 2432696320 3506438144) (* N 1024) (* A 32) D)
   [sys.word D A N] ->

@@ -225,6 +225,8 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
   requires a compile-time bounds proof. Unsigned `quot` and `rem` accept
   a divisor guarded against zero, as in `(if (= D 0) 0 (quot N D))`. Signed division needs
   a nonzero literal divisor and proof that the quotient fits.
+  For two `usize` values, `(usize.mul-high X Y)` gives the upper 64 bits of their unsigned
+  128-bit product and `(wrap* X Y)` gives the lower 64 bits.
 - **Preconditions on direct calls.** A helper can use a bound that its caller
   has already checked. Label the inputs in the signature, then name those
   labels in `{requires ...}`. The clause can choose different names.

@@ -2,7 +2,7 @@
   (use shen-jit)
   (externals [wof wfixnum w+ w- w* wand wor wxor wshl wshr wsar wrotl wrotr])
   (externals [binary wide checked-add checked-sub checked-mul checked-quot checked-rem float.bits-usize usize.bits-float float.from-i64
-              i64.checked-quot i64.checked-rem add band bit-and bit-not bit-or bit-xor bor bxor convert eq float ge gt halves i16
+              i64.checked-quot i64.checked-rem usize.mul-high mul-high add band bit-and bit-not bit-or bit-xor bor bxor convert eq float ge gt halves i16
               i32 i64 i8 invert le literal lt mul of of-halves quot rem rotl rotr sar shl shr sle
               slt sub u16 u32 u64 u8 u< u<= u> u>= usize wide word.t wrap* wrap+ wrap-])
   (export integers bits fits? signed? compute unwrap-op)
@@ -126,6 +126,7 @@
   (append [[float.bits-usize convert usize [] float]
            [usize.bits-float convert float [] usize]
            [float.from-i64 convert i64 [] float]
+           [usize.mul-high mul-high usize usize usize]
            [i64.checked-quot checked-quot i64 i64 i64]
            [i64.checked-rem checked-rem i64 i64 i64]]
           (mapcan (function operations) (integers))))
