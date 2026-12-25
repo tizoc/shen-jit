@@ -114,7 +114,8 @@
 \\ child list. Build children first so all levels share one word buffer.
 (defstruct loader
   (vm : usize) (roots : slots) (base : usize) (arity : usize) (frame : usize)
-  (constants : usize) (children : usize) (previous : fixed) (captures : usize) (used : usize))
+  (constants : usize) (children : usize) (previous : fixed) (captures : usize) (used : usize)
+  (marks : usize) (labels : usize) (scoped : usize) (last : usize))
 (mutable loader)
 
 (define emit {(ref loader) --> usize --> usize --> boolean}
@@ -127,6 +128,20 @@
            (do (vm.store (storage.base VM #space.compiler) I X)
                (loader.used-> L (wrap+ I 1))
                true))))
+
+\\ A label number ends its instruction. Until the flow check, its word
+\\ also holds the opcode and the index of the previous such word.
+(define mark {(ref loader) --> usize --> usize --> boolean}
+  L Op K ->
+    (let I (loader.used L)
+      (and (< K #limit)
+           (emit L (bit-or K (shl Op 20) (shl (loader.marks L) 32)) (wrap- 0 1))
+           (do (loader.marks-> L I)
+               (when (>= K (loader.labels L)) (loader.labels-> L (wrap+ K 1)))
+               true))))
+
+(define scope {(ref loader) --> boolean}
+  L -> (do (loader.scoped-> L 1) true))
 
 (define pair? {value --> boolean}
   X -> (= (value.tag X) #tag.pair))
@@ -178,8 +193,8 @@
   L X -> (if (pair? X) (operand L X) (emit L (number X) #scalar.words)))
 
 \\ Operand roles use the same letters as ops.h.
-(define roles {(ref loader) --> value --> usize --> boolean}
-  L I Roles ->
+(define roles {(ref loader) --> usize --> value --> usize --> boolean}
+  L Op I Roles ->
     (if (= Roles 0) (= I #vm.nil)
         (and (pair? I)
              (let Kind (bit-and Roles 255)
@@ -192,26 +207,26 @@
                            (= Kind (role "d")) (slot L X)
                            (= Kind (role "f")) (and (= (value.tag X) #tag.symbol)
                                                     (emit L (cell X) #storage.constant-limit))
-                           true (emit L (number X) #limit))
-                    (roles L (tail I) (shr Roles 8)))))))
+                           true (mark L Op (number X)))
+                    (roles L Op (tail I) (shr Roles 8)))))))
 
 \\ Check the exact spine before binding a sealed call. The common
 \\ instructions have at most two operands.
 (define fixed {(ref loader) --> usize --> value --> boolean}
   L Op List ->
-    (cases (= Op #op.pop-handler) (= List #vm.nil)
+    (cases (= Op #op.pop-handler) (and (= List #vm.nil) (scope L))
            (>= Op #op.loop)
-             (let Roles (scalar.roles Op) (and (> Roles 0) (roles L List Roles)))
+             (let Roles (scalar.roles Op) (and (> Roles 0) (roles L Op List Roles)))
            true
              (and (pair? List)
                   (let A (head List)
                        Rest (tail List)
                     (if (= Rest #vm.nil)
                         (cases (= Op #op.return) (operand L A)
-                               (= Op #op.exception) (slot L A)
-                               true (and (or (= Op #op.label) (= Op #op.jump)
-                                             (= Op #op.push-handler))
-                                         (emit L (number A) #limit)))
+                               (= Op #op.exception) (and (slot L A) (scope L))
+                               (= Op #op.push-handler) (and (mark L Op (number A)) (scope L))
+                               true (and (or (= Op #op.label) (= Op #op.jump))
+                                         (mark L Op (number A))))
                         (and (pair? Rest) (operands L Op A (head Rest) (tail Rest))))))))
 
 (define operands {(ref loader) --> usize --> value --> value --> value --> boolean}
@@ -221,12 +236,12 @@
         (= Op #op.move) (and (slot L A) (slot L B))
         (= Op #op.const) (and (slot L A) (emit L Y (loader.constants L)))
         (= Op #op.capture) (and (slot L A) (emit L Y (loader.captures L)))
-        (= Op #op.jump-if-false) (and (operand L A) (emit L Y #limit))
+        (= Op #op.jump-if-false) (and (operand L A) (mark L Op Y))
         (= Op #op.tail-call-value) (call L Op X #vm.nil Y)
         (= Op #op.entry)
           (and (= (loader.used L) 1)
                (> X (loader.arity L)) (< X 256) (<= (wrap+ X 2) (loader.frame L))
-               (emit L X 256) (emit L Y #limit)
+               (emit L X 256) (mark L Op Y)
                (do (loader.arity-> L (bit-or (loader.arity L) (shl X 32))) true))
         (= Op #op.inline)
           (and (= (value.tag A) #tag.symbol)
@@ -244,7 +259,7 @@
                            (or (= Op #op.tail-call) (= Op #op.tail-call-sealed))
                              (call L Op (number A) B (number C))
                            (= Op #op.jump-unless-entry)
-                             (and (slot L A) (emit L (number B) 256) (emit L (number C) #limit))
+                             (and (slot L A) (emit L (number B) 256) (mark L Op (number C)))
                            true false))))))
 
 \\ Keep the failing instruction's reason through child unwinding.
@@ -353,6 +368,7 @@
     (if (pair? I)
         (let Op (keyword (state.make (loader.vm L)) (head I) #opcode)
           (or (and (emit L Op #op.count)
+                   (do (loader.last-> L Op) true)
                    (if (or (= Op #op.prim) (= Op #op.closure))
                        (counted L (tail I) (= Op #op.prim))
                        (fixed L Op (tail I))))
@@ -364,52 +380,67 @@
   L List -> (and (instruction L (vm.load (value.ptr List) 0))
                  (encode L (vm.load (value.ptr List) 1))))
 
-\\ A parallel array records the innermost push at each instruction.
-\\ Its entry at the push itself is the enclosing handler. Thus a join
-\\ compares the identities of complete handler stacks in one word.
+\\ Code runs neither off its end nor out of a handler's scope.
 (define stop? {usize --> boolean}
   Op -> (or (= Op #op.return) (and (>= Op #op.tail-call) (<= Op #op.tail-call-value))))
 
-(define labels {usize --> usize --> usize --> usize --> boolean}
+(define leaves? {usize --> boolean}
+  Op -> (or (stop? Op) (= Op #op.jump) (= Op #op.again)))
+
+(define opcode-of {usize --> usize}
+  Mark -> (bit-and (shr Mark 20) 4095))
+
+\\ Index the labels by following the marks. Each may occur only once.
+(define labels {usize --> usize --> usize --> boolean}
+  _ _ 0 -> true
+  Start End I ->
+    (let P (heap.after Start I)
+         Mark (vm.load P 0)
+         Entry (heap.after End (bit-and Mark (wrap- #limit 1)))
+      (and (or (not (scalar.label? (opcode-of Mark)))
+               (and (= (vm.load Entry 0) 0) (do (vm.store Entry 0 P) true)))
+           (labels Start End (shr Mark 32)))))
+
+\\ With handlers, a parallel array records the innermost push at each
+\\ instruction's last word. Its entry at the push itself is the enclosing
+\\ handler. Thus a join compares the identities of complete handler
+\\ stacks in one word.
+(define scopes {usize --> usize --> usize --> usize --> boolean}
+  End End _ Handler -> (= Handler 0)
   P End Offset Handler ->
     (let Op (vm.load P 0)
          Next (decode.next P)
-         _ (vm.store (wrap+ P Offset) 0 Handler)
-      (and (or (not (scalar.label? Op))
-               (let K (vm.load P 1)
-                 (and (= (vm.load End K) 0) (do (vm.store End K P) true))))
-           (or (not (stop? Op)) (= Handler 0))
-           (cases (= Next End) (and (= Handler 0) (or (= Op #op.jump) (= Op #op.again) (stop? Op)))
-                  (= Op #op.push-handler) (labels Next End Offset P)
-                  (= Op #op.pop-handler)
-                    (and (> Handler 0)
-                         (labels Next End Offset (vm.load (wrap+ Handler Offset) 0)))
-                  true (labels Next End Offset Handler)))))
+         Last (wrap- Next 8)
+         _ (vm.store (wrap+ Last Offset) 0 Handler)
+      (cases (stop? Op) (and (= Handler 0) (scopes Next End Offset 0))
+             (= Op #op.push-handler) (scopes Next End Offset Last)
+             (= Op #op.pop-handler)
+               (and (> Handler 0) (scopes Next End Offset (vm.load (wrap+ Handler Offset) 0)))
+             true (scopes Next End Offset Handler))))
 
-\\ Catch labels carry a low bit. A second encounter by an ordinary
-\\ jump must not enter a catch. No pointer into scratch survives here.
-(define target {usize --> usize --> usize --> usize --> boolean --> boolean}
-  P End N Offset Catch ->
-    (let K (vm.load (wrap- (decode.next P) 8) 0)
-      (and (< K N)
-           (let Label (vm.load End K)
-                Address (shl (shr Label 3) 3)
-                Kind (if Catch (usize.of 1) 2)
-             (and (> Address 0)
-                  (or (not (= (vm.load P 0) #op.again))
-                      (and (< Address P) (= (vm.load Address 0) #op.loop)))
-                  (or (= (value.tag Label) 0) (= (value.tag Label) Kind))
-                  (= (vm.load (wrap+ P Offset) 0) (vm.load (wrap+ Address Offset) 0))
-                  (do (vm.store End K (bit-or Address Kind)) true))))))
-
+\\ Every target exists and has the same handlers. Leave plain label
+\\ numbers behind. Catch labels carry a low bit in the index. A second
+\\ encounter by an ordinary jump must not enter a catch.
 (define jumps {usize --> usize --> usize --> usize --> boolean}
-  End End _ _ -> true
-  P End N Offset ->
-    (let Op (vm.load P 0)
-         Jump (or (scalar.jump? Op) (= Op #op.jump) (= Op #op.jump-if-false)
-                  (= Op #op.push-handler) (= Op #op.entry) (= Op #op.jump-unless-entry))
-      (and (or (not Jump) (target P End N Offset (= Op #op.push-handler)))
-           (jumps (decode.next P) End N Offset))))
+  _ _ _ 0 -> true
+  Start End Offset I ->
+    (let P (heap.after Start I)
+         Mark (vm.load P 0)
+         Op (opcode-of Mark)
+         K (bit-and Mark (wrap- #limit 1))
+         Label (vm.load End K)
+         Address (shl (shr Label 3) 3)
+         Kind (if (= Op #op.push-handler) (usize.of 1) 2)
+         _ (vm.store P 0 K)
+      (and (or (scalar.label? Op)
+               (and (> Address 0)
+                    (or (not (= Op #op.again))
+                        (and (< Address P) (= (vm.load (wrap- Address 8) 0) #op.loop)))
+                    (or (= Offset 0)
+                        (and (or (= (value.tag Label) 0) (= (value.tag Label) Kind))
+                             (= (vm.load (wrap+ P Offset) 0) (vm.load (wrap+ Address Offset) 0))
+                             (do (vm.store End K (bit-or Address Kind)) true)))))
+           (jumps Start End Offset (shr Mark 32)))))
 
 (define handlers {usize --> usize --> boolean --> boolean --> boolean}
   End End _ _ -> true
@@ -418,23 +449,24 @@
          Landing (and (= Op #op.label) (= (value.tag (vm.load End (vm.load P 1))) 1))
       (and (or (not (= Op #op.exception)) Catch)
            (or (not Landing) (not Fallthrough))
-           (handlers (decode.next P) End (and (not (stop? Op))
-                                              (not (= Op #op.jump)) (not (= Op #op.again))) Landing))))
+           (handlers (decode.next P) End (not (leaves? Op)) Landing))))
 
 (define flow {(ref loader) --> boolean}
   L ->
     (let VM (state.make (loader.vm L))
-         Base (storage.base VM #space.compiler)
-         N (decode.label-count Base (heap.after Base (loader.used L)) 0)
-         Ready (storage.ensure VM #space.compiler (wrap+ (shl (loader.used L) 1) N))
+         Used (loader.used L)
+         N (loader.labels L)
+         Scoped (> (loader.scoped L) 0)
+         Ready (storage.ensure VM #space.compiler (wrap+ Used N (if Scoped Used 0)))
          Start (storage.base VM #space.compiler)
-         End (heap.after Start (loader.used L))
-         Offset (shl (wrap+ (loader.used L) N) 3)
-      (and Ready (> (loader.used L) 0)
+         End (heap.after Start Used)
+         Offset (if Scoped (shl (wrap+ Used N) 3) 0)
+      (and Ready (leaves? (loader.last L))
            (do (storage.fill End 0 N 0)
-               (labels Start End Offset 0))
-           (jumps Start End N Offset)
-           (handlers Start End true false))))
+               (labels Start End (loader.marks L)))
+           (or (not Scoped) (scopes Start End Offset 0))
+           (jumps Start End Offset (loader.marks L))
+           (or (not Scoped) (handlers Start End true false)))))
 
 \\ Pack in place. Even a five-byte encoding stays behind the next
 \\ input word. Keep the rotated value until all its bytes are written.

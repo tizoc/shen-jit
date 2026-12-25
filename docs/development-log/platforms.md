@@ -1107,5 +1107,41 @@ Tried, and left out:
 - Not unmapping memory at exit: 0.95 ms less CPU in a load, 0.2 ms of wall
   time.
 
-Installing a function reads its code in several passes, which could be fewer.
-That was not tried.
+Installing a function reads its code in several passes, which the next entry
+changes.
+
+## Installing functions in fewer passes (2026-12-24, Apple M3 Max)
+
+Installing 395 functions of the kernel under new names took 4.2 µs for each,
+against 2.5 in 0.21. A `datalog` load installs 983.
+
+- The check of labels and jumps read all the code four times. The encoder now
+  links the words that hold label numbers, through their unused high halves,
+  and the check follows the links. Code with handlers still needs two passes
+  over all of it. The old and the new check gave the same answers on
+  1,050,000 mutated functions, of which 31% passed. Breaking each of the
+  check's ten rules in turn showed that no test covered labels, loops and the
+  end of the code, so `invalid_code.py` in the runtime's tests now does.
+- Copying an object to the program space tested each word for being a value.
+  It now copies the object whole and then translates only its value fields.
+  Planning the copy also no longer checks two limits that other code checks.
+
+Medians per function, from 6 alternating runs of 10 rounds:
+
+| | 0.21 | Before | After |
+| --- | ---: | ---: | ---: |
+| Building the code object | 2.07 µs | 3.16 µs | 2.08 µs |
+| Publishing it | 0.45 µs | 1.04 µs | 0.71 µs |
+
+Wall time of loads against 0.21, medians of 30 alternating runs:
+
+| | Before | After |
+| --- | ---: | ---: |
+| `datalog` | 1.038 | 1.026 |
+| `http` | 1.021 | 1.003 |
+| `smt` | 1.006 | 0.992 |
+| `regex` | 1.033 | 1.019 |
+
+Startup did not change. Testing for a permanent object before looking up its
+copy gained nothing, nor did leaving out the lookup of the source file that a
+definition comes from.
