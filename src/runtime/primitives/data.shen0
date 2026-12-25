@@ -27,10 +27,23 @@
   A B -> (> (bit-and (bit-or A B) 1) 0))
 
 \\ Payload words are one-based. Strings include their zero padding.
+\\ Combine four differences per branch. Only the tail can be shorter.
 (define word-equal? {usize --> usize --> usize --> boolean}
-  _ _ 0 -> true
-  X Y N -> (and (= (vm.load X N) (vm.load Y N))
-                (word-equal? X Y (wrap- N 1))))
+  X Y N ->
+    (if (< N 4)
+        (and (or (= N 0) (= (vm.load X 1) (vm.load Y 1)))
+             (or (< N 2) (= (vm.load X 2) (vm.load Y 2)))
+             (or (< N 3) (= (vm.load X 3) (vm.load Y 3))))
+        (let A (bit-xor (vm.load X 1) (vm.load Y 1))
+             B (bit-xor (vm.load X 2) (vm.load Y 2))
+             AB (bit-or A B)
+             C (bit-xor (vm.load X 3) (vm.load Y 3))
+             D (bit-xor (vm.load X 4) (vm.load Y 4))
+          (and (= (bit-or AB (bit-or C D)) 0)
+               (let P (wrap+ X 32)
+                    Q (wrap+ Y 32)
+                    Left (wrap- N 4)
+                 (word-equal? P Q Left))))))
 
 \\ Save pending structural comparisons in reverse order. No allocation
 \\ can occur between comparisons except on error, which ends the walk.

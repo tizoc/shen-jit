@@ -1502,3 +1502,86 @@ took 147 ms on the Mac (148 before, 149 in 0.21) and 196 ms on Linux
 (195 before, 204 in 0.21). The four THORN problems stayed within 2%
 of the previous build. Their times were 1.01 to 1.03 times 0.21's
 on the Mac and 0.95 to 1.01 times on Linux.
+
+## Dictionaries with string keys (2026-12-25)
+
+With strings hashed faster, reading and updating a dictionary through
+equal copies of its path keys still took about 1.5 times 0.21's cycles,
+and filling one 1.6 times.
+
+**Reads.** The JIT calls a three-argument read helper. For strings beyond
+the eight-byte hash cache it reads the header once, hashes the bytes
+directly and carries the header through the bucket chain. After the
+identity check it can reject a different type or length and compare the
+padded words without a general term comparison. `data.word-equal?`
+combines four differences per branch. That alone cut lookups of guide
+paragraphs from 187 to 156 million cycles on the Mac and from 62 to 50 ms
+on Linux, but did little for file names.
+
+**Updates.** The inline first-entry check recognized equal short strings
+on reads but required the same object on writes. Both now compare the
+header and padded word after an identity miss. That comparison uses the
+register that held the entry address, so recover it from the tagged entry
+before checking that the pair is writable. The write helper hashes from
+the header it needs for equality. It also mixes fixnums directly, which
+saved about 5% on integer updates.
+
+**Growth.** Keep doubling the table and validating every link before
+changing any of them. Pass the bounds of program storage to the
+validation loop once, adding the pair tag to the base so both the cell
+and entry can be checked as they stand. Rehashing mixes fixnums and
+hashes string payloads directly. Each key is visited once, so there is
+little use in the short-string cache.
+
+Cycles for one operation on the Apple M3 Max (macOS arm64), without
+startup, the best of seven rounds. The paths are 200 strings of 28 bytes.
+
+| Operation | 0.21 | Before | After |
+| --- | ---: | ---: | ---: |
+| Read, equal path | 72 | 105 | 71 |
+| Update, equal path | 68 | 105 | 73 |
+| Read, equal 3-byte string | 45 | 17 | 17 |
+| Update, equal 3-byte string | 43 | 62 | 16 |
+| Update, symbol | 28 | 11 | 11 |
+| Update, integer | 28 | 32 | 32 |
+| Read, three-element list | 77 | 81 | 81 |
+| Fill with paths | 109 | 176 | 134 |
+| Fill with short strings | 108 | 183 | 142 |
+| Fill with integers | 89 | 103 | 89 |
+
+On a Ryzen 5 5600X (Linux x86-64 under Hyper-V, pinned to one virtual
+CPU), whole-process medians of twelve rounds in milliseconds, 0.21
+first: reading 1,346 repository paths 1,000 times 42.1 and 38.2,
+updating them 40.8 and 40.2, filling 300 dictionaries with them 23.6 and
+24.9, and with integers 20.9 and 19.0.
+
+Counting the 107,250 words of the guide's paragraphs, 6,086 of them
+distinct, takes 6 to 7% longer than 0.21 on both machines. With only the
+reads changed it took 18% longer on the Mac and 26% on Linux. Loading
+Datalog and Git, JSON and Markdown parsing, the kernel suite and THORN
+do not show the change.
+
+Tried and left out:
+
+- A separate chain walk for strings bought little. One callback for both
+  reads and writes cost about 4 ms on Linux file name reads.
+- Calling the read helper from writes and hashing again on insertion was
+  simpler, but filling dictionaries with paths went from 98 to 111 million
+  cycles on the Mac and from 30 to 35 ms on Linux.
+- Skipping the short-string cache on ordinary writes made insertion
+  faster but raised five-byte updates from 29 to 49 million cycles on the
+  Mac and 10 to 19 ms on Linux.
+- Skipping the chain walk for an empty bucket bought little. Leaving the
+  value slot uninitialized until the JIT writes it saved less than 2% on
+  paths.
+- One function for choosing how to hash a key added calls to the read,
+  write and growth helpers, which cost 11 to 18% on fills and 10 to 12% on
+  reading and updating paths on the Mac. Sharing only the hash of a
+  string's payload cost 6% on path fills, where two builds with the same
+  code differed by 2%. They share only the read of the key's header, which
+  compiles to the same code on all four targets.
+
+Not done: dictionaries start with eight buckets even when given a large
+size hint, and grow eight times to hold 1,346 paths. With 2,048 buckets
+from the start 300 fills take 54 million cycles instead of 80 on the Mac
+and 17 ms instead of 25 on Linux.

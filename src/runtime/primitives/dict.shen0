@@ -1,5 +1,5 @@
 (namespace dict
-  (export cell? hash invoke probe table buckets-of word)
+  (export cell? hash invoke lookup probe table buckets-of word)
   (import data heap (inventory prim) message objects primitives runtime (storage state space)
           (value vm type tag sym) xxhash))
 
@@ -110,6 +110,11 @@
         (short VM N (vm.load P 1))
         (xxhash.bytes-hash (wrap+ P 8) N)))
 
+\\ The header of a key, or zero for one that is no heap object. The
+\\ compiler expands this in lookup, probe and rehash.
+(define header {value --> usize}
+  X -> (if (= (value.tag X) #tag.object) (vm.load (wrap- X #tag.object) 0) 0))
+
 \\ Called from generated code without publishing a frame. Hashing
 \\ borrows the key and must never allocate or raise.
 (define word {usize --> value --> usize}
@@ -209,24 +214,35 @@
                         (copy (data.get (primitives.arg VM 0) #table.buckets) 1 #vm.nil P #vm.nil))))))
 
 \\ Validate the entire old table before mutating a link. A cell or
-\\ entry in program space makes the operation read-only.
-(define check-links {(handle state) --> value --> value --> value --> usize --> usize}
-  VM P End X N ->
+\\ entry in program space makes the operation read-only. Pass the
+\\ bounds once, with the pair tag added to the base to compare both
+\\ tagged pointers directly.
+(define check-links {usize --> usize --> value --> value --> value --> usize --> usize}
+  Base Bytes P End X N ->
     (cases (= X #vm.nil)
-             (if (= P End) 0 (check-links VM (wrap+ P 8) End (vm.load P 0) N))
-           (or (not (cell? X)) (>= N (shl 1 28))) #data.different
-           \\ A validated pair can reside in program objects, never in the symbol array.
-           (or (storage.contains? VM #space.objects (wrap- X #tag.pair))
-               (storage.contains? VM #space.objects (wrap- (data.get X 0) #tag.pair))) #vm.cleared
-           true (check-links VM P End (vm.load (wrap- X #tag.pair) 1) (wrap+ N 1))))
+             (if (= P End) 0 (check-links Base Bytes (wrap+ P 8) End (vm.load P 0) N))
+           (or (not (= (value.tag X) #tag.pair)) (>= N (shl 1 28))) #data.different
+           true (let Cell (wrap- X #tag.pair)
+                     E (vm.load Cell 0)
+                  (cases (not (= (value.tag E) #tag.pair)) #data.different
+                         (or (< (wrap- X Base) Bytes) (< (wrap- E Base) Bytes)) #vm.cleared
+                         true (check-links Base Bytes P End (vm.load Cell 1) (wrap+ N 1))))))
 
+\\ Visit each key once. Hash strings directly so the sweep neither
+\\ probes nor displaces the short strings cached by ordinary lookups.
 (define rehash {(handle state) --> value --> value --> value --> value --> usize --> i32}
   VM P End X Fresh Mask ->
     (if (= X #vm.nil)
         (if (= P End) 0 (rehash VM (wrap+ P 8) End (vm.load P 0) Fresh Mask))
         (let Cell (wrap- X #tag.pair)
              Next (vm.load Cell 1)
-             Slot (bit-and (word (state.base VM) (data.get (vm.load Cell 0) 0)) Mask)
+             Key (vm.load (wrap- (vm.load Cell 0) #tag.pair) 0)
+             H (header Key)
+             Hash (cases (= (value.type H) #type.string)
+                           (xxhash.bytes-hash (wrap+ Key (wrap- 8 #tag.object)) (value.size H))
+                         (= (bit-and Key 3) 0) (mix (usize.bits-i64 (value.fixval Key)))
+                         true (word (state.base VM) Key))
+             Slot (bit-and Hash Mask)
           (do (vm.store Cell 1 (vm.load Fresh Slot))
               (vm.store Fresh Slot X)
               (rehash VM P End Next Fresh Mask)))))
@@ -247,7 +263,11 @@
     (let N (data.size B)
          Full (>= (shr (data.get (primitives.arg VM 0) #table.count) 2) N)
          P (wrap+ (value.ptr B) 8)
-         Status (if Full (check-links VM P (heap.after P N) #vm.nil 0) (usize.of 0))
+         Status (if Full
+                    (check-links (wrap+ (storage.base VM #space.objects) #tag.pair)
+                                 (shl (storage.used VM #space.objects) 3)
+                                 P (heap.after P N) #vm.nil 0)
+                    (usize.of 0))
       (cases (= Status #data.different) (bad VM)
              (= Status #vm.cleared) (immutable VM)
              (or (data.shared? B) (storage.permanent? VM (value.ptr B))) (immutable VM)
@@ -307,48 +327,80 @@
                            true (let V (primitives.arg VM 2)
                                   (do (vm.store (value.ptr E) 1 V) V)))))))
 
-\\ The JIT has checked the outer object, its count and write permission.
-\\ Only a mutable entry can be returned for an in-place update.
-\\ A read passes buckets and zero. A write passes the dictionary and
-\\ the live HP. If two pairs fit without collection or growth, install
+\\ The JIT has checked the dictionary and its count. A read passes
+\\ the buckets. Keep the string header across the hash and the walk.
+(define lookup {usize --> value --> value --> value}
+  VM B Key ->
+    (let N (bucket-count B)
+         P (wrap- B #tag.object)
+         H (header Key)
+      (cases (= N 0) 0
+             (and (= (value.type H) #type.string) (> (value.size H) 8))
+               (let Hash (xxhash.bytes-hash (wrap+ Key (wrap- 8 #tag.object)) (value.size H))
+                    Slot (wrap+ 1 (bit-and Hash (wrap- N 1)))
+                 (read VM Key (vm.load P Slot) H))
+             true (let Slot (wrap+ 1 (bit-and (word VM Key) (wrap- N 1)))
+                    (read VM Key (vm.load P Slot) 0)))))
+
+\\ A write passes the dictionary, checked for write permission, and
+\\ the live HP. Use the string header for hashing and comparison.
+\\ If two pairs fit without collection or growth, install
 \\ them now and return HP untagged. The caller advances HP and writes
 \\ the value immediately. No safepoint intervenes.
 (define probe {usize --> value --> value --> value --> value}
   VM D Key HP ->
-    (let B (if (= HP 0) D (data.get D #table.buckets))
+    (let T (table.make (wrap- D #tag.object))
+         B (table.buckets T)
          N (bucket-count B)
       (if (= N 0) 0
           (let State (state.make VM)
-               Slot (wrap+ 1 (bit-and (word VM Key) (wrap- N 1)))
-               X (data.get B Slot)
-               E (read VM Key X)
-            (cases (= HP 0) E
-                   (= (value.tag E) #tag.pair)
+               H (header Key)
+               String (if (= (value.type H) #type.string) H 0)
+               Hash (cases (> (value.size String) 8)
+                             (xxhash.bytes-hash (wrap+ Key (wrap- 8 #tag.object)) (value.size H))
+                           (> (value.size String) 0)
+                             (short State (value.size H) (vm.load (wrap- Key #tag.object) 1))
+                           (= (bit-and Key 3) 0) (mix (usize.bits-i64 (value.fixval Key)))
+                           true (word VM Key))
+               Slot (wrap+ 1 (bit-and Hash (wrap- N 1)))
+               P (wrap- B #tag.object)
+               X (vm.load P Slot)
+               E (read VM Key X String)
+            (cases (= (value.tag E) #tag.pair)
                      (if (storage.contains? State #space.objects (wrap- E #tag.pair)) 0 E)
                    (and (= E #vm.nil)
                         (<= (heap.after HP 4) (state.limit-hp State))
-                        (< (shr (data.get D #table.count) 2) N)
-                        (not (data.shared? B))
-                        (not (storage.contains? State #space.objects (value.ptr B))))
-                     (do (vm.store (value.ptr B) Slot (entry HP Key #vm.nil X))
-                         (table.count-> (table.make (value.ptr D)) (wrap+ (data.get D #table.count) 4))
+                        (< (shr (table.count T) 2) N)
+                        (= (bit-and (vm.load P 0) #value.vm-shared) 0)
+                        (not (storage.contains? State #space.objects P)))
+                     (do (vm.store P Slot (entry HP Key #vm.nil X))
+                         (table.count-> T (wrap+ (table.count T) 4))
                          HP)
                    true 0)))))
 
 \\ A lookup cannot move the key. Walk collisions without publishing a
 \\ primitive frame. Retry through the checked path for errors.
-(define read {usize --> value --> value --> value}
-  _ _ #vm.nil -> #vm.nil
-  VM Key X ->
+\\ H is zero for general equality. Otherwise it holds the header of
+\\ a string. Only the sharing bit can differ for equal strings.
+(define read {usize --> value --> value --> usize --> value}
+  _ _ #vm.nil _ -> #vm.nil
+  VM Key X H ->
     (if (= (value.tag X) #tag.pair)
         (let E (vm.load (wrap- X #tag.pair) 0)
           (if (= (value.tag E) #tag.pair)
               (let K (vm.load (wrap- E #tag.pair) 0)
                 (cases (= Key K) E
-                       (= (bit-and (bit-or Key K) 1) 0) (read VM Key (vm.load (wrap- X #tag.pair) 1))
+                       (> H 0)
+                         (if (and (= (value.tag K) #tag.object)
+                                  (= (bit-or H #value.vm-shared)
+                                     (bit-or (vm.load (wrap- K #tag.object) 0) #value.vm-shared))
+                                  (data.word-equal? (wrap- Key #tag.object) (wrap- K #tag.object)
+                                                    (shr (wrap+ (value.size H) 7) 3)))
+                             E (read VM Key (vm.load (wrap- X #tag.pair) 1) H))
+                       (= (bit-and (bit-or Key K) 1) 0) (read VM Key (vm.load (wrap- X #tag.pair) 1) H)
                        true (let Same (data.compare-values Key K VM 0)
                               (cases (= Same #vm.true) E
-                                     (= Same #vm.false) (read VM Key (vm.load (wrap- X #tag.pair) 1))
+                                     (= Same #vm.false) (read VM Key (vm.load (wrap- X #tag.pair) 1) H)
                                      true 0))))
               0))
         0))

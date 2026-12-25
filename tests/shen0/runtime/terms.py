@@ -113,11 +113,33 @@ def cases():
                   _ (shen-jit.dict-find D K)
                [(trap-error (shen-jit.dict-put D K 2) (/. E blocked))
                 (shen-jit.dict-find D K)])"""
+    # Comparing equal short strings uses the register that held the
+    # entry address. The write check must still protect that entry.
+    yield """(let K (isolate.share (cn "abc" "def")) X (isolate.share [[K | 1]])
+                  Q (isolate.share (cn "abcd" "ef"))
+                  D (absvector 3) _ (address-> D 1 1) _ (address-> D 2 (shen-jit.filled-vector 1 X))
+                  _ (shen-jit.dict-find D Q)
+               [(shen-jit.same? Q K) (trap-error (shen-jit.dict-put D Q 2) (/. E blocked))
+                (shen.<-dict D K)])"""
     # A mutable dictionary may contain an entry in permanent storage.
     yield """(let X (isolate.share [[a | 1]])
                   D (absvector 3) _ (address-> D 1 1) _ (address-> D 2 (shen-jit.filled-vector 1 X))
                [(trap-error (shen-jit.dict-put D a 2) (/. E blocked))
                 (shen-jit.dict-find D a)])"""
+    # Growth would relink a shared cell or a private cell with a
+    # shared entry. Reject either before changing the table.
+    for chain in ('(isolate.share [[a | 1]])', '[(isolate.share [a | 1])]'):
+        yield f"""(let X {chain}
+                       D (absvector 3) _ (address-> D 1 1) _ (address-> D 2 (shen-jit.filled-vector 1 X))
+                    [(trap-error (shen-jit.dict-put D b 2) (/. E blocked))
+                     (shen.dict-count D) (shen-jit.dict-find D a) (shen-jit.dict-find D b)])"""
+    # Zero hashes to the first bucket. Growth must validate the other
+    # bucket too, before installing the new key.
+    for bad in ('broken', '[broken]'):
+        yield f"""(let B (shen-jit.filled-vector 2 []) _ (address-> B 1 {bad})
+                       D (shen-jit.absvector3 dictionary 2 B)
+                    [(trap-error (shen-jit.dict-put D 0 2) (/. E blocked))
+                     (shen.dict-count D) (shen-jit.dict-find D 0)])"""
     # A match deeper in the same bucket still updates the old entry.
     yield """(let D (absvector 3) _ (address-> D 1 2)
                   _ (address-> D 2 (shen-jit.filled-vector 1 [[b | 1] [a | 2]]))

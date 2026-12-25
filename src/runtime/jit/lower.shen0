@@ -940,9 +940,8 @@
 \\ R2 is either a short string or a symbol. Distinct symbols miss.
 \\ For a string, compare the complete header before its padded word.
 \\ Keep the tagged entry in R0 and both retry arguments intact.
-(define same-key {(handle build) --> boolean --> usize}
-  E true -> (emit.ne E #r.r4 #r.r2)
-  E false ->
+(define same-key {(handle build) --> usize}
+  E ->
     (let Same (emit.eq E #r.r4 #r.r2)
          Symbol (encoder.op E #machine.bits-clear #r.r2 1 0)
          Other (untag E #r.r3 #r.r4 #tag.object)
@@ -1006,9 +1005,11 @@
          _ (emit.load E #r.r0 #r.r3 0)
          Pair (untag E #r.r3 #r.r0 #tag.pair)
          _ (emit.load E #r.r4 #r.r3 0)
-         Other (same-key E Write)
+         Other (same-key E)
+         \\ Comparing distinct strings uses R3. Recover the entry for the write check.
          ReadOnly (if Write
-                      (do (vm E #r.r4 (wrap+ #state.bases #space.objects))
+                      (do (emit.offset E #r.r3 #r.r0 (wrap- 0 #tag.pair))
+                          (vm E #r.r4 (wrap+ #state.bases #space.objects))
                           (encoder.op E #machine.sub #r.r3 #r.r3 #r.r4)
                           (vm E #r.r4 (wrap+ #state.bases #space.count #space.objects))
                           (emit.shift-left E #r.r4 #r.r4 3)
@@ -1038,9 +1039,10 @@
          _ (if Write
                (do (operand E #r.r1 (vm.load P 4))
                    (emit.mov E #r.r3 #r.hp))
-               (emit.imm E #r.r3 0))
+               (usize.of 0))
          _ (scalar.save E true)
-         _ (encoder.op E #machine.call4 (ffi.callback (fn dict.probe)) 0 0)
+         _ (if Write (encoder.op E #machine.call4 (ffi.callback (fn dict.probe)) 0 0)
+                     (encoder.op E #machine.call3 (ffi.callback (fn dict.lookup)) 0 0))
          _ (scalar.save E false)
          _ (reload E)
          Miss (emit.eq-imm E #r.r0 0)
