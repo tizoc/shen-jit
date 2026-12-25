@@ -54,7 +54,7 @@ def origins(root):
   {borrows X Y}
   P Q F -> (pick Q P (not F))))"""
     check(root, program(scoped, use))
-    check(root, program(scoped, use.replace("length V", "length X")), b"unproved")
+    check(root, program(scoped, use.replace("length V", "length X")), b"guarded for another range")
     check(root, program(scoped, """(let V (let X (stack-bytes 1)
         (views.choose X (bytes "") false)) 42)"""), b"stack view cannot leave")
     check(root, program(pick, """(let A (bytes "*") V (pick A A false)

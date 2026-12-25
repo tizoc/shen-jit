@@ -1161,3 +1161,31 @@ arguments at calls. A guard on one candidate failed to justify access
 through a choice of two different views, as required. Passing the same
 view twice preserved its bounds. Static loans survive a scratch scope
 without claiming that two different static arrays are disjoint.
+
+## Guard unsigned divisors in Shen/0 (2026-12-25)
+
+An immutable binding can supply a divisor after a guard excludes zero.
+Use the direct proof function with a distinct nonzero goal. Reusing the
+length fact would also allow an unchecked increment at the largest
+unsigned value. Exercise all five unsigned types with high-bit operands,
+aliases and rebinding. Leave signed division restricted because a
+nonzero divisor alone does not exclude minimum divided by minus one.
+For a failed access, consult the facts on the error path to distinguish
+a missing guard from a guard on another range.
+
+The first clients are the bound on byte keys and the dictionary hash.
+The former already checks for zero, and the latter can take one unsigned
+remainder instead of splitting the hash across two signed remainders.
+On 2026-12-25 on an Apple M3 Max, compared stripped builder reports
+with the direct checker before named headers, using a shared source ID.
+Code shrank by 124 bytes on macOS and Linux ARM64, and by 39 bytes on
+Linux and Windows x86-64.
+File sizes stayed fixed by padding. All 20 runtime images were identical
+before changing these clients. The two primitives and shared properties
+passed 2,648,455 differential checks including the C reference.
+
+On the same machine, ten alternating pairs of fresh macOS builder
+compilations with the same host and SMT took a median 625 ms of CPU
+time before these changes and 628 ms after, including the two changed
+clients. The median paired change was +0.8%. This is a rough check
+under some background load, too close to establish a speed difference.

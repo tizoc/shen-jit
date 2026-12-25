@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Shen/0 accepts unsigned division and remainder guarded against zero.
+  An index check on the wrong view now gets a specific diagnostic.
 - Shen/0 now declares borrowed results inside `define`. Label the
   lending argument, for example `B : (slice u8)`, and put `{borrows B}`
   after the signature. This replaces the separate positional declaration.

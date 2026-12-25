@@ -449,9 +449,12 @@ of a stronger type.
 - Reinterpretation (`u32.bits-i32`), widening (`u64.from-u32`) and
   truncation (`u8.truncate-u32`) are distinct explicit conversions.
   No automatic mixed-width promotion.
-- Current limits for ordinary integers include literal, in-range shift
-  counts and nonzero literal divisors for `quot` and `rem`. Division by
-  minus one also needs evidence the quotient fits. Narrow rotations
+- Ordinary shifts require literal, in-range counts. For unsigned `quot`
+  and `rem`, use a nonzero constant or a local proved nonzero, as in
+  `(if (= D 0) 0 (quot N D))`. A guard such as `(> D 0)` also works.
+  An alias keeps the proof. Rebinding D to an unrelated value loses it.
+  Signed divisors must be nonzero literals. Division by minus one also
+  needs evidence the quotient fits. Narrow rotations
   are unavailable. Consult the [operation table](compiler/integer.shen)
   for word-specific signed and unsigned comparisons and shift forms.
 - `i64.checked-quot` and `i64.checked-rem` accept a computed i64

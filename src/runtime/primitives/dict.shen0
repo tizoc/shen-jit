@@ -125,18 +125,14 @@
                 (list H (state.base VM) X 112 255)
                 (do (hash-state.budget-> H 256) (value H VM X)))))
 
-\\ Unsigned remainder via two signed operations. Twice the first
-\\ remainder plus one is still less than twice a positive fixnum.
 (define hash {(handle state) --> value --> value --> fixed}
   VM X Bound ->
-    (if (and (value.fix? Bound) (> (value.fixval Bound) 0))
-        (let Hash (word VM X)
-             Divisor (value.fixval Bound)
-             Half (i64.checked-rem (i64.bits-usize (shr Hash 1)) Divisor)
-             Full (bit-or (shl Half 1) (bit-and (i64.bits-usize Hash) 1))
-             V (usize.bits-i64 (i64.checked-rem Full Divisor))
-          (if (= V 0) 4 (shl V 2)))
-        (message.message VM (bytes "hash: ") Bound (bytes " is not a valid bound"))))
+    (let D (if (and (value.fix? Bound) (> (value.fixval Bound) 0))
+               (shr Bound 2) (usize.of 0))
+      (if (= D 0)
+          (message.message VM (bytes "hash: ") Bound (bytes " is not a valid bound"))
+          (let V (rem (word VM X) D)
+            (if (= V 0) 4 (shl V 2))))))
 
 \\ As in dict.c, the count and bucket shape matter, the tag is optional.
 (layout table words (count 2) buckets)
