@@ -1105,3 +1105,47 @@ calculation. Six error cases check the byte range, including a bad
 getter inside a setter. With the same host, image ID and `--smt`, all
 twelve stripped builder and runner images matched the versions before
 both handle-field follow-ups.
+
+## Keep trap locations outside expressions (2026-12-25, Apple M3 Max, macOS arm64)
+
+Wrapping checked expressions hid nested sums from SMT and byte maps
+from the inliner. Keep sites by node identity instead. Copy them across
+inlining and folding. The first trial missed folding and lost two
+messages in the guarded builder. Comparing the ranges also caught a
+nested product reported at the enclosing subtraction.
+
+Against main before the Win64 fix, with host and image ID fixed, all twelve ordinary
+images matched byte for byte. With both debug options the four builders
+kept every message and range, 86 on Windows and 84 elsewhere. Aligning
+the Win64 stack before the diagnostic write took the PE from 385,024
+to 389,120 bytes. The other three sizes held. Two proved sums and a
+specialized byte map now give identical stripped images with diagnostics
+on and off.
+
+## Bound guarded reservations (2026-12-25, Apple M3 Max, macOS arm64)
+
+Check the payload plus header for wrap before rounding. At most
+2^61 minus 16,384 words leave room for a whole 64 KiB guard and a
+representable byte count. A larger request returns zero. Free uses
+the original count of a successful reservation. Word alignment still
+puts the first illegal word in the guard even for odd capacities.
+
+Compared with the preceding side-table build, this removed eight
+overflow diagnostics on every target with both debug options. The
+Windows builder returned to 385,024 bytes. The other sizes held.
+The native heap probe rejected three oversized requests and still
+faulted at the first out-of-bounds word in both allocation paths.
+
+## Read trap locations directly (2026-12-25, Apple M3 Max, macOS arm64)
+
+The byte offsets in the original diagnostic required opening the file
+to locate a failed check. Index line starts lazily from the bytes the
+reader saw. Host macros discard child positions, so keep the file for
+the invocation range too. Before the guarded reservation fix, three of 84
+checks in the macOS builder needed this fallback. All 84 then had
+one-based lines and byte columns. The regression distinguishes two
+identical expressions in one inlined function with CRLF line endings.
+
+Exercise both debug options during CI's GC stress step, after packaging
+and the differential tests. Keep the static Linux x86-64 stress run
+on the ordinary profile for comparison.

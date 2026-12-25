@@ -175,6 +175,8 @@
                    skip
                    (error "residual function result ~S" Out))
              Key [F In Target]
+             _ (if (element? Key (instances.keys (program.registry Program))) skip
+                    (track-sites (checker.trace Ctx) Key Site Form))
              _ (require-instance Key In Out Target Capture [T --> [Fun --> R]] Form Ctx)
              Args [[(kind In) E] | (context-argument Capture)]
              _ (record-edge Key Args Scope Caller)

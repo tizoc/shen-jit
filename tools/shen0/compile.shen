@@ -43,6 +43,6 @@
     (do (load-module "arm.shenmod") (load-module "macos.shenmod")
         (build Source Dest Options (/. Forms (mac.build-forms Forms Options))))
   [Target Source _] _ -> (error "~A: unsupported target ~A" Source Target)
-  _ _ -> (error "usage: shen-jit script tools/shen0/compile.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] TARGET SOURCE OUTPUT"))
+  _ _ -> (error "usage: shen-jit script tools/shen0/compile.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] [--diagnose-traps] TARGET SOURCE OUTPUT"))
 
 (command (tl (value *argv*)) []))

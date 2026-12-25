@@ -39,6 +39,11 @@ with rigid parameters and repeats the traversal for concrete instances.
 It leaves the host's inference state alone.
 Mutable records and word layouts can store handles. Their accessors
 check the layout identity before lowering the handle to one machine word.
+With `--diagnose-traps`, the compiler records source ranges during checking
+in a separate table. Inlining and folding preserve the range of each
+check without changing the expressions seen by the prover. Failed checks
+branch to code that writes the reason, function, path, line and byte
+column to standard error and traps.
 The [offline kit](building.md#offline-recovery-from-source) builds this host
 from Scheme sources with Chez and regenerates stage 0. The ordinary
 source archive carries stage 0 and uses a supplied host. Both runtimes

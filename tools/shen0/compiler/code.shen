@@ -2,7 +2,7 @@
 \\ data. Group names by operation so a new instruction has one home.
 (shen.x.namespace shen0.instructions
   (externals
-    [i8 u8 i16 u16 float pair tagged
+    [diagnose halt i8 u8 i16 u16 float pair tagged
      literal wide variant tag project second join convert
      i64 checked-add checked-sub checked-mul checked-quot checked-rem overflow binary add sub mul quot rem band bor bxor mask shift shl shr sar rotl rotr
      fl+ fl* fl- fl/ fl< compare eq lt le gt ge zero nonzero adjust
@@ -26,8 +26,8 @@
   (import struct defstruct)
   (use shen-jit)
   (use module)
-  (externals [*argv* shen0.proof.safe?])
-  (export certified? code code-in code.buffer code-space emit load-module next patched position reserve smt
+  (externals [hole jump *argv* shen0.proof.safe?])
+  (export code.message code.message-> code.failures code.failures-> defer-trap certified? code code-in code.buffer code-space emit load-module next patched position reserve smt
           code.imports code.imports-> code.targets code.targets-> code.literals code.literals-> code.layout code.layout->
           code.writable code.writable-> code.verifier-> code.verifier
           code.loop-depth code.loop-depth-> code.invariants code.invariants->
@@ -65,6 +65,8 @@
   (mutable cursor-depth)
   (mutable returns)
   (mutable fast)
+  (mutable message)
+  (mutable failures)
   (mutable invariants))
 
 (define code
@@ -86,6 +88,7 @@
            cursor-depth <- 0
            returns <- []
            fast <- []
+           message <- [] failures <- []
            invariants <- []))
 
 (define position Code -> (code.position Code))
@@ -120,6 +123,14 @@
 
 (define emit
   C Op -> (let Emit (code.encoder C) (Emit C Op)))
+
+\\ The fault path never returns. Keep the branches local to the code
+\\ buffer until the final branch widths and instruction offsets are known.
+(define defer-trap
+  C Reason ->
+    (let At (emit C [hole jump])
+         Text (make-string "Shen/0 trap: ~A in ~Ac#10;" Reason (code.message C))
+      (code.failures-> C [[At Text] | (code.failures C)])))
 
 \\ Optional per-image proof procedure. A failed or inconclusive query
 \\ must always leave the original guarded operation available.

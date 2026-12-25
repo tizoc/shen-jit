@@ -17,6 +17,11 @@ build/shen0-jit eval -e '(+ 20 22)'
 build/shen0-jit repl
 ```
 
+Use `make DIAGNOSE_TRAPS=1` to build the launcher and runner with
+[diagnosed Shen/0 checks](../../tools/shen0/spec.md). Run `make` again
+to return to an ordinary build. CI enables both debug options for GC
+stress except on static Linux x86-64, which exercises the ordinary build.
+
 For independent recovery run `make deps-scheme` and `make bootstrap-scheme`.
 After fetching both sets of dependencies, `make check-bootstrap-independent`
 compares five generations built from source. In a source archive use `make deps-seed` to fetch the compiler host.

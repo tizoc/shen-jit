@@ -1,6 +1,6 @@
 (shen.x.namespace shen0.allocate
   (import struct defstruct)
-  (import shen0 emit code-in code.buffer next code.imports code.imports-> position reserve code.targets code.targets->
+  (import shen0 code.message code.message-> code.failures code.failures-> emit code-in code.buffer next code.imports code.imports-> position reserve code.targets code.targets->
                 code.literals code.literals-> code.writable code.writable->
                 code.verifier code.verifier->
                 code.loop-depth code.loop-depth-> code.cursor-depth code.cursor-depth->
@@ -67,10 +67,12 @@
   C Ops Labels P N true -> (play C Ops Labels [] P N)
   C Ops Labels P N false ->
     (let Start (position C)
+         Failures (code.failures C)
          Imports (code.imports C)
          _ (play C Ops Labels [] P N)
       (if (shorten C Ops Labels false)
-          (do (next C Start) (code.imports-> C Imports) (play C Ops Labels [] P N))
+          (do (next C Start) (code.imports-> C Imports) (code.failures-> C Failures)
+              (play C Ops Labels [] P N))
           skip)))
 
 (define shorten
@@ -108,8 +110,17 @@
   _ Tape G Op ->
     (let I (reserve G 1)
          Entry (annotate Tape I Op)
+         Entry (if (and (not (= (code.message G) [])) (guarded? Op))
+                   [diagnose (code.message G) Entry] Entry)
          _ (tape.ops-> Tape [[I Entry] | (tape.ops Tape)])
       I))
+
+(define guarded?
+  [binary _ Op] -> (element? Op [checked-add checked-sub checked-mul checked-quot checked-rem])
+  [check-array _] -> true
+  [load-le _] -> true
+  check-index -> true
+  _ -> false)
 
 (define annotate
   Tape I [v-def D] ->
@@ -441,6 +452,8 @@
       (play C Rest Labels Next P N)))
 
 (define issue
+  C [diagnose Site Op] _ Removed _ _ ->
+    (do (code.message-> C Site) (emit C Op) (code.message-> C []) Removed)
   \\ Guest code can overwrite even the registers held by our callers.
   C sys.invoke _ Removed _ _ ->
     (let Pools (emit C registers)

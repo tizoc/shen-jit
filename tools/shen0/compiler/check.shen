@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (externals [handle vm.load vm.store jump-table dispatch sub ref bound arena arena-record arena-words arena-space sys.room sys.take stack-record read-field write-field field-index
-              add checked-add checked-sub checked-mul
+              add checked-add checked-sub checked-mul checked-quot checked-rem
               address array array-view at at-i32 at-usize binary bor branch bxor byte-array bytes construct
               convert eq err fetch ffi ffi.callback first fl* fl+ fl- fl/ fl< fl> float fn-i32 functions halves i32 i64
               inc indirect install into invert known le linux literal local lt main ok pair pre.bind
@@ -9,7 +9,7 @@
               read-le16 read-le32 read-le64 load-le quot read-only readable rem result.t rotl rotr scratch second seq
               sequence shl shr size skip sle slice slt span stack-bytes stack-i32 store sys sys.boot sys.interrupt
               sys.restorer sys.sample sys.worker tag tagged u32 u8 usize usize.inc variant wide word word.t write write-bytes])
-  (export check-bodies-with select-program check-library edges prepare-plain public-form source-name
+  (export diagnosed function-site site-subst trap-site inherit-site check-bodies-with select-program check-library edges prepare-plain public-form source-name
           expand-space body-events entry-keys call-info)
 
 \\ Independently check representations before any native lowering.
@@ -250,6 +250,7 @@
          Outer (trace.expression Trace)
          _ (trace.expression-> Trace E)
          R (infer E Want Env Ctx)
+         _ (if (= (trace.sites Trace) []) skip (remember Trace (nth 2 R)))
          _ (trace.expression-> Trace Outer)
       R) where (cons? E)
   E Want Env Ctx -> (infer E Want Env Ctx))
@@ -558,6 +559,76 @@
   [[dispatch | _]] _ -> (error "expected unary table body")
   _ D -> D)
 
+\\ Equal expressions can occur at different offsets. The dictionary
+\\ groups equal trees, but only the very same node owns a location.
+(set *trap-sites* [])
+
+(define track-sites
+  Trace F Site Form ->
+    (if (= (value *trap-sites*) []) skip (trace.sites-> Trace [F Site Form])))
+
+(define checked-site?
+  [binary _ Op _ _] -> (element? Op [checked-add checked-sub checked-mul checked-quot checked-rem])
+  [field-index | _] -> true
+  [fetch _ _ _] -> true
+  [store _ _ _ _] -> true
+  [Op | _] -> (or (element? Op [at at-i32 at-usize load-le]) (put? Op))
+  _ -> false)
+
+(define remember
+  Trace [read-field _ Base] -> (remember Trace Base) where (= (hd Base) field-index)
+  Trace [write-field _ Base _] -> (remember Trace Base) where (= (hd Base) field-index)
+  Trace E ->
+    (let Info (trace.sites Trace)
+         Site (nth 2 Info)
+         At (blame Site (nth 3 Info) Trace)
+         File (trap-file (value *trap-sites*) Site)
+      (save-site E (make-string "~A at ~A" (hd Info) (trap-location At File)))) where (checked-site? E)
+  _ _ -> skip)
+
+(define bucket
+  E -> (let Hit (shen-jit.dict-find (value *trap-sites*) E)
+         (if (cons? Hit) (tl Hit) [])))
+
+(define save-site
+  E At -> (shen.dict-> (value *trap-sites*) E [[E At] | (bucket E)]))
+
+(define source-of
+  E [[Node At] | Rest] -> (if (shen-jit.same? E Node) At (source-of E Rest))
+  _ [] -> [])
+
+\\ Generated checks without a reader node still name their function.
+(define function-site
+  F -> (if (= (value *trap-sites*) []) [] (make-string "~A at <generated>" F)))
+
+(define trap-site
+  E -> (source-of E (bucket E)) where (and (not (= (value *trap-sites*) [])) (checked-site? E))
+  _ -> [])
+
+(define inherit-site
+  Old New -> (let At (trap-site Old)
+               (if (= At []) New (do (save-site New At) New))))
+
+\\ Substitution rebuilds the enclosing nodes. Carry the location of
+\\ each rebuilt check, leaving the replacement's own sites alone.
+(define site-subst
+  New Old E -> (subst New Old E) where (= (value *trap-sites*) [])
+  New Old E -> New where (= Old E)
+  New Old E -> (inherit-site E (map (site-subst New Old) E)) where (cons? E)
+  _ _ E -> E)
+
+(define diagnosed
+  Options Forms Work ->
+    (let Old (value *trap-sites*)
+         Table (shen.dict 1024)
+         _ (map (remember-file Table) Forms)
+         _ (set *trap-sites* Table)
+         Result (trap-error (thaw Work)
+                  (/. E (do (set *trap-sites* Old) (simple-error (error-to-string E)))))
+         _ (set *trap-sites* Old)
+      Result) where (element? "--diagnose-traps" Options)
+  _ _ Work -> (thaw Work))
+
 (define checked
   [F _ _ Site _ [sequence Rows]] P ->
     (trap-error (sequence-loop F Rows (program.proofs P))
@@ -565,6 +636,7 @@
   [F N Sig Site Form | Info] Program ->
     (let Ctx (checking Program)
          Trace (checker.trace Ctx)
+         _ (track-sites Trace F Site Form)
       (trap-error
         (let Input (normal Sig Form (program.values Program) Trace)
           (dispatch-body Info (check-function [F N Sig Site Input] Ctx)))

@@ -5,7 +5,40 @@
 
 \\ Byte offsets are zero-based, with an exclusive end. Walk the reader
 \\ tree only for a failure. Equal subexpressions can have different sites.
-(defstruct source-tree node size)
+(defstruct source-file size bytes (mutable starts))
+(defstruct source-tree node file)
+
+\\ Build the line index only when formatting a trap. Use the bytes the
+\\ reader saw, including any skipped comments and carriage returns.
+(define line-starts
+  [] _ Acc -> (reverse Acc)
+  [10 | Rest] I Acc -> (line-starts Rest (+ I 1) [(+ I 1) | Acc])
+  [_ | Rest] I Acc -> (line-starts Rest (+ I 1) Acc))
+
+(define line-column
+  [Start Next | Rest] Offset Line ->
+    (line-column [Next | Rest] Offset (+ Line 1)) where (<= Next Offset)
+  [Start | _] Offset Line -> (make-string "~A:~A" Line (+ 1 (- Offset Start))))
+
+\\ A host macro drops child nodes but keeps the range of its invocation.
+(define remember-file
+  Table [[Path _ _ _ Reader] _] -> (shen.dict-> Table Path (source-tree.file Reader))
+  _ _ -> [])
+
+(define trap-file
+  _ [_ _ _ _ Reader] -> (source-tree.file Reader)
+  Table [Path | _] -> (let Hit (shen-jit.dict-find Table Path) (if (cons? Hit) (tl Hit) []))
+  _ [] -> [])
+
+(define trap-location
+  [Path _ Offset _ | _] File ->
+    (let _ (if (= (source-file.starts File) [])
+               (source-file.starts-> File (line-starts (source-file.bytes File) 0 [0]))
+               [])
+      (make-string "~A:~A" Path (line-column (source-file.starts File) Offset 1)))
+    where (and (number? Offset) (not (= File [])))
+  [Path N | _] _ -> (make-string "~A (form ~A)" Path N)
+  _ _ -> "<generated>")
 
 (define range
   [From To | _] Size -> [(- Size (length From)) (- Size (length To))])
@@ -28,7 +61,7 @@
 
 (define at-node
   [Path N _ _ Reader] [From To | _] ->
-    [Path N | (range [From To] (source-tree.size Reader))] where (cons? From)
+    [Path N | (range [From To] (source-file.size (source-tree.file Reader)))] where (cons? From)
   Site _ -> (site Site))
 
 \\ Each definition and each specialization gets its own trace. Keep
@@ -37,10 +70,11 @@
 (defstruct trace
   (mutable expression)
   (mutable rewrites)
-  (mutable caller))
+  (mutable caller)
+  (mutable sites))
 
 (define trace
-  -> (:trace expression <- [] rewrites <- [] caller <- []))
+  -> (:trace expression <- [] rewrites <- [] caller <- [] sites <- []))
 
 (define rewrite
   T Old Work ->

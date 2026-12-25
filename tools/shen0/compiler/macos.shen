@@ -25,7 +25,7 @@
       (core.patched C Success 4 (machine.arm-bcond (core.code.buffer C) Success 1 (- (core.position C) Success)))))
 
 (define emit
-  C [write Fd] ->
+  C [write Fd | _] ->
     (do (insn C 2847869921)  \\ stp x1,x2,[sp,#-16]! (short-write loop)
         (core.next C (machine.arm-movz (core.code.buffer C) (core.position C) 0 Fd))
         (call-io C "_write" false)
@@ -110,9 +110,13 @@
 
 (define build-forms
   Forms Options ->
+    (core.diagnosed Options Forms (freeze (build-image Forms Options))))
+
+(define build-image
+  Forms Options ->
     (let Code (core.smt (core.code (function emit)) (element? "--smt" Options))
-         Prepared (prepare Forms (element? "--unsafe" Options))
-         Selected (core.select-program Prepared (element? "--keep-unused" Options))
+         Selected (core.select-program (prepare Forms (element? "--unsafe" Options))
+                    (element? "--keep-unused" Options))
          Entry (program Code (hd Selected) (nth 2 Selected))
          Imports (core.code.imports Code)
          Bare (make-image Code (hd Entry) Imports)
@@ -126,4 +130,4 @@
     (command Rest [Option | Options])
     where (core.option? Option Options)
   [Source Dest] Options -> (core.write-image Dest (build Source Options))
-  _ _ -> (error "usage: shen-jit script tools/shen0/macos.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] SOURCE OUTPUT")))
+  _ _ -> (error "usage: shen-jit script tools/shen0/macos.shen [--smt] [--program] [--unsafe] [--report] [--keep-unused] [--strip] [--diagnose-traps] SOURCE OUTPUT")))

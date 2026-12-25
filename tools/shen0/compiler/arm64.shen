@@ -60,13 +60,23 @@
          R (if (= Zeros 0) 0 (- Width Zeros))
       (shift-word Base Width R (- (mask-top N) Zeros))))
 
+(define arm-fail
+  C Reason -> (if (= (core.code.message C) [])
+                  (instruction C branch-le 4 3558866944)
+                  (core.defer-trap C Reason)))
+
+\\ Replace the shared encoder's final BRK with a branch of the same size.
+(define arm-bounds
+  C -> (if (= (core.code.message C) []) skip
+           (do (core.next C (- (core.position C) 4)) (core.defer-trap C "index out of bounds"))))
+
 (define arm-narrow-check
   C T ->
     (let Ext (cases (= T i8) 318774274 (= T u8) 1392516098 (= T i16) 318782466 true 1392524290)
       (do (instruction C branch-le 4 Ext)        \\ sxt/uxt w2,w0
           (instruction C branch-le 4 1795162207) \\ cmp w2,w0
           (instruction C branch-le 4 1409286208) \\ b.eq +8
-          (instruction C branch-le 4 3558866944)))) \\ brk #0
+          (arm-fail C "integer overflow")))) \\ brk #0
 
 (define arm-checked
   C T Op ->
@@ -77,12 +87,12 @@
     (let Wide (if (= (core.bits T) 64) 1 0)
       (do (instruction C arm-sized Wide 721420320)                                \\ adds w0/x0,w1/x1,w0/x0
           (instruction C branch-le 4 (if (core.signed? T) 1409286215 1409286211)) \\ b.vc / b.cc +8
-          (instruction C branch-le 4 3558866944)))                                \\ brk #0
+          (arm-fail C "integer overflow")))                                \\ brk #0
   C T checked-sub ->
     (let Wide (if (= (core.bits T) 64) 1 0)
       (do (instruction C arm-sized Wide 1795162144)                               \\ subs w0/x0,w1/x1,w0/x0
           (instruction C branch-le 4 (if (core.signed? T) 1409286215 1409286210)) \\ b.vc / b.cs +8
-          (instruction C branch-le 4 3558866944)))                                \\ brk #0
+          (arm-fail C "integer overflow")))                                \\ brk #0
   C T checked-mul ->
     (cases (= (core.bits T) 32)
              (if (core.signed? T)
@@ -90,23 +100,23 @@
                      (instruction C branch-le 4 704775136)   \\ mov w0,w2
                      (instruction C branch-le 4 3944792159)  \\ cmp x2,w0,sxtw
                      (instruction C branch-le 4 1409286208)  \\ b.eq +8
-                     (instruction C branch-le 4 3558866944)) \\ brk #0
+                     (arm-fail C "integer overflow")) \\ brk #0
                  (do (instruction C branch-le 4 2610986018)  \\ umull x2,w1,w0
                      (instruction C branch-le 4 704775136)   \\ mov w0,w2
                      (instruction C branch-le 4 3942645855)  \\ cmp x2,x0
                      (instruction C branch-le 4 1409286208)  \\ b.eq +8
-                     (instruction C branch-le 4 3558866944)))
+                     (arm-fail C "integer overflow")))
            (core.signed? T)
              (do (instruction C branch-le 4 2604694562)      \\ smulh x2,x1,x0
                  (instruction C arm-mul 1)                   \\ mul x0,x1,x0
                  (instruction C branch-le 4 3951098975)      \\ cmp x2,x0,asr #63
                  (instruction C branch-le 4 1409286208)      \\ b.eq +8
-                 (instruction C branch-le 4 3558866944))     \\ brk #0
+                 (arm-fail C "integer overflow"))     \\ brk #0
            true
              (do (instruction C branch-le 4 2613083170)      \\ umulh x2,x1,x0
                  (instruction C arm-mul 1)                   \\ mul x0,x1,x0
                  (instruction C branch-le 4 3019898946)      \\ cbz x2,+8
-                 (instruction C branch-le 4 3558866944))))   \\ brk #0
+                 (arm-fail C "integer overflow"))))   \\ brk #0
 
 (define arm-op
   C Op Signed Width ->
@@ -115,12 +125,12 @@
     where (element? Op [eq lt le gt ge])
   C Op Signed Width ->
     (do (instruction C branch-le 4 3036676160)  \\ cbnz x0,+8
-        (instruction C branch-le 4 3558866944)  \\ brk #0
+        (arm-fail C "division by zero")  \\ brk #0
         (instruction C branch-le 4 2969568287)  \\ cmn x0,#1
         (instruction C branch-le 4 1409286273)  \\ b.ne done
         (instruction C branch-le 4 3942712290)  \\ negs x2,x1
         (instruction C branch-le 4 1409286215)  \\ b.vc done
-        (instruction C branch-le 4 3558866944)  \\ brk #0
+        (arm-fail C "division overflow")  \\ brk #0
         (arm-op C (if (= Op checked-rem) rem quot) Signed Width))
     where (element? Op [checked-quot checked-rem])
   C rem Signed Width ->
@@ -213,6 +223,7 @@
   [mask A M] -> (+ (arm-logical i64 band M) 1610612767 (* A 32)))
 
 (define arm64
+  C halt -> (instruction C branch-le 4 3558866944)
   C [direct literal D N] -> (instruction C arm-movz D N)
   \\ Carry the register and width to patch time. A short-circuit
   \\ branch can take either sense. Preserve the full imm19 reach.
@@ -344,7 +355,7 @@
                                  (* 32 (field-base Base)) (* At (/ 1024 W))))
   C [field-index W] -> (instruction C branch-le 4 (+ 2332033056 (cases (= W 1) 0 (= W 4) 2048 true 3072)))
   C [scratch N] -> (do (instruction C arm-sp) (instruction C arm-movz 2 N))
-  C check-index -> (instruction C arm-check-index)
+  C check-index -> (do (instruction C arm-check-index) (arm-bounds C))
   C keep-left -> (instruction C arm-keep-left)
   C keep-word -> (instruction C arm-keep-word)
   \\ Pop base and length. Subtracting the byte offset must not borrow,
@@ -354,7 +365,7 @@
         (instruction C branch-le 4 3942645826)              \\ subs x2,x2,x0
         (instruction C branch-le 4 (+ 4198508608 (* K 65536)))  \\ ccmp x2,#K,#0,hs
         (instruction C branch-le 4 1409286210)              \\ b.hs +8
-        (instruction C branch-le 4 3558866944)              \\ brk
+        (arm-fail C "byte range out of bounds")              \\ brk
         (instruction C branch-le 4 (cases (= K 2) 2019584032 (= K 4) 3093325856 (= K 8) 4167067680)))
   C [store-le N] -> (instruction C arm-store-le N)
   C [project K] -> (do (instruction C branch-le 4 889192515) (instruction C arm-movz 0 K))  \\ cbnz w3,+8
@@ -419,7 +430,7 @@
   C [binary T Op] ->
     (do (arm-op C Op (core.signed? T) (if (= (core.bits T) 64) 1 0))
         (arm-narrow C T))
-  C [check-array N] -> (instruction C arm-check-array N)
+  C [check-array N] -> (do (instruction C arm-check-array N) (arm-bounds C))
   C fetch-indexed -> (instruction C arm-fetch-indexed)
   C store-indexed -> (instruction C arm-store-indexed)
   C fetch -> (instruction C arm-fetch)
@@ -463,7 +474,7 @@
                       (if (= T pair) (instruction C arm-load-second I) skip))
   C [count N] -> (instruction C arm-movz 2 N) where (< N 65536)
   C [count N] -> (do (immediate C 0 N) (instruction C arm-to-x2))
-  C [write Fd] -> (do (instruction C arm-movz 0 Fd)
+  C [write Fd | _] -> (do (instruction C arm-movz 0 Fd)
                       (instruction C arm-movz 8 64) (instruction C arm-svc))
   C [hole [jt-range T Last]] ->
     (let W (if (= (core.bits T) 64) 2147483648 0)

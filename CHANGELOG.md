@@ -9,6 +9,10 @@ All notable changes to this project are documented in this file. The format is b
 
 - Shen/0 mutable records and word layouts can hold typed handles to
   word layouts. Accessors check the layout and use one word of storage.
+
+- Shen/0 executables can print a failing check with its file, line and byte column
+  with `--diagnose-traps`. Use `make DIAGNOSE_TRAPS=1` for the runtime.
+
 - Shen/0 checks template bodies against the declared types before
   specialization. Arithmetic and equality on an unconstrained parameter
   now fail even if every caller supplies integers. Declare the integer
