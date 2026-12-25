@@ -1039,3 +1039,31 @@ takes 2 to 3 ns and the suite 164 ms, 1.09 times 0.21's.
 In samples, what is left of the suite's difference is 3 ms in compiling, 3 in
 installing code, and the rest mostly in primitives called through the
 dispatcher and in looking symbols up.
+
+## Relocating the bundled image without branches (2026-12-24, Apple M3 Max)
+
+Startup still took about 0.6 ms more than 0.21's, nearly all of it in decoding
+the bundled image. Medians of 80 runs with the clock read between steps, in µs:
+
+| Step | 0.21 | Before | After |
+| --- | ---: | ---: | ---: |
+| Symbols and their index | 41 | 82 | 82 |
+| Root tables | 31 | 191 | 39 |
+| Relocating objects | 148 | 405 | 286 |
+| Checking constant slots | none | 126 | 21 |
+| Finding free slots | 15 | 37 | 37 |
+| All, with the time between steps | 234 | 844 | 466 |
+
+- Each word was tested for a pointer and then for its area. Relocating a run
+  of pairs in one loop, without a call for each, gained nothing. Adding a base
+  taken from a table of four, zero for what is no pointer, did, so the cost was
+  probably in mispredicted branches. The loop runs on to the next header, as
+  pairs need nothing else.
+- Root tables now have a loop of their own for a trusted image, with the same
+  table: the top two bits of a packed word are its index.
+- The check of the constant slots also marks those that later sweeps can skip.
+  A trusted image now gets the marks alone.
+
+Startup takes 1.50 ms of user time against 1.86 before and 1.42 in 0.21, and
+3.06 ms of wall time against 3.41 and 2.81 (150 runs). Images from outside are
+checked as before.

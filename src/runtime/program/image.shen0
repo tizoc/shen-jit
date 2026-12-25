@@ -158,18 +158,29 @@
 (define trusted? {(ref saved) --> boolean}
   S -> (= (saved.trusted S) 1))
 
-\\ The bundled image has over a hundred thousand words. Keep the bases in
-\\ registers, and do as value.pointer? without a call or a branch: the low
-\\ bit of tags 1, 3, 5 and 6 differs from the conjunction of the other two.
-(define relocate {usize --> usize --> usize --> usize --> usize --> i32}
-  _ _ _ _ 0 -> 0
-  Moving Objects Symbols P N ->
+\\ The bundled image has over a hundred thousand words, and a branch on
+\\ the kind and area of each is slow. Bases holds zero and the bases of
+\\ the three areas, to add the right one without a branch. As in
+\\ value.pointer?, the low bit of tags 1, 3, 5 and 6 differs from the
+\\ conjunction of the other two. Stop at a header, which is never a value.
+(define relocate {usize --> usize --> usize --> usize}
+  _ End End -> End
+  Bases P End ->
     (let X (vm.load P 0)
-         Kind (shr X 61)
-      (do (when (= (bit-and (bit-xor X (bit-and (shr X 1) (shr X 2))) 1) 1)
-            (vm.store P 0 (storage.promoted (wrap+ (bit-and X #offset)
-                                                   (cases (= Kind 0) Moving (= Kind 1) Objects true Symbols)))))
-          (relocate Moving Objects Symbols (heap.after P 1) (wrap- N 1)))))
+         Pointer (bit-and (bit-xor X (bit-and (shr X 1) (shr X 2))) 1)
+      (if (value.header? X) P
+          (do (vm.store P 0 (storage.promoted
+                (wrap+ (bit-xor X (bit-and X (shl (wrap* Pointer 7) 61)))
+                       (vm.load Bases (wrap* Pointer (wrap+ (shr X 61) 1))))))
+              (relocate Bases (heap.after P 1) End)))))
+
+(define bases {(ref saved) --> usize --> i32}
+  S Bases ->
+    (let VM (state.make (saved.vm S))
+      (do (vm.store Bases 0 0)
+          (vm.store Bases 1 (storage.word (saved.moving S)))
+          (vm.store Bases 2 (storage.base VM #space.objects))
+          (vm.store Bases 3 (storage.base VM #space.symbols)))))
 
 (define value {(ref saved) --> usize --> value --> value}
   S Index X ->
@@ -265,6 +276,27 @@
               0))
         0))
 
+\\ The top bits of a packed word index the bases too. Return how many
+\\ slots are left at the next escape, which takes a whole word.
+(define unpack {(slice u8) --> usize --> usize --> usize --> usize --> usize}
+  _ _ _ _ 0 -> 0
+  B Bases I Dest N ->
+    (let X (read-le32 B I)
+      (if (= X #escape) N
+          (do (vm.store Dest 0 (storage.promoted
+                (wrap+ (bit-and X #escape) (vm.load Bases (shr X 30)))))
+              (unpack B Bases (wrap+ I 4) (heap.after Dest 1) (wrap- N 1))))))
+
+(define trusted-run {(slice u8) --> (ref saved) --> usize --> usize --> usize --> usize --> usize}
+  B S Bases I Dest N ->
+    (let Left (unpack B Bases I Dest N)
+         Done (wrap- N Left)
+         J (wrap+ I (shl Done 2))
+         Slot (heap.after Dest Done)
+      (if (= Left 0) J
+          (do (vm.store Slot 0 (storage.promoted (value S Bases (read-le64 B (wrap+ J 4)))))
+              (trusted-run B S Bases (wrap+ J 12) (heap.after Slot 1) (wrap- Left 1))))))
+
 (define ranges {(slice u8) --> (ref saved) --> usize --> usize --> usize --> usize --> usize}
   B S Index I Area At ->
     (if (> (wrap+ I 8) (saved.table-end S))
@@ -276,7 +308,9 @@
              P (wrap+ I 8)
           (cases (= N 0) (if (= First 0) P 0)
                  (or (< First At) (> End (storage.used VM Area))) 0
-                 true (let Next (run B S Index P (storage.address VM Area First) N)
+                 true (let Dest (storage.address VM Area First)
+                           Next (if (trusted? S) (trusted-run B S Index P Dest N)
+                                    (run B S Index P Dest N))
                         (if (= Next 0) 0 (ranges B S Index Next Area End)))))))
 
 (define tables {(slice u8) --> (ref saved) --> usize --> usize --> boolean}
@@ -317,6 +351,16 @@
                         (do (vm.store (storage.base VM #space.owners) I #storage.owner-fixed) true)
                       true true)
                (constants? VM (wrap+ I 1))))))
+
+\\ A trusted image needs only the marks on its permanent root slots.
+(define settle {(handle state) --> usize --> usize --> usize --> usize --> boolean}
+  _ _ _ N N -> true
+  VM Owners Slots N I ->
+    (do (when (= (bit-and (vm.load Owners I) 7) #owner.root)
+          (let X (vm.load Slots I)
+            (when (and (not (= X #vm.cleared)) (fixed? VM X))
+              (vm.store Owners I #storage.owner-fixed))))
+        (settle VM Owners Slots N (wrap+ I 1))))
 
 (define fields {(ref saved) --> usize --> value --> usize --> usize --> boolean}
   _ _ _ _ 0 -> true
@@ -418,18 +462,24 @@
            (raw S Dest H Owner)
            (objects S Index (wrap+ Dest Size) (wrap- Left Size) Owner))))
 
-\\ The same for a trusted image. Only an object with a header has raw words.
-(define trusted {(ref saved) --> usize --> usize --> usize --> usize --> usize --> value --> boolean}
-  _ _ _ _ _ 0 _ -> true
-  S Moving Objects Symbols Dest Left Owner ->
-    (let H (vm.load Dest 0)
-      (if (value.header? H)
-          (let Size (shl (value.words H) 3)
-            (do (relocate Moving Objects Symbols (heap.after Dest (value.first H)) (value.count H))
-                (and (raw S Dest H Owner)
-                     (trusted S Moving Objects Symbols (wrap+ Dest Size) (wrap- Left Size) Owner))))
-          (do (relocate Moving Objects Symbols Dest 2)
-              (trusted S Moving Objects Symbols (wrap+ Dest 16) (wrap- Left 16) Owner)))))
+\\ The same for a trusted image. Pairs need no more than relocation.
+\\ Strings and closures are most of the rest, so take the short way.
+(define trusted {(ref saved) --> usize --> usize --> usize --> value --> boolean}
+  S Bases Dest End Owner ->
+    (let P (relocate Bases Dest End)
+      (or (= P End)
+          (let H (vm.load P 0)
+               T (value.type H)
+               Next (heap.after P (value.words H))
+               Fields (heap.after P (value.first H))
+            (and (cases (or (= T #type.string) (= T #type.bytes)) true
+                        (= T #type.closure)
+                          (let _ (relocate Bases (heap.after P #value.clo.code) Next)
+                            (entry P (state.compile-stub (state.make (saved.vm S)))))
+                        true
+                          (let _ (relocate Bases Fields (heap.after Fields (value.count H)))
+                            (raw S P H Owner)))
+                 (trusted S Bases Next End Owner))))))
 
 (define copy {(slice u8) --> usize --> usize --> usize --> i32}
   _ End End _ -> 0
@@ -464,29 +514,33 @@
          Program (wrap- (saved.heap S) (saved.program S))
          Heap (wrap- (saved.roots S) (saved.heap S))
          Moving (saved.moving S)
-         Symbols (storage.base VM #space.symbols)
-      (and (or (trusted? S)
-               (and (index Objects S Index (saved.program S) (saved.heap S))
-                    (index Moving S Index (saved.heap S) (saved.roots S))))
-           (symbols Names S Index First 1 0)
-           (tables B S Index At)
-           (if (trusted? S)
-               (and (trusted S Moving Objects Symbols Moving Heap #owner.owned)
-                    (trusted S Moving Objects Symbols Objects Program #owner.program))
-               (and (objects S Index Moving Heap #owner.owned)
-                    (objects S Index Objects Program #owner.program)
-                    (cells? VM 0)))
-           (constants? VM 0))))
+      (if (trusted? S)
+          (let _ (bases S Index)
+            (and (symbols Names S Index First 1 0)
+                 (tables B S Index At)
+                 (trusted S Index Moving (wrap+ Moving Heap) #owner.owned)
+                 (trusted S Index Objects (wrap+ Objects Program) #owner.program)
+                 (settle VM (storage.base VM #space.owners) (storage.base VM #space.consts)
+                         (storage.used VM #space.consts) 0)))
+          (and (index Objects S Index (saved.program S) (saved.heap S))
+               (index Moving S Index (saved.heap S) (saved.roots S))
+               (symbols Names S Index First 1 0)
+               (tables B S Index At)
+               (objects S Index Moving Heap #owner.owned)
+               (objects S Index Objects Program #owner.program)
+               (cells? VM 0)
+               (constants? VM 0)))))
 
 \\ One zero-filled byte per word in the builder's as yet unused
 \\ snapshot reservation. The terminal writer can reuse it afterwards.
+\\ A trusted image needs only four words of it, for the bases.
 \\ Like decode, return 0, 1 for a bad image or 2 without memory.
 (define metadata {(ref saved) --> usize --> usize --> (slice u8) --> i32}
   S First At B ->
     (let VM (state.make (saved.vm S))
          N (shr (wrap+ 63 (wrap- (saved.roots S) (saved.program S))) 6)
       (do (saved.table-end-> S (wrap+ At (wrap- (saved.end S) (saved.roots S))))
-          (cases (not (storage.ensure VM #space.snapshot N)) 2
+          (cases (not (storage.ensure VM #space.snapshot (wrap+ N 4))) 2
                  (not (restore B B S (storage.base VM #space.snapshot) First At)) 1
                  (not (symbols.rebuild VM)) 2
                  true (do (storage.holes VM) 0)))))

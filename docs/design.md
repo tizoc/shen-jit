@@ -133,7 +133,7 @@ not authenticate an image.
 An image named by `--image` or `SHEN_JIT_IMAGE`, read from a pipe or supplied by an
 embedding host also has every object field and bytecode instruction checked as it
 loads. The image inside the running executable or library is as trusted as the code
-beside it, so its objects are only relocated. Damage there can crash the process.
+beside it, so its objects and slots are only relocated. Damage there can crash the process.
 
 A root array is stored as the ranges of its slots that are in use, and the loader clears the others. An image
 of a program, one with an entry point, is marked in its trailer, so that the executable that ends with it starts
