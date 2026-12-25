@@ -1248,3 +1248,13 @@ contracts, all 20 runtime images matched with the runtime sources,
 source ID and payload held fixed. With the width split, stripped builder
 code grew by 24 bytes on macOS and Linux ARM64 and 17 bytes on Linux and
 Windows x86-64. Padding absorbed the difference on all four targets.
+
+## Apply finite sets to alignment, encodings and image widths (2026-12-25)
+
+Constrain the alignment request at both the JIT emitter and the two
+encoders. Their mask tests assume a power of two. The x86-64 helpers
+also declare the REX flag combinations and SSE prefixes they accept.
+The saved-image width selector promises four or eight bytes. Its
+callers still validate the input file. On an Apple M3 Max with macOS,
+all 20 runtime images matched the build with field-width contracts
+alone, using the same source ID and payload.

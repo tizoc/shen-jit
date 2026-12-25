@@ -17,7 +17,8 @@
 
 \\ The opcode argument is a little-endian sequence of one to three
 \\ bytes. Mandatory SSE prefixes precede REX and are emitted separately.
-(define head {(handle cursor) --> usize --> usize --> usize --> usize --> usize --> usize}
+(define head {(handle cursor) --> W : usize --> usize --> usize --> usize --> usize --> usize}
+  {requires (one-of W 0 8 64)}
   H W Op R M Mode ->
     (let Rex (rex W R M)
          Mod (modrm Mode R M)
@@ -27,10 +28,12 @@
           (machine.put H Packed (wrap+ Size 1))
           (machine.put H (bit-or (bit-or 64 Rex) (shl Packed 8)) (wrap+ Size 2)))))
 
-(define rr {(handle cursor) --> usize --> usize --> usize --> usize --> usize}
+(define rr {(handle cursor) --> W : usize --> usize --> usize --> usize --> usize}
+  {requires (one-of W 0 8 64)}
   H W Op R M -> (head H W Op R M 192))
 
-(define mem {(handle cursor) --> usize --> usize --> usize --> usize --> usize --> usize}
+(define mem {(handle cursor) --> W : usize --> usize --> usize --> usize --> usize --> usize}
+  {requires (one-of W 0 8 64)}
   H W Op R M D ->
     (let Mode (cases (and (= D 0) (not (= (low M) 5))) (usize.of 0)
                      (byte? D) 64 true 128)
@@ -147,7 +150,8 @@
 (define address {(handle cursor) --> usize --> usize}
   H A -> (do (head H 8 141 A 5 0) (relative H)))
 
-(define align {(handle cursor) --> usize --> usize}
+(define align {(handle cursor) --> N : usize --> usize}
+  {requires (one-of N 4 8 16 32)}
   H N ->
     (if (= (bit-and (machine.pos H) (wrap- N 1)) 0) 1
         (if (= (machine.put H 144 1) 0) 0 (align H N))))
@@ -252,7 +256,8 @@
 (define float? {usize --> boolean}
   V -> (= (bit-and V 1) 1))
 
-(define sse {(handle cursor) --> usize --> usize --> usize --> usize --> usize}
+(define sse {(handle cursor) --> Prefix : usize --> usize --> usize --> usize --> usize}
+  {requires (one-of Prefix 102 242)}
   H Prefix Op R M -> (do (machine.put H Prefix 1) (rr H 0 Op R M)))
 
 (define bits {(handle cursor) --> usize --> usize --> usize --> usize}
@@ -271,7 +276,8 @@
         (if Arg (usize.of 1) (bits H (hex "6E0F") 0 #xg.ax))
         (machine.put H (hex "C359") 2)))
 
-(define float-op {(handle cursor) --> usize --> usize --> usize --> usize --> usize}
+(define float-op {(handle cursor) --> W : usize --> usize --> usize --> usize --> usize}
+  {requires (one-of W 0 8)}
   H W Op R Source ->
     (do (machine.put H (if (= Op (usize.of (hex "2E0F"))) 102 242) 1)
         (if (float? Source) (rr H W Op R (freg Source))

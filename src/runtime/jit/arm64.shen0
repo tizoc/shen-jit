@@ -146,7 +146,8 @@
 
 (constant nop (hex "D503201F"))
 
-(define align {(handle cursor) --> usize --> usize}
+(define align {(handle cursor) --> N : usize --> usize}
+  {requires (one-of N 4 8 16 32)}
   H N -> (if (= 0 (bit-and (machine.pos H) (wrap- N 1))) 1
              (if (= (put H #nop) 0) 0 (align H N))))
 
