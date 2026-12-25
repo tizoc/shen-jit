@@ -1105,3 +1105,19 @@ calculation. Six error cases check the byte range, including a bad
 getter inside a setter. With the same host, image ID and `--smt`, all
 twelve stripped builder and runner images matched the versions before
 both handle-field follow-ups.
+
+## Keep trap locations outside expressions (2026-12-25, Apple M3 Max, macOS arm64)
+
+Wrapping checked expressions hid nested sums from SMT and byte maps
+from the inliner. Keep sites by node identity instead. Copy them across
+inlining and folding. The first trial missed folding and lost two
+messages in the guarded builder. Comparing the ranges also caught a
+nested product reported at the enclosing subtraction.
+
+Against main before the Win64 fix, with host and image ID fixed, all twelve ordinary
+images matched byte for byte. With both debug options the four builders
+kept every message and range, 86 on Windows and 84 elsewhere. Aligning
+the Win64 stack before the diagnostic write took the PE from 385,024
+to 389,120 bytes. The other three sizes held. Two proved sums and a
+specialized byte map now give identical stripped images with diagnostics
+on and off.

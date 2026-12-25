@@ -1,7 +1,7 @@
 (shen.x.namespace shen0.lower
   (use shen0.inline => inline)
   (import shen0.allocate allocate discard-slots)
-  (import shen0 code.message code.message-> code.failures call-info code.layout assumptions put? put-type bits field-width fits? certified? edges emit integers kernel-args
+  (import shen0 function-site inherit-site trap-site code.message code.message-> code.failures call-info code.layout assumptions put? put-type bits field-width fits? certified? edges emit integers kernel-args
                 argument-slots physical position push-slots scalar? signed? slot-count
                 code.targets code.targets-> code.literals code.literals-> code.layout->
                 code.writable code.writable->
@@ -178,7 +178,7 @@
                          (cases Leaf leaf-return
                                 (stack-call? Entry) [leave (length Params)]
                                 true leave)
-                         (/. G (lower G E Params [F 0] []))))
+                         (/. G (do (code.message-> G (function-site F)) (lower G E Params [F 0] [])))))
              (/. E (error "emitting ~S at byte ~A: ~A" F (position C) (error-to-string E))))
       [[F Start] | (emit-functions C Rest Counts)]))
 
@@ -249,11 +249,15 @@
 \\ Tail is empty outside tail position. Path records facts for this arm.
 \\ Each clause leaves the result in registers and restores the stack.
 (define lower
-  C [marked Site E] Stack Tail Path ->
-    (let Old (code.message C)
-         _ (code.message-> C Site)
-         _ (lower C E Stack Tail Path)
-      (code.message-> C Old))
+  C E Stack Tail Path ->
+    (let Site (trap-site E)
+      (if (= Site []) (lower-expr C E Stack Tail Path)
+          (let Old (code.message C)
+               _ (code.message-> C Site)
+               _ (lower-expr C E Stack Tail Path)
+            (code.message-> C Old)))))
+
+(define lower-expr
   C [dispatch Index Last Rows Body] Stack Tail Path ->
     (lower-table C Index Last Rows Body Stack Tail Path)
   C [literal N] _ _ _ -> (emit C [literal N])
@@ -579,8 +583,11 @@
   T Op A B -> [binary T Op A B])
 
 (define fold-operand
-  [binary T Op A B] -> (fold-integers T Op (fold-operand A) (fold-operand B))
+  E -> (inherit-site E (fold-binary E)) where (= (hd E) binary)
   X -> X)
+
+(define fold-binary
+  [binary T Op A B] -> (fold-integers T Op (fold-operand A) (fold-operand B)))
 
 (define fold-integers
   T Op A B -> (compute T Op A B)

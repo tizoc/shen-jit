@@ -211,10 +211,13 @@
 \\ describes the same image as compilation without the flag.
 (define build-forms
   Forms Options Machine Align Emit ->
+    (diagnosed Options (freeze (build-image Forms Options Machine Align Emit))))
+
+(define build-image
+  Forms Options Machine Align Emit ->
     (let Code (smt (code Emit) (element? "--smt" Options))
-         Selected (diagnosed Options
-                    (freeze (select-program (prepare Forms Machine (element? "--unsafe" Options))
-                                    (element? "--keep-unused" Options))))
+         Selected (select-program (prepare Forms Machine (element? "--unsafe" Options))
+                    (element? "--keep-unused" Options))
          Starts (lower.emit-program Code (hd Selected) (nth 2 Selected))
          Bare (elf Machine Align Code)
          Header (cases (= Machine 34404) 4096

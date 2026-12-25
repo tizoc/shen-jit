@@ -6,17 +6,20 @@ The [specification](spec.md) defines the guest language.
 
 ## Diagnosed checks
 
-`--diagnose-traps` keeps the reader site of each potentially trapping
-expression by identity in the function's checker trace. A temporary
-dictionary connects traces to definitions and specializations. After
-selection, the compiler marks the retained expressions so the original
-function and byte range follow them through inlining. Only a surviving
-check on the instruction tape needs a failure branch.
+`--diagnose-traps` keeps source locations in a temporary dictionary from
+checking through lowering. Structurally equal expressions share a bucket.
+List identity distinguishes occurrences at different offsets. Inlining,
+substitution and constant folding copy the location when they rebuild a
+checked node. Proofs and instruction selection see the ordinary expression
+tree. Lowering puts the location on surviving checks on the instruction
+tape. Generated checks without a reader node use the function name.
+The compiler restores the previous dictionary even if compilation fails.
 
 The failure blocks follow the ordinary code and use the target's existing
 stderr write and literal relocations. ARM64 can replace a BRK with one
 branch. On x86-64 the success branch skips a five-byte jump, and IDIV
-needs explicit zero and overflow tests. Branch shortening discards the
+needs explicit zero and overflow tests. A Win64 failure block aligns
+the stack before calling `_write` even when a leaf omitted its frame. Branch shortening discards the
 first pass's failure offsets before replay. The common 512 KiB limit
 still includes the extra code and literals.
 

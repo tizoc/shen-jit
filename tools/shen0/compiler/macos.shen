@@ -110,10 +110,13 @@
 
 (define build-forms
   Forms Options ->
+    (core.diagnosed Options (freeze (build-image Forms Options))))
+
+(define build-image
+  Forms Options ->
     (let Code (core.smt (core.code (function emit)) (element? "--smt" Options))
-         Selected (core.diagnosed Options
-                    (freeze (core.select-program (prepare Forms (element? "--unsafe" Options))
-                                    (element? "--keep-unused" Options))))
+         Selected (core.select-program (prepare Forms (element? "--unsafe" Options))
+                    (element? "--keep-unused" Options))
          Entry (program Code (hd Selected) (nth 2 Selected))
          Imports (core.code.imports Code)
          Bare (make-image Code (hd Entry) Imports)
