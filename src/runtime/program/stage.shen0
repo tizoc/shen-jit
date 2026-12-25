@@ -293,4 +293,4 @@
            (not (link VM 0)) (do (launch.stderr (bytes "stage 0: unresolved callc#10;")) 1)
            (not (initialise VM)) (launch.failed VM)
            true (do (storage.publish VM #space.roots 0)
-                    (save.image VM (i32.of 3)))))
+                    (launch.save-image VM (i32.of 3)))))

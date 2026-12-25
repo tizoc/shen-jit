@@ -134,3 +134,10 @@ Built from a table of call sites the JIT records when it compiles, so nothing is
   write-only stdio file exercises a failed read in the C runtime test without relying on directory opening.
   Empty-file tests check both whole-file results and repeated EOF. The fixed runtime passes its tests and all
   196 CLI checks. This changes error handling, with no performance claim.
+
+## A failed `--save` says so (2026-12-25)
+
+The Shen/0 launcher exited 1 without a word when `--save`, or stage 1 in
+the build, could not write its image. The C launcher named the file. The
+message belongs to `launch`, which both paths go through: `save` cannot
+import it, as the test probes build the runtime without it.
