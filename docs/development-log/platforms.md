@@ -1191,3 +1191,42 @@ disassembly the third:
 `tests/typed/float-registers.shen` now joins strings with a raw word and
 a raw float live, and fails with the third. `hm-join` in the KL cases
 keeps a tagged loop variable across a join.
+
+## Shorter calls to primitives (2026-12-25, Apple M3 Max, macOS arm64)
+
+A primitive that compiled code does not handle inline took about twice
+as many instructions to reach as in 0.21. String, vector and byte
+primitives went through a second and third chain of tests after the jump
+table: the table now names their functions. Names and message templates
+compare bytes by address rather than through checked slices, integers
+are written without dividing twice for a digit, and `get-time` tests
+for `unix` first.
+
+| Instructions for | 0.21 | Before | After |
+| --- | --- | --- | --- |
+| `(n->string 97)` | 110 | 223 | 188 |
+| `(str 1234567)` | 285 | 648 | 562 |
+| `(get-time unix)` | 256 | 561 | 499 |
+| `(hd 3)`, caught and its text taken | 953 | 2,244 | 2,119 |
+
+In cycles the first three went from 2.9, 2.7 and 1.9 times 0.21's to 2.6,
+2.2 and 1.9. Whole programs do not show it: the kernel suite, THORN and
+loading libraries stay between 0.96 and 1.08 times 0.21's cycles, as
+before, with up to 1% fewer instructions.
+
+Tried and left out:
+
+- Joining an offset over 128 bytes with the load after it, in the Shen/0
+  compiler: 0.4% fewer instructions in the runtime, and no time.
+- A shorter path for small allocations in `heap.alloc`: under 2% of the
+  instructions of `str`.
+
+Looked at and not tried:
+
+- `intern` of a name made at run time, 4.2 times 0.21's cycles, would need
+  the name cache to hold private names and forget them when a collection
+  frees them. That did not speed up loading before.
+- Comparing nested lists, 1.7 times. The machine code already handles flat
+  ones, and walking nested ones takes about 3.5% of loading Datalog.
+- 35% of the runtime's instructions move one register to another. Fewer
+  need another register allocator.

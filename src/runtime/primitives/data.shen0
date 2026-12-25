@@ -1,6 +1,6 @@
 (namespace data
-  (export buffer? compare-values different equal get invoke length? number? related? shared?
-          size word-equal?)
+  (export address append buffer? compare-values different equal get length? number? related? shared?
+          size tagged? triple vector vector? word-equal?)
   (import binary dict heap (inventory prim) message numbers objects primitives runtime
           (storage state space) (value vm type tag pointer)))
 
@@ -232,6 +232,9 @@
                (message.message VM (bytes "struct: ") A (bytes " is shorter than its struct"))
              true (get A I))))
 
+(define tagged? {value --> value --> boolean}
+  X Tag -> (and (primitives.is? X #type.vector) (> (size X) 0) (= (get X 1) Tag)))
+
 (define vector? {value --> boolean}
   A ->
     (and (primitives.is? A #type.vector) (> (size A) 0)
@@ -239,23 +242,6 @@
            (and (number? N)
                 (let Bits (usize.bits-float (numbers.value N))
                   (or (= Bits (shl (usize.of 1) 63)) (<= Bits (shl (usize.of 2047) 52))))))))
-
-(define invoke {(handle state) --> usize --> value --> value --> value}
-  VM Id A B ->
-    (cases (= Id #prim.str) (binary.str VM A)
-           (= Id #prim.stringp) (primitives.bool (primitives.is? A #type.string))
-           (<= Id #prim.string-n) (binary.string VM Id A B)
-           (or (= Id #prim.absvector) (= Id #prim.filled-vector)) (vector VM Id A)
-           (= Id #prim.absvectorp) (primitives.bool (primitives.is? A #type.vector))
-           (= Id #prim.hash) (dict.hash VM A B)
-           (= Id #prim.xxh64) (binary.xxh64 VM A B)
-           (= Id #prim.taggedp)
-             (primitives.bool (and (primitives.is? A #type.vector) (> (size A) 0) (= (get A 1) B)))
-           (= Id #prim.vectorp) (primitives.bool (vector? A))
-           (= Id #prim.absvector3) (triple VM)
-           (= Id #prim.append) (append VM A B)
-           (and (>= Id #prim.bytes) (<= Id #prim.copy-bytes)) (binary.byte-data VM Id A B)
-           true (address VM Id A B)))
 
 (namespace message
   (export atom copy exception message number raise string template text)
@@ -388,11 +374,6 @@
 
 \\ Cache immutable templates per VM. Lengths select a slot and the bytes
 \\ confirm a hit, so no address borrowed from a slice escapes the call.
-(define matches? {value --> usize --> (slice u8) --> usize --> boolean}
-  S Start B I -> (or (>= I (length B))
-                     (and (= (objects.byte S (wrap+ Start I)) (usize.from-u8 (at B I)))
-                          (matches? S Start B (wrap+ I 1)))))
-
 (define template {(handle state) --> (slice u8) --> (slice u8) --> boolean --> value}
   VM Prefix Suffix Value ->
     (let Old (state.templates VM)
@@ -404,10 +385,10 @@
              Slot (wrap+ 1 (bit-and (wrap+ Size (shl A 3)) 63))
              Text (vm.load (value.ptr Table) Slot)
           (if (and (primitives.is? Text #type.string) (= (data.size Text) Size)
-                   (objects.matches? Text Prefix 0)
+                   (objects.matches? Text 0 Prefix)
                    (or (not Value) (and (= (objects.byte Text A) 126)
                                         (= (objects.byte Text (wrap+ A 1)) 83)))
-                   (matches? Text Start Suffix 0))
+                   (objects.matches? Text Start Suffix))
               Text
               (let S (objects.new VM #type.string Size)
                 (do (unless (= S #vm.cleared)

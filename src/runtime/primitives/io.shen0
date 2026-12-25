@@ -216,10 +216,7 @@
 \\ Reload its name from the root array after allocating the message.
 (define time {(handle state) --> value --> value}
   VM X ->
-    (cases (objects.name? X (bytes "run"))
-             (let T (ffi.call (service VM #stdio.clock) 0 0 0 0 0 0)
-               (numbers.box VM (fl/ (float.from-i64 (i64.bits-usize T)) (float.from-i64 1000000))))
-           (objects.name? X (bytes "unix"))
+    (cases (objects.name? X (bytes "unix"))
              (let T (scratch VM)
                (if (= (one VM #stdio.gettimeofday T) 0)
                    (numbers.box VM
@@ -227,6 +224,9 @@
                           (fl/ (float.from-i64 (i64.bits-usize (bit-and (vm.load T 1) 4294967295)))
                                (float.from-i64 1000000))))
                    (runtime.error VM (bytes "gettimeofday failed"))))
+           (objects.name? X (bytes "run"))
+             (let T (ffi.call (service VM #stdio.clock) 0 0 0 0 0 0)
+               (numbers.box VM (fl/ (float.from-i64 (i64.bits-usize T)) (float.from-i64 1000000))))
            true (message.message VM (bytes "get-time: ") X (bytes " is not run or unix"))))
 
 \\ Both source strings stay rooted while the scratch region grows.

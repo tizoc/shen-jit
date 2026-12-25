@@ -767,7 +767,7 @@
     (let P (storage.base VM #space.paths)
       (and (= (api.get-length VM Env) 3)
            (= (io.copy VM (wrap+ P 8) Env 3) (wrap+ P 8))
-           (objects.matches? P (bytes "all") 0))))
+           (objects.matches? P 0 (bytes "all")))))
 
 (define prepare {(handle state) --> boolean}
   S ->

@@ -18,13 +18,22 @@
               (vm.store A #value.float.value (usize.bits-float F))
               (bit-or A #value.tag.object)))))
 
+\\ The magnitude of a signed word. Its limit, 10^19, fits in a word.
 (define digits {usize --> usize}
-  N -> (if (< N 10) 1 (wrap+ 1 (digits (quot N 10)))))
+  N -> (digits-below N 10 1))
 
+(define digits-below {usize --> usize --> usize --> usize}
+  N Limit K -> (if (< N Limit) K (digits-below N (wrap* Limit 10) (wrap+ K 1))))
+
+\\ I is the index of the last digit.
 (define write {value --> usize --> usize --> i32}
-  X N I ->
-    (do (objects.put X I (wrap+ 48 (rem N 10)))
-        (if (< N 10) 0 (write X (quot N 10) (wrap- I 1)))))
+  X N I -> (write-back (wrap+ (value.ptr X) 8 I) N))
+
+(define write-back {usize --> usize --> i32}
+  P N ->
+    (let Q (quot N 10)
+      (do (vm.store-byte P (wrap+ 48 (wrap- N (wrap* Q 10))))
+          (if (= Q 0) 0 (write-back (wrap- P 1) Q)))))
 
 \\ Conversions work in memory of the VM's own. They call nothing else.
 (define workspace? {(handle state) --> boolean}

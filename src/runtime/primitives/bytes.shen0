@@ -61,7 +61,7 @@
                                 (i32.truncate-usize (shl (wrap- 8 Rest) 3))))))
                 (state.hp-> VM (heap.after To (if (> Rest 0) (wrap+ Whole 2) (wrap+ Whole 1))))
                 (bit-or To #tag.object)))
-          (data.invoke VM #prim.bytes-string A B))))
+          (byte-data VM #prim.bytes-string A B))))
 
 (define words {usize --> usize --> usize --> i32}
   _ _ 0 -> 0

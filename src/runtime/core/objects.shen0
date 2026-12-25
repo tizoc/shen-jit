@@ -137,7 +137,7 @@
 (define allocate {(handle state) --> usize --> usize --> boolean --> value}
   VM T N Clear ->
     (let H (value.header T N)
-         Words (value.words H)
+         Words (value.extent T N)
          A (if (and (= (value.size H) N) (> Words 0) (<= Words (state.maximum VM)))
                (heap.object VM Words) (usize.of 0))
       (if (= A 0) (oom VM)
@@ -173,15 +173,20 @@
 (define string {usize --> (slice u8) --> value}
   VM B -> (prefix (state.make VM) B (length B)))
 
-(define matches? {value --> (slice u8) --> usize --> boolean}
-  X B I ->
-    (if (>= I (length B)) true
-        (and (= (byte X I) (usize.from-u8 (at B I)))
-             (matches? X B (wrap+ I 1)))))
+(define same-bytes? {usize --> usize --> usize --> boolean}
+  _ _ 0 -> true
+  P Q N -> (and (= (vm.load-byte P) (vm.load-byte Q))
+                (same-bytes? (wrap+ P 1) (wrap+ Q 1) (wrap- N 1))))
 
+\\ Whether the string X, which must be long enough, has B at I.
+(define matches? {value --> usize --> (slice u8) --> boolean}
+  X I B -> (same-bytes? (wrap+ (value.ptr X) 8 I) (vm.address B) (length B)))
+
+\\ A string's header holds just its type and length.
 (define text? {value --> (slice u8) --> boolean}
-  X B -> (and (primitives.is? X #type.string) (= (length B) (value.size (vm.load (value.ptr X) 0)))
-              (matches? X B 0)))
+  X B -> (and (= (value.tag X) #tag.object)
+              (= (vm.load (value.ptr X) 0) (value.header #type.string (length B)))
+              (matches? X 0 B)))
 
 (define name? {value --> (slice u8) --> boolean}
   X B -> (and (= (value.tag X) #tag.symbol) (text? (sym.name (sym.make (value.ptr X))) B)))
