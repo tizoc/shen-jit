@@ -56,7 +56,7 @@
          (emit B (named-call B F Target Top (length Args))))
   B Env [apply [apply F A] X] Target Top
   -> (let Chain (chain F [A X])
-       (if (simple? (tl Chain))
+       (if (and (simple? (tl Chain)) (< (length Chain) 257))
            (apply-all B Env Chain Target Top)
            (apply-value B Env [apply F A] [X] Target Top)))
   B Env [apply F | Args] Target Top -> (apply-value B Env F Args Target Top)
@@ -534,7 +534,7 @@
 (define finish-closure
   B [P] [lambda X Body] true
   -> (let All [P X | (lambda-params Body)]
-       (do (if (distinct? All)
+       (do (if (and (< (length All) 256) (distinct? All))
                (let N (length All)
                     L (new-label B)
                  (do (emit B [entry N L])

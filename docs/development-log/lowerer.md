@@ -997,3 +997,16 @@ setter to the form that fuses only where its result is discarded.
 Dropping the fusing rules instead was three lines shorter but gave up
 all 291 fused stores of the macOS runtime and 466 of the x86-64 one.
 The runtime's size is unchanged, and none of its code used such a result.
+
+## Code nested more than 255 deep (2026-12-25, Apple M3 Max, macOS arm64)
+
+The Shen/0 loader stopped at 256 nested code objects, so a Prolog clause
+of 258 goals was refused with "cannot build code object". The C loader
+has no such limit. Compare the native stack with the bound that nested
+calls already use, and raise "stack overflow" there: 10,000 nested
+freezes load on an 8 MB stack.
+
+Older, and in the C runtime too, 256 curried applications or lambdas were
+refused, since the lowerer joined them in one call or entry with more
+arguments than the instruction holds. Join only what fits. Loading
+`http/server` and `datalog` took 0.998 and 1.008 of the time before.

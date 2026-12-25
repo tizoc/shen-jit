@@ -47,6 +47,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- 256 or more curried applications or lambdas in a row now load. They were
+  refused as a call or function with more than 255 arguments.
 - A deep recursion no longer keeps values that its suspended calls never read
   again. Walking a string with `(@s X Xs)` patterns took memory quadratic in
   its length.
