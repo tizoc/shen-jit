@@ -2,6 +2,20 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## `shen-jit.apply` is a call (2026-12-25, Apple M3 Max, macOS arm64)
+
+The proof that no register is live across a call, and the checker of
+code written by hand, looked for call instructions and missed the one
+primitive that calls a function. A float kept across an apply inlined
+into typed code came back as whatever the callee left there. The C
+runtime hid this, as it ran the callee inside a helper that saves the
+registers. Both now count it as a call, so such typed code is compiled
+boxed and such native code is refused.
+
+Saving the registers around the call in the JIT was rejected: there is
+one save area for all guest code, so a callee that saves its own
+overwrites it, and a nested case still gave wrong numbers.
+
 ## Scheduling arguments (2026-12-17, Apple M3 Max, macOS arm64)
 
 Compared with the build that stores foreign arity in the header. The

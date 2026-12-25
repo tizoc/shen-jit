@@ -692,6 +692,7 @@
   [const _] -> false
   [prim simple-error _] -> false
   [Op | _] -> true where (element? Op [call apply])
+  [prim shen-jit.apply _] -> true
   [X | Xs] -> (or (calls? X) (calls? Xs))
   _ -> false)
 
@@ -740,6 +741,7 @@
 (define calls-only-made?
   [] -> true
   [[Op | _] | _] -> false where (element? Op [call call-sealed call-value tail-call push-handler])
+  [[prim _ shen-jit.apply | _] | _] -> false
   [[tail-call-sealed _ F _] | _] -> false where (not (made? F))
   [_ | Is] -> (calls-only-made? Is))
 
@@ -776,6 +778,9 @@
   [[Op | _] | Is] AllowExit Safe SafeLabels
   -> (if Safe (calls-safe-back? Is AllowExit true SafeLabels) false)
       where (element? Op [call call-sealed call-value])
+  \\ The one primitive that calls a function.
+  [[prim _ shen-jit.apply | _] | Is] AllowExit Safe SafeLabels
+  -> (if Safe (calls-safe-back? Is AllowExit true SafeLabels) false)
   [[Op | _] | Is] AllowExit Safe SafeLabels -> (calls-safe-back? Is AllowExit Safe SafeLabels)
       where (element? Op [const move prim closure capture inline])
   [_ | Is] AllowExit _ SafeLabels -> (calls-safe-back? Is AllowExit false SafeLabels))

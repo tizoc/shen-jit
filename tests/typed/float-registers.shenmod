@@ -2,4 +2,4 @@
   (version 1)
   (name float-registers)
   (requires numbers)
-  (sources tc+ "float-registers.shen"))
+  (sources tc- "float-applied.shen" tc+ "float-registers.shen"))
