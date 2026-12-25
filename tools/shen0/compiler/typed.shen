@@ -8,8 +8,7 @@
               write-bytes])
   (export typed)
 
-\\ Only known signatures enter Shen's temporary table. Keep the original
-\\ form, including clause syntax, alongside the normalized signature.
+\\ Keep the original form, including clause syntax, alongside the normalized signature.
 (define count-args
   [[ref T] --> More] Vs C -> (+ 1 (count-args More Vs C))
     where (cons? (assoc [ref T] Vs))
@@ -68,7 +67,7 @@
   F _ _ Site -> (error "~S: expected at most one output byte and the matched tail in ~A" (site Site) F))
 
 \\ A producer describes output bytes but cannot supply a standalone
-\\ slice. The hosted signature keeps this distinction even for fn.
+\\ slice. The internal signature keeps this distinction even for fn.
 (define producer-type
   -> [[slice u8] --> [pre.destination u8]])
 
@@ -91,79 +90,8 @@
     (trap-error (definition (shen.typetable Form) Site Form Vs C)
                 (/. E (error "~S: ~A" (site Site) (error-to-string E)))))
 
-\\ The expected type selects a rule. Native checking enforces its range.
-(set *arrays* [])
-
-(define array-element?
-  X T -> (= (nth 2 (assoc X (value *arrays*))) T)
-    where (and (symbol? X) (cons? (assoc X (value *arrays*))))
-  _ _ -> false)
-
-(datatype integer-literal
-  if (array-element? X i32)
-  _____________________________
-  X : (span i32);
-
-  if (array-element? X u8)
-  ____________________________
-  X : (span u8);
-
-  X : (span T);
-  ______________
-  X : (slice T);
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : i32;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : u32;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : i64;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : u64;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : usize;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : word.t;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : i8;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : u8;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : i16;
-
-  if (shen-jit.fixnum? X)
-  _______________________
-  X : u16;
-
-  if (and (number? X) (not (shen-jit.fixnum? X)))
-  ______________________________________________
-  X : float;)
-
-(preclude [integer-literal])
-
-(define assume
-  [F _ Sig _ _ | _] -> [F Sig])
-
-\\ Diagnose the offending call or callback before Shen reports a
-\\ mismatch on the entire definition. The producer clause grammar
-\\ already checks its own tail calls.
+\\ Check producer uses at their source sites. The producer clause
+\\ grammar already checks its own tail calls.
 (define producers
   [F _ _ _ _ [sequence | _]] -> [F]
   _ -> [])
@@ -186,108 +114,24 @@
   [F _] Names _ -> (error "~A requires an explicit into destination" F) where (element? F Names)
   E Names Trace -> (map (/. X (destination-use X Names Trace)) E))
 
-(define verify
-  [F N Sig Site Form [sequence Rows]] _ _ -> [F N Sig Site Form [sequence Rows]]
-  [F N Sig Site Form | C] Vs Producers ->
-    (let Trace (trace)
-      (trap-error
-        \\ Each definition has its own proof search. Earlier definitions
-        \\ must not consume the inference budget of a later one.
-        (let _ (set shen.*infs* 0)
-             _ (if (= Producers []) skip (destination-use Form Producers Trace))
-             Input (if (and (= Vs []) (= 0 (occurrences result.t Sig)))
-                       Form
-                       (normal Sig Form Vs Trace))
-             Hosted (if (= (occurrences jump-table Input) 0) Input (host-tables Input))
-          (if (= (shen.typecheck Hosted (protect A)) Sig)
-              [F N Sig Site Form | C]
-              (error "signature mismatch")))
-        (/. E (error "~S: Shen type error in ~A: ~A"
-                     (blame Site Form Trace) F (error-to-string E))))))
+(define check-producers
+  Defs ->
+    (let Names (mapcan (function producers) Defs)
+         _ (if (= Names []) skip (map (/. D (producer-use D Names)) Defs))
+      Defs))
 
-(define restore-types
-  Sigs Rules Memory Arrays Inferences ->
-    (do (set shen.*infs* Inferences)
-        (set *arrays* Arrays)
-        (set shen.*sigf* Sigs)
-        (set shen.*datatypes* Rules)
-        (prolog-memory Memory)))
+(define producer-use
+  [_ _ _ _ _ [sequence _]] _ -> skip
+  [F _ _ Site Form | _] Names ->
+    (let T (trace)
+      (trap-error (destination-use Form Names T)
+        (/. Err (error "~S: type error in ~A: ~A" (blame Site Form T) F (error-to-string Err))))))
 
-\\ Shen takes alternating names and arrow types. Only names are atoms,
-\\ so the same list reserves these operations in signature-arity.
 (set *builtins*
-  [= [(protect A) --> [(protect A) --> boolean]]
-   float [number --> float]
-   fl+ [float --> [float --> float]]
-   fl- [float --> [float --> float]]
-   fl/ [float --> [float --> float]]
-   fl* [float --> [float --> float]]
-   fl< [float --> [float --> boolean]]
-   fl> [float --> [float --> boolean]]
-   ok [(protect A) --> [result.t [(protect E) * (protect A)]]]
-   err [(protect E) --> [result.t [(protect E) * (protect A)]]]
-   pre.ok? [[result.t [(protect E) * (protect A)]] --> boolean]
-   pre.success [[result.t [(protect E) * (protect A)]] --> (protect A)]
-   pre.failure [[result.t [(protect E) * (protect A)]] --> (protect E)]
-   pre.discard [(protect A) --> [(protect B) --> (protect B)]]
-   bytes [string --> [slice u8]]
-   stack-bytes [number --> [span u8]]
-   stack-i32 [number --> [span i32]]
-   arena-words [[arena u8] --> [usize --> [number --> [span usize]]]]
-   arena-record [[arena u8] --> [symbol --> [number --> [ref (protect A)]]]]
-   stack-record [symbol --> [ref (protect A)]]
-   read-only [[span (protect T)] --> [slice (protect T)]]
-   length [[slice (protect T)] --> usize]
-   at [[slice (protect T)] --> [usize --> (protect T)]]
-   read-le16 [[slice u8] --> [usize --> usize]]
-   read-le32 [[slice u8] --> [usize --> usize]]
-   read-le64 [[slice u8] --> [usize --> usize]]
-   put-usize [[span usize] --> [usize --> [usize --> [span usize]]]]
-   put-i32 [[span i32] --> [usize --> [i32 --> [span i32]]]]
-   put-byte [[span u8] --> [usize --> [u8 --> [span u8]]]]
-   pre.sequence-into [[span u8] --> [(producer-type) -->
-                      [[slice u8] --> (into-type)]]]
-   into [[span u8] --> [[u8 --> u8] --> [[slice u8] --> (into-type)]]]
-   usize.inc [usize --> usize]
-   write-bytes [number --> [string --> i32]]
-   pre.get [symbol --> [(protect A) --> i32]]
-   pre.put [symbol --> [(protect A) --> [i32 --> i32]]]
-   pre.invoke [symbol --> [symbol --> [i32 --> i32]]]
-   pre.bind [symbol --> [symbol --> [symbol --> i32]]]])
-
-(define install-signatures
-  Defs Api ->
-    (do (shen.assumetypes (value *builtins*))
-        (shen.assumetypes (operator-signatures))
-        \\ Existing programs may supply their own inc callback.
-        (if (= [] (assoc not Defs)) (shen.assumetypes [not [boolean --> boolean]]) skip)
-        (if (= [] (assoc inc Defs)) (shen.assumetypes [inc [usize --> usize]]) skip)
-        (shen.assumetypes (mapcan (function sys-sig) (value *linux*)))
-        (shen.assumetypes (mapcan (function signature) (used Defs [])))
-        (shen.assumetypes (mapcan (/. Op [(hd Op) (hd (tl (tl Op)))]) Api))
-        (shen.assumetypes (mapcan (function assume) Defs))))
-
-(define typecheck
-  Defs Vs Arrays ->
-    (let Old (value *arrays*)
-         Api (mapcan (function api) Vs)
-         Producers (mapcan (function producers) Defs)
-         Sigs (value shen.*sigf*)
-         Rules (value shen.*datatypes*)
-         Memory (prolog-memory -1)
-         Inferences (inferences)
-         Checked (trap-error
-                   (do (set *arrays* Arrays)
-                       (set shen.*sigf* [(assoc if Sigs) (assoc do Sigs)])
-                       (set shen.*datatypes* [(assoc (shen.intern-type integer-literal)
-                                                     (value shen.*alldatatypes*))])
-                       (install-signatures Defs Api)
-                       \\ Large conditionals can fill the default 10000 slots before emission.
-                       (if (< Memory 65536) (prolog-memory 65536) skip)
-                       (map (/. D (verify D Vs Producers)) Defs))
-                   (/. E (do (restore-types Sigs Rules Memory Old Inferences) (simple-error (error-to-string E)))))
-         _ (restore-types Sigs Rules Memory Old Inferences)
-      Checked))
+  [= float fl+ fl- fl/ fl* fl< fl> ok err pre.ok? pre.success pre.failure pre.discard
+   bytes stack-bytes stack-i32 arena-words arena-record stack-record read-only length at
+   read-le16 read-le32 read-le64 put-usize put-i32 put-byte pre.sequence-into into
+   usize.inc write-bytes pre.get pre.put pre.invoke pre.bind])
 
 \\ Keep the first source site even for names generated by a value
 \\ declaration. Only service requests, never declarations, coalesce.
@@ -303,7 +147,7 @@
   [[Site [closed | _]] | _] _ _ _ _ _ ->
     (error "~S: invalid or duplicate closed declaration" (site Site))
   [] Defs Records Arrays _ Values ->
-    [(typecheck (reverse Defs) Values Arrays) (reverse Records) (reverse Arrays) Values]
+    [(check-producers (reverse Defs)) (reverse Records) (reverse Arrays) Values]
   [[Site [sys.layout T | Fields]] | Rest] Ds Rs As Seen Vs ->
     (let V [[handle T] | Fields]
          Names (trap-error (map (function hd) (api V))

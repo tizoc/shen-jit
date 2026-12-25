@@ -58,6 +58,52 @@ def operators(root):
     check(root, main + "(do (shr 1 N) 0))", b"ambiguous shr,")
 
 
+def templates(root):
+    # Every caller supplies i32. The declaration must still work for arbitrary A.
+    def program(sig, body, arg=21):
+        return f"""(define apply-one {{{sig}}} X F -> {body})
+(define twice {{i32 --> i32}} X -> (+ X X))
+(define main {{i32 --> i32}} N -> (apply-one (type {arg} i32) (fn twice)))"""
+
+    general = "A --> (A --> B) --> B"
+    same = "A --> (A --> A) --> A"
+    check(root, program(general, "(F X)"))
+    check(root, program("i32 --> (i32 --> i32) --> i32", "(+ X X)"))
+    check(root, program(general, "X"), b"expected B, got A")
+    for sig in (general, same):
+        check(root, program(sig, "(F (+ X X))"), b"expected an integer for +, got A")
+        check(root, program(sig, "(if (= X X) (F X) (F X))"), b"equality needs")
+    check(root, program(same, "(+ X X)"), b"expected an integer for +, got A")
+
+    # A let alias must retain its view's range in the abstract walk too.
+    def first(view, alias, value):
+        return f"""(define up {{u8 --> i32}} X -> (i32.from-u8 X))
+(define first-of {{({view} A) --> (A --> i32) --> i32}}
+  S F -> (let T {alias} (if (< 0 (length T)) (F (at T 0)) 0)))
+(define main {{i32 --> i32}} N -> (let B {value} (first-of B (fn up))))"""
+
+    direct = first("slice", "S", '(bytes "*")')
+    check(root, direct)
+    check(root, direct.replace("(length T)", "(length S)"))
+    check(root, first("span", "(read-only S)", "(stack-bytes 1 [42])"))
+    nested = direct.replace("(slice A)", "(slice (slice u8))")
+    check(root, nested, b"expected A, got [slice u8]")
+
+    # B could be boolean even though twice returns i32.
+    effect = "A --> (A --> B) --> A"
+    check(root, program(effect, "(do (F X) X)"), b"ignored generic value")
+    check(root, program(effect, "(let _ (F X) X)", 42))
+
+    # Forward both a named callback and a partial application whose name
+    # coincides with the compiler's internal marker for formal callbacks.
+    check(root, """(define apply-one {A --> (A --> B) --> B} X F -> (F X))
+(define relay {T --> (T --> U) --> U} X K -> (let G K (apply-one X G)))
+(define shen0.formal {i32 --> i32 --> i32} Y X -> (+ Y X))
+(define widen {u8 --> usize} X -> (usize.from-u8 X))
+(define use {u8 --> usize} X -> (relay X (fn widen)))
+(define main {i32 --> i32} N -> (relay (type 21 i32) (shen0.formal 21)))""")
+
+
 def budget(root):
     # 31 recursive specializations leave one key for map. The sequence
     # producer and repeated map must not consume any additional keys.
@@ -125,6 +171,7 @@ def run():
         headers(Path(tmp))
         records(Path(tmp))
         operators(Path(tmp))
+        templates(Path(tmp))
         budget(Path(tmp))
 
 

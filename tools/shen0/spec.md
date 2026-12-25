@@ -322,7 +322,9 @@ wakes one futex waiter on it.
   `(let _ A X B Body)` keeps A's effects without introducing a name.
   `(do A B C)` evaluates in order and returns the last value. The
   others must not be a `boolean` or a `result.t`, which often report a
-  failure. Check such a value, or drop it on purpose with `(let _ A B)`.
+  failure. An unconstrained template variable could stand for either,
+  so it has the same restriction. Check the value or explicitly discard
+  it with `(let _ A B)`.
 - `(let-ok X A Y B Body)` evaluates A, which must be a `result.t`. If it
   is `(ok V)`, X is bound to V and evaluation continues with B, as in
   `let`. If it is `(err E)`, the whole expression is `(err E)` and neither
@@ -341,7 +343,14 @@ wakes one futex waiter on it.
   Scratch limits apply per binding. The compiler does not enforce a
   total stack limit. See [stack accounting](internals.md#accounting-for-stack-space).
 - A template can take a value and a statically known unary function.
-  `(fn dec)` selects a named definition. The host specializes the body
+  Type variables in its declaration are rigid. The body must work for
+  every permitted substitution. For example, given
+  `{A --> (A --> B) --> B}`, the body `X F -> (F X)` is valid.
+  `(F (+ X X))` requires an integer type for X. Even `(= X X)` requires
+  a boolean or integer type. An integer caller cannot supply either
+  guarantee to the declaration. Each user template must also have a
+  concrete instance.
+  `(fn dec)` selects a named definition. The compiler specializes the body
   for the concrete input and callback, including recursive uses. See
   [specialize](examples/specialize.shen0). The current limit is 32
   distinct keys per registry. Template instances and generated map

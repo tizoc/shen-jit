@@ -9,14 +9,19 @@
               read-le16 read-le32 read-le64 load-le quot read-only readable rem result.t rotl rotr scratch second seq
               sequence shl shr size skip sle slice slt span stack-bytes stack-i32 store sys sys.boot sys.interrupt
               sys.restorer sys.sample sys.worker tag tagged u32 u8 usize usize.inc variant wide word word.t write write-bytes])
-  (export select-program check-library edges prepare-plain public-form source-name
+  (export check-bodies-with select-program check-library edges prepare-plain public-form source-name
           expand-space body-events entry-keys call-info)
 
 \\ Independently check representations before any native lowering.
+(define source-type
+  [rigid X] -> X
+  [X | Xs] -> [(source-type X) | (source-type Xs)]
+  X -> X)
+
 (define expect
   [slice T] [[span T] Expr] -> Expr
   T [T Expr] -> Expr
-  T [U _] -> (error "expected ~A, got ~A" T U))
+  T [U _] -> (error "expected ~A, got ~A" (source-type T) (source-type U)))
 
 (define variable
   X [[X [known _]] | _] -> (error "callback ~A must be applied directly" X)
@@ -25,6 +30,8 @@
   X [_ | Rest] -> (variable X Rest)
   X [] -> (error "unbound variable ~A" X))
 
+\\ Checking supplies a context. Inference still chooses a concrete
+\\ result, so an unconstrained initializer cannot borrow its body type.
 (define need
   T E Env Ctx -> (expect T (expr E T Env Ctx)))
 
@@ -108,7 +115,7 @@
   T F -> (let Op (assoc (op-name T F) (value *ops*))
            (if (= Op []) (error "unsupported operator ~A for ~A" F T) Op))
     where (element? T (integers))
-  T F -> (error "expected an integer for ~A, got ~A" F T))
+  T F -> (error "expected an integer for ~A, got ~A" F (source-type T)))
 
 \\ Typecheck the informative operand once. Keep both operands in source
 \\ order in the IR, even when the right one supplied the type.
@@ -239,13 +246,13 @@
     (let Trace (checker.trace Ctx)
          Outer (trace.expression Trace)
          _ (trace.expression-> Trace E)
-         R (expression E Want Env Ctx)
+         R (infer E Want Env Ctx)
          _ (trace.expression-> Trace Outer)
       R) where (cons? E)
-  E Want Env Ctx -> (expression E Want Env Ctx))
+  E Want Env Ctx -> (infer E Want Env Ctx))
 
 (define readable-view
-  [[K T] V] -> [[slice T] V] where (element? K [span slice])
+  [View V] -> [[slice (nth 2 View)] V] where (view-shape? View)
   _ -> (error "expected a readable view"))
 
 (define borrow-slice
@@ -258,15 +265,16 @@
   _ -> (error "expected a declared array"))
 
 \\ Failure is an ordinary value here, a result or a boolean flag.
-(define must-use?
-  boolean -> true
-  [result.t _] -> true
-  _ -> false)
+(define check-discard
+  [rigid T] -> (error "ignored generic value of type ~A in do, bind _ in let" T)
+  T -> (error "ignored result.t/boolean value in do; check it or bind _ in let")
+    where (or (= T boolean) (and (cons? T) (= (hd T) result.t)))
+  _ -> skip)
 
 (define sequenced
   [_ A] [T B] -> [T [seq A B]])
 
-(define expression
+(define infer
   [jump-table X [dispatch [] Lo Last Rows] Body] Want Env Ctx ->
     (let T (hd (variable X Env))
          _ (if (element? T (integers)) true (error "jump-table requires an integer selector"))
@@ -373,9 +381,7 @@
     where (and (element? Fd [1 2]) (string? S))
   [do A B] Want Env Ctx ->
     (let First (expr A [] Env Ctx)
-         _ (if (must-use? (hd First))
-               (error "ignored result.t/boolean value in do; check it or bind _ in let")
-               skip)
+         _ (check-discard (hd First))
       (sequenced First (expr B Want Env Ctx)))
   [pre.discard A B] Want Env Ctx -> (sequenced (expr A [] Env Ctx) (expr B Want Env Ctx))
   [let X Value Body] Want Env Ctx ->
@@ -550,14 +556,16 @@
   _ D -> D)
 
 (define checked
-  [F _ _ _ _ [sequence Rows]] _ -> (sequence-loop F Rows)
+  [F _ _ Site _ [sequence Rows]] P ->
+    (trap-error (sequence-loop F Rows (program.proofs P))
+      (/. E (error "~S: type error in ~A: ~A" (site Site) F (error-to-string E))))
   [F N Sig Site Form | Info] Program ->
     (let Ctx (checking Program)
          Trace (checker.trace Ctx)
       (trap-error
         (let Input (normal Sig Form (program.values Program) Trace)
           (dispatch-body Info (check-function [F N Sig Site Input] Ctx)))
-        (/. Error (error "~S: in ~A: ~A" (blame Site Form Trace) F (error-to-string Error))))))
+        (/. Error (error "~S: type error in ~A: ~A" (blame Site Form Trace) F (error-to-string Error))))))
 
 (define check-with
   [[[main 0 [--> i32] Site [define main { --> i32 } Arrow N]]] [] [] []] _ ->
@@ -568,11 +576,16 @@
   Typed Trusted -> (check-bodies Typed Trusted))
 
 (define check-bodies
-  [Definitions Records Arrays Values] Trusted ->
+  Typed Trusted -> (check-bodies-with Typed Trusted (function direct-proof?)))
+
+\\ Install a trusted solver per compilation. Its only inputs are the
+\\ obligation and immutable lexical facts. It cannot publish a body.
+(define check-bodies-with
+  [Definitions Records Arrays Values] Trusted Proofs ->
     (let Callbacks (callback-arguments Definitions)
          Layout (storage-layout (records Records Callbacks [0 []]) Arrays)
          Slots (nth 3 Layout)
-      [functions (compile-defs Definitions Slots Callbacks Values Trusted) Layout]))
+      [functions (compile-defs Definitions Slots Callbacks Values Trusted Proofs) Layout]))
 
 \\ Keep the raw interface private even when the application names a function
 \\ or field that would otherwise capture one of the compiler's helpers.

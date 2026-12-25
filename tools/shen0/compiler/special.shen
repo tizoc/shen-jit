@@ -40,7 +40,7 @@
   V T Env -> [[V T] | Env] where (and (variable? V) (= [] (assoc V Env)))
   V T Env -> Env where (and (variable? V) (= [V T] (assoc V Env)))
   [A | As] [B | Bs] Env -> (unify As Bs (unify A B Env))
-  A B _ -> (error "cannot specialize ~S at ~S" A B))
+  A B _ -> (error "cannot specialize ~S at ~S" (source-type A) (source-type B)))
 
 (define concrete
   X Env -> (hd (tl (assoc X Env))) where (and (variable? X) (cons? (assoc X Env)))
@@ -72,9 +72,7 @@
     where (name? F)
   [F V] Env Ctx -> (with-context (assoc F (checker.definitions Ctx)) V Env Ctx)
     where (and (name? F) (not (= F fn)))
-  X Env Ctx ->
-    (let Target (target-name (assoc X Env))
-      (callback (if (cons? Target) Target [fn Target]) Env Ctx)) where (variable? X)
+  X Env Ctx -> (forward-callback (target-name (assoc X Env)) Env Ctx) where (variable? X)
   _ _ _ -> (error "expected a known callback or a binary function applied to its context"))
 
 (define with-context
@@ -86,7 +84,15 @@
     where (number? K)
   _ _ _ _ -> (error "expected a concrete binary callback"))
 
+\\ A captured target is [Name Parameter]. Keep the formal callback
+\\ distinct even if a source program defines a function named shen0.formal.
+(define forward-callback
+  [formal T U] _ _ -> [[formal T U] [T --> U] []]
+  Target Env Ctx -> (callback (if (cons? Target) Target [fn Target]) Env Ctx))
+
 (define apply-known
+  [formal T U] Arg Env Ctx ->
+    [U [call formal [[(kind T) (need T Arg Env Ctx)]]]]
   [F V] Arg Env Ctx -> (check-call (assoc F (checker.definitions Ctx)) [V Arg] Env Ctx)
   F Arg Env Ctx -> (check-call (assoc F (checker.definitions Ctx)) [Arg] Env Ctx))
 
@@ -105,6 +111,34 @@
 
 (define special-form
   [define _ { | Rest] Sig -> (clause Sig Rest))
+
+\\ Declaration variables are constants during the abstract walk. A
+\\ callee matches its own signature against them with a fresh substitution.
+(define rigid
+  X -> [rigid X] where (variable? X)
+  [X | Rest] -> [(rigid X) | (rigid Rest)]
+  X -> X)
+
+(define validate-templates
+  [] _ -> skip
+  [D | Rest] P ->
+    (do (if (template? D) (validate-template D P) skip)
+        (validate-templates Rest P)))
+
+(define validate-template
+  [F _ Sig Site Form] P ->
+    (let Local (checking-program (program.definitions P) (program.slots P)
+                  (program.callbacks P) (program.values P) true (program.proofs P))
+         Ctx (checking Local)
+         Trace (checker.trace Ctx)
+      (trap-error
+        (let Input (normal Sig Form (program.values P) Trace)
+          (abstract-body F (rigid Sig) (special-form Input Sig) Ctx))
+        (/. Err (error "~S: type error in ~A: ~A" (blame Site Form Trace) F (error-to-string Err))))))
+
+(define abstract-body
+  F [In --> [[T --> U] --> Out]] Args Ctx ->
+    (special-body F In Out [formal T U] [] Args Ctx))
 
 \\ Reserve a key before checking its body, including recursive calls.
 (define reserve?
@@ -128,6 +162,9 @@
   [T E] -> [[(kind T) E]])
 
 (define instance
+  [_ 2 [T --> [Fun --> R]] _ _] [In E] [_ Actual _] _ Caller ->
+    [(concrete R (unify Fun Actual (unify T In []))) [call formal []]]
+    where (program.abstract (checker.program Caller))
   [F 2 [T --> [Fun --> R]] Site Form] [In E] [Target Actual Capture] Scope Caller ->
     (let Program (checker.program Caller)
          Ctx (checking Program)
@@ -216,7 +253,7 @@
       [if Match Step (sequence-steps More Key D S W X J)]))
 
 (define sequence-loop
-  F Rows ->
+  F Rows Proofs ->
     (let Key [into F]
          D (protect Dest)
          S (protect Source)
@@ -227,7 +264,7 @@
          Result (into-type)
          Sig [[span u8] --> [[slice u8] --> [usize --> [usize --> Result]]]]
          Env [[W usize] [R usize] [S [slice u8]] [D [span u8]]]
-         Ctx (checking (program-context [[Key 4 Sig [] []]] [] [] []))
+         Ctx (checking (checking-program [[Key 4 Sig [] []]] [] [] [] false Proofs))
          Step [if [usize.< W [length D]]
                   [let X [at S R]
                     [let J [usize.inc R] (sequence-steps Rows Key D S W X J)]]
@@ -257,6 +294,9 @@
   _ _ _ _ _ -> (error "expected a byte sequence definition in into"))
 
 (define map-into
+  Out [formal u8 u8] In Env Ctx ->
+    (check-into separate Out In Env Ctx [into formal] [[usize [wide 0 0]]])
+    where (program.abstract (checker.program Ctx))
   Out Target In Env Ctx ->
     (let Ds (checker.definitions Ctx)
          Key [into Target]
@@ -266,7 +306,7 @@
          _ (map-loop Key Target Ctx)
       (check-into separate Out In Env Ctx Key [[usize [wide 0 0]]])))
 
-\\ Every template was host typechecked. Only compiler-owned services
+\\ Every template was checked at its declaration. Only compiler-owned services
 \\ can be requested without a concrete call. Each actual specialization
 \\ still goes through require-instance and the final origin audit.
 (define check-instance
@@ -276,10 +316,11 @@
         (error "no concrete instance for ~A" F)))
 
 (define compile-defs
-  Defs Slots Callbacks Values Trusted ->
+  Defs Slots Callbacks Values Trusted Proofs ->
     (let All (append (mapcan (function api) Values) Defs)
-         Program (program-context All Slots Callbacks Values)
+         Program (checking-program All Slots Callbacks Values false Proofs)
          Registry (program.registry Program)
+         _ (validate-templates Defs Program)
          Normal (mapcan (/. D (if (template? D) [] [(checked D Program)])) Defs)
          _ (map (/. D (if (template? D) (check-instance D (instances.keys Registry) Trusted) skip)) Defs)
          _ (check-separation (instances.obligations Registry) (instances.calls Registry) All [])

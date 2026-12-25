@@ -43,6 +43,54 @@
 (define main {i32 --> usize --> i32} N _ -> 0)" "cannot prove result borrows")
 (do (shen0.prepare (shen0.read-source "tools/shen0/examples/choose.shen0") 183 false) true)
 
+\\ A trusted service may have no instances. Its declaration must
+\\ still hold for arbitrary input and output types.
+(define host-check.bodies
+  Text Trusted Proof ->
+    (let Forms (host-check.sites (read-from-string-unprocessed Text) 1)
+      (shen0.check-bodies-with (shen0.typed Forms) Trusted Proof)))
+
+\\ A malformed private call must not fall through to a unary machine op.
+(define host-check.invalid-service
+  Code ->
+    (let Reason (trap-error (do (host-check.bodies Code [f] (fn shen0.direct-proof?)) "accepted")
+                            (/. E (error-to-string E)))
+      (host-check.expect (host-check.contains? "invalid Linux primitive arguments" Reason) Reason)))
+
+(host-check.invalid-service "(define f {usize --> i32} X -> (sys.save X))")
+(host-check.invalid-service "(define f {usize --> usize} X -> (sys.code X))")
+
+(let Good "(define apply-one {A --> (A --> B) --> B} X F -> (F X))"
+     Bad "(define apply-one {A --> (A --> B) --> B} X F -> X)"
+     Proof (fn shen0.direct-proof?)
+     _ (host-check.bodies Good [apply-one] Proof)
+     Unused (trap-error (do (host-check.bodies Good [] Proof) "")
+                         (/. E (error-to-string E)))
+     Wrong (trap-error (do (host-check.bodies Bad [apply-one] Proof) "")
+                        (/. E (error-to-string E)))
+  (do (host-check.expect (host-check.contains? "no concrete instance" Unused) Unused)
+      (host-check.expect (host-check.contains? "type error in apply-one" Wrong) Wrong)))
+
+\\ A failed proof affects only the compilation that installed it.
+(define host-check.proofs
+  Code Why ->
+    (let Proof (fn shen0.direct-proof?)
+         Good (host-check.bodies Code [] Proof)
+         Failed (trap-error (do (host-check.bodies Code [] (/. Goal Env false)) "")
+                            (/. E (error-to-string E)))
+      (do (host-check.expect (and (host-check.contains? "probe" Failed)
+                                  (host-check.contains? Why Failed)) Failed)
+          (host-check.expect (= Good (host-check.bodies Code [] Proof)) "proof provider leaked"))))
+
+(host-check.proofs "(define get {(slice u8) --> usize --> u8}
+                      B I -> (if (< I (length B)) (at B I) 0))" "unproved byte access")
+(host-check.proofs "(define next {(slice u8) --> usize --> usize}
+                      B I -> (if (< I (length B)) (usize.inc I) I))" "unproved usize.inc")
+
+(host-check.proofs "(define copy {(slice u8) --> (slice u8)}
+                      [] -> []
+                      [X | T] -> [X | (copy T)])" "type error in copy: unproved byte access")
+
 \\ The runtime is built without function names, so nothing else here writes them.
 (shen0.load-module "arm.shenmod")
 (let Build (/. Flags (shen0.build-forms (shen0.read-source "tools/shen0/examples/choose.shen0") Flags

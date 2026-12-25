@@ -33,6 +33,10 @@ itself and saving the result.
 The [default build](building.md#bootstrap-the-shen0-runtime) runs the hosted
 Shen/0 compiler on a pinned previous release. For independent recovery,
 Shen/Scheme runs the composer sources, lowerer and the same compiler.
+On either host, the [Shen/0 checker](../tools/shen0/internals.md) reads
+signatures with Shen and checks bodies directly. It validates templates
+with rigid parameters and repeats the traversal for concrete instances.
+It leaves the host's inference state alone.
 The [offline kit](building.md#offline-recovery-from-source) builds this host
 from Scheme sources with Chez and regenerates stage 0. The ordinary
 source archive carries stage 0 and uses a supplied host. Both runtimes

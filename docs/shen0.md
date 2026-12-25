@@ -300,6 +300,12 @@ Shen/0 keeps Shen's syntax, pattern matching and type annotations, while restric
 something with a direct native representation. Arbitrary Shen runs only in the compiler, never in
 the generated binary.
 
+A [template](../tools/shen0/spec.md) is checked against its declaration
+before the compiler specializes it. In `{A --> (A --> B) --> B}`,
+the callback can consume a value of type `A`. Adding two such values
+requires a more specific signature, even when every caller uses `i32`.
+Use `{i32 --> (i32 --> B) --> B}` for that operation.
+
 | Area | Ordinary Shen | Shen/0 |
 | --- | --- | --- |
 | Values | Tagged heap values, lists, bignums/floats | Fixed-width integers (`i8`..`u64`, `usize`), `word.t`, `boolean`, `float`, `(result.t (E * A))` |
