@@ -146,6 +146,16 @@ def run():
             src.write_text(layout.replace(before, after))
             host(NEW, *flags, reject=reason)
 
+        # No function or constant mentions edge. Only the word field needs access.
+        holder = "(layout chain words (first 2 : (handle graph.edge)))"
+        for export, imports, reason in [("", "(import graph)", b"private to graph"),
+                                        ("(export edge)", "", b"import graph")]:
+            src.write_text(f"""(linux layout vm-memory)
+(namespace graph {export} (layout edge words id))
+(namespace app {imports} {holder}
+  (define main {{i32 --> usize --> i32}} _ _ -> 0))""")
+            host(NEW, *flags, reject=reason)
+
         # A private layout must protect its generated members even
         # when the reference does not mention its handle type.
         private = "(linux layout vm-memory) (namespace graph (layout edge words id))"

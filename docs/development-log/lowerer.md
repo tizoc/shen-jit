@@ -1095,3 +1095,13 @@ expanded, namespace-resolved declarations while they still carry the
 runtime's value annotations. Use the compiler's word indices for fields
 with gaps. Both planted stores are now reported, with no reports on the
 20 unmodified runtime configurations.
+
+## Keep the source location of Shen/0 word accessors (2026-12-25, Apple M3 Max, macOS arm64)
+
+A wrong handle in a setter pointed to the whole definition because
+the checker looked for a generated address conversion in the source.
+Check the original operands before building the load, store or address
+calculation. Six error cases check the byte range, including a bad
+getter inside a setter. With the same host, image ID and `--smt`, all
+twelve stripped builder and runner images matched the versions before
+both handle-field follow-ups.

@@ -41,8 +41,11 @@ still includes the extra code and literals.
    the nominal type. Only the field operations in the checked tree
    use the storage kind `usize`. Word layouts carry a type alongside
    each field name and index. Checking their targets after collection
-   permits forward and circular references. The accessors still expand
-   to `vm.load` and `vm.store`. [special.shen](compiler/special.shen)
+   permits forward and circular references. [check.shen](compiler/check.shen)
+   checks the receiver and any stored value at the accessor call site.
+   It then builds the checked `vm.load`, `vm.store` or address calculation
+   directly, keeping synthetic calls out of diagnostics.
+   [special.shen](compiler/special.shen)
    validates each template, including unused service declarations.
    It treats declaration variables as rigid and the callback as a formal
    function with the declared signature. A fresh registry keeps this
