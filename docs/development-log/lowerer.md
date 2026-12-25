@@ -1121,3 +1121,17 @@ the Win64 stack before the diagnostic write took the PE from 385,024
 to 389,120 bytes. The other three sizes held. Two proved sums and a
 specialized byte map now give identical stripped images with diagnostics
 on and off.
+
+## Bound guarded reservations (2026-12-25, Apple M3 Max, macOS arm64)
+
+Check the payload plus header for wrap before rounding. At most
+2^61 minus 16,384 words leave room for a whole 64 KiB guard and a
+representable byte count. A larger request returns zero. Free uses
+the original count of a successful reservation. Word alignment still
+puts the first illegal word in the guard even for odd capacities.
+
+Compared with the preceding side-table build, this removed eight
+overflow diagnostics on every target with both debug options. The
+Windows builder returned to 385,024 bytes. The other sizes held.
+The native heap probe rejected three oversized requests and still
+faulted at the first out-of-bounds word in both allocation paths.

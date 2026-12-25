@@ -111,20 +111,27 @@
 \\ The debug allocator puts the first word beyond the requested capacity
 \\ in an uncommitted 64 KiB suffix. Leave any alignment padding in front.
 \\ The caller retains the word count, including any large-block header.
-(define guarded-map {usize --> usize}
-  Words ->
-    (let Bytes (pages Words)
-         Pad (- Bytes (* Words 8))
-         Size (+ Bytes 65536)
-         P (vm.reserve-pages Size)
-      (cases (= P 0) 0
-             (vm.commit-pages P Bytes) (wrap+ P Pad)
-             true (do (vm.free-pages P Size) (usize.of 0)))))
+\\ Rounding to 8192 words and adding one guard must fit in 64 bits
+\\ of bytes. The largest rounded allocation leaves two pages below 2^64.
+(define guarded-map {usize --> usize --> usize}
+  Payload Header ->
+    (let Words (wrap+ Payload Header)
+      (if (or (< Words Payload) (> Words (wrap- (shl (usize.of 1) 61) 16384)))
+          0
+          (let Bytes (pages Words)
+               Pad (wrap- Bytes (shl Words 3))
+               Size (wrap+ Bytes 65536)
+               P (vm.reserve-pages Size)
+            (cases (= P 0) 0
+                   (vm.commit-pages P Bytes) (wrap+ P Pad)
+                   true (do (vm.free-pages P Size) (usize.of 0)))))))
 
+\\ Only release a successful mapping, using its original total word count.
 (define guarded-free {usize --> usize --> i32}
   P Words ->
     (let Bytes (pages Words)
-      (vm.free-pages (wrap- P (- Bytes (* Words 8))) (+ Bytes 65536))))
+         Pad (wrap- Bytes (shl Words 3))
+      (vm.free-pages (wrap- P Pad) (wrap+ Bytes 65536))))
 
 (define heap-size {usize --> usize}
   N -> (wrap+ (wrap* 3 (pages N)) (shl #stagger 4)))
@@ -317,7 +324,7 @@
     (let Old (capacity VM Area)
          P (base VM Area)
          Bytes (pages N)
-         Q (if (= N 0) (usize.of 0) (if-guarded (guarded-map N) (vm.reserve-pages Bytes)))
+         Q (if (= N 0) (usize.of 0) (if-guarded (guarded-map N 0) (vm.reserve-pages Bytes)))
       (cases (and (> N 0) (= Q 0)) false
              (if-guarded false (and (> N 0) (not (vm.commit-pages Q Bytes))))
                (do (vm.free-pages Q Bytes) false)

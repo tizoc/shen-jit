@@ -22,6 +22,15 @@ with TemporaryDirectory() as tmp:
     fixture.compile_guest(exe, guarded, True)
     subprocess.run([exe], check=True, timeout=10)
     prefix = guarded.split("(define launch.storage-run")[0]
+    # Reject overflow in the header, page rounding and guard addition.
+    limits = """(define launch.storage-run {(handle storage.state) --> i32}
+      VM -> (let Top (shl (usize.of 1) 61)
+              (if (and (= (heap.map (wrap- (usize.of 0) 1)) 0)
+                       (= (storage.guarded-map (wrap- Top 1) 0) 0)
+                       (= (storage.guarded-map (wrap- Top 16383) 0) 0)) 0 1)))"""
+    fixture.compile_guest(exe, prefix + limits, True)
+    subprocess.run([exe], check=True, timeout=10)
+
     probes = [
         """(if (and (storage.resize VM #storage.space.boxes 1)
                     (= (vm.store (storage.base VM #storage.space.boxes) 0 42) 0)

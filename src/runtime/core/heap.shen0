@@ -100,7 +100,7 @@
 
 (define map {usize --> usize}
   Words ->
-    (let P (block.make (if-guarded (storage.guarded-map (+ Words #block.payload))
+    (let P (block.make (if-guarded (storage.guarded-map Words #block.payload)
                                    (vm.map-pages (shl (wrap+ Words #block.payload) 3))))
       (do (unless (= (block.base P) 0) (block.size-> P Words)) (block.base P))))
 
@@ -108,7 +108,7 @@
   P ->
     (let Service (block.service P)
       (if (= Service 0)
-          (if-guarded (storage.guarded-free (block.base P) (+ (block.size P) #block.payload))
+          (if-guarded (storage.guarded-free (block.base P) (wrap+ (block.size P) #block.payload))
                       (vm.free-pages (block.base P) (shl (wrap+ (block.size P) #block.payload) 3)))
           (do (ffi.call Service (block.base P) 0 0 0 0 0) 0))))
 
