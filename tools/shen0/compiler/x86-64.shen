@@ -558,7 +558,7 @@
   C [slot pair I] -> (do (instruction C x-load I) (instruction C x-load-second I))
   C [slot T I] -> (if (= (core.bits T) 64) (instruction C x-load I) (instruction C x-load-low I))
   C [count N] -> (instruction C x-count N)
-  C [write Fd] -> (do (instruction C x-status Fd) (instruction C x-literal 1) (instruction C x-syscall))
+  C [write Fd | _] -> (do (instruction C x-status Fd) (instruction C x-literal 1) (instruction C x-syscall))
   C advance -> (do (instruction C x-advance) (instruction C x-remaining))
   C [hole [jt-range T Last]] ->
     (let _ (x-adjust C T gt Last)
@@ -625,6 +625,11 @@
         (win-home C)
         (x-copy C 1 7)
         (win-import C ["ucrtbase.dll" "exit"]))
+  \\ A trap can arrive from a frameless leaf. Only this write can
+  \\ discard the caller's stack alignment before calling the CRT.
+  C [write Fd halt] ->
+    (do (instruction C branch-le 4 (x-four 72 131 228 240))
+        (windows-x86-64 C [write Fd]))
   C [write Fd] ->
     (do (instruction C branch-le 2 (x-two 82 82))  \\ preserve remaining length
         (win-home C)

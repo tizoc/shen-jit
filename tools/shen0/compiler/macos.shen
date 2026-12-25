@@ -25,7 +25,7 @@
       (core.patched C Success 4 (machine.arm-bcond (core.code.buffer C) Success 1 (- (core.position C) Success)))))
 
 (define emit
-  C [write Fd] ->
+  C [write Fd | _] ->
     (do (insn C 2847869921)  \\ stp x1,x2,[sp,#-16]! (short-write loop)
         (core.next C (machine.arm-movz (core.code.buffer C) (core.position C) 0 Fd))
         (call-io C "_write" false)

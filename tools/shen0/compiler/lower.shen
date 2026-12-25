@@ -76,7 +76,7 @@
   C [[At Text] | Rest] ->
     (do (emit C [patch jump At (position C)])
         (literal-bytes C Text)
-        (emit C [write 2])
+        (emit C [write 2 halt])
         (emit C halt)
         (trap-stubs C Rest)))
 

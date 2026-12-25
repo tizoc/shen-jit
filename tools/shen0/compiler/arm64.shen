@@ -474,7 +474,7 @@
                       (if (= T pair) (instruction C arm-load-second I) skip))
   C [count N] -> (instruction C arm-movz 2 N) where (< N 65536)
   C [count N] -> (do (immediate C 0 N) (instruction C arm-to-x2))
-  C [write Fd] -> (do (instruction C arm-movz 0 Fd)
+  C [write Fd | _] -> (do (instruction C arm-movz 0 Fd)
                       (instruction C arm-movz 8 64) (instruction C arm-svc))
   C [hole [jt-range T Last]] ->
     (let W (if (= (core.bits T) 64) 2147483648 0)

@@ -12,6 +12,14 @@ def run():
         root = Path(temp)
         src = root / "checks.shen"
         flags = ("--diagnose-traps", "--strip")
+        # A frameless leaf reaches the stub with just a return address.
+        # Align rsp before the two pushes and the Win64 home slots.
+        src.write_text("(define main {i32 --> i32} N -> (+ N 1))")
+        host(NEW, "compile.shen", *flags, "windows-x86-64", src, root / "win")
+        win = (root / "win").read_bytes()
+        assert b"_write" in win and b"integer overflow in main" in win
+        assert bytes.fromhex("48 83 e4 f0 52 52 48 83 ec 20") in win
+
         cases = [
             ("(+ N 2147483647)", "integer overflow"),
             ("(do (i64.checked-quot 4 0) N)", "division by zero"),
