@@ -14,10 +14,12 @@
                (evaluate-lineread Line History (value *tc*))))))
 
 \\ Stop the interrupted input's isolates. A module failure supplies its
-\\ own diagnostic in place of the usual trace.
+\\ own diagnostic in place of the usual trace. An empty mark is the
+\\ REPL's own exit, which raises only in an embedded runtime.
 (override toplevel-display-exception)
 
 (define toplevel-display-exception
+  E -> (simple-error (error-to-string E)) where (= (value shen-jit.*input-mark*) [])
   E -> (let Message (error-to-string E)
          (do (if (= Message "interrupted")
                  (shen-jit.isolate 14 (value shen-jit.*input-mark*) [])

@@ -78,10 +78,11 @@
   VM C ->
     (do (state.maximum-> VM (state.reserved VM))
         (state.stack-max-> VM (storage.bound VM #space.stack))
-        (if (and (storage.ensure VM #space.paths 1537) (settings.heap VM))
-            (let Status (restore VM C)
-              (if (= Status #status.ok) (ready VM C) Status))
-            #status.memory)))
+        (cases (not (storage.ensure VM #space.paths 1537)) #status.memory
+               (not (settings.read VM #state.stress (bytes "SHEN_JIT_GC_STRESSc#0;") false)) #status.invalid
+               (not (settings.heap VM)) #status.memory
+               true (let Status (restore VM C)
+                      (if (= Status #status.ok) (ready VM C) Status)))))
 
 \\ Without this library's directory, only files beside it go unfound.
 (define ready {(handle state) --> (handle config) --> usize}

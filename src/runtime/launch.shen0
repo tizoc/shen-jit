@@ -370,7 +370,7 @@
                (= I (length B))))
 
 (namespace settings
-  (export heap start)
+  (export heap read start)
   (import api heap launch paths pointer (storage state)))
 
 \\ getenv returns a borrowed NUL-terminated string. Consume it before
