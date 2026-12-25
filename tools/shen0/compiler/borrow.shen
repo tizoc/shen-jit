@@ -125,7 +125,9 @@
 \\ allocation is unknown. Never transfer bounds between alternatives.
 (define join-loans
   [A L R] [B M S] ->
-    [(if (= A B) A []) (shorter L M) (if (= R S) R [])])
+    [(if (= A B) A []) (shorter L M) (if (= R S) R [])]
+  \\ A record or result local has a key in place of a loan.
+  _ _ -> [[] [] []])
 
 \\ A checked put returns its destination with both identity and extent
 \\ intact.

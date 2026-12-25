@@ -22,7 +22,7 @@
 (define arm-stack {(span u8) --> usize --> i64 --> i64 --> (result.t (i32 * usize))}
   B I Op Slot ->
     (cases (i64.< Slot 0) (err 2)
-           (i64.> Slot 2047) (err 4)
+           (i64.> Slot 2047) (err 5)
            true (branch-le B I 4 (i64.bit-or Op (i64.shl Slot 11)))))
 
 (define arm-adr {(span u8) --> usize --> i64 --> i64 --> (result.t (i32 * usize))}

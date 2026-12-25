@@ -341,7 +341,9 @@ wakes one futex waiter on it.
   stack use. Mutually recursive tail cycles and self transfers across
   live stack scratch scopes are rejected. Other calls can consume stack.
   Scratch limits apply per binding. The compiler does not enforce a
-  total stack limit. See [stack accounting](internals.md#accounting-for-stack-space).
+  total stack limit. On ARM64 every stack slot that a function reads
+  or writes must start within 32,752 bytes of its stack pointer. See
+  [stack accounting](internals.md#accounting-for-stack-space).
 - A template can take a value and a statically known unary function.
   Type variables in its declaration are rigid. The body must work for
   every permitted substitution. For example, given

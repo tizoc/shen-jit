@@ -106,6 +106,7 @@
   -2 -> (error "invalid instruction operand")
   -3 -> (error "unaligned ARM64 instruction or target")
   -4 -> (error "displacement out of range")
+  -5 -> (error "stack slot beyond ARM64's 32 KiB range")
   I -> I)
 
 (define next
