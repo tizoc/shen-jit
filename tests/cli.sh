@@ -1028,7 +1028,11 @@ cat > "$dir/nested.shen" <<'EOF'
 (output "too deep: ~A~%" (tried (freeze (eval-kl (freezes 100000)))))
 (output "curried: ~A~%" (map (/. N (tried (freeze (curried N)))) [255 256 257 600]))
 EOF
-SHEN_JIT_GC_STRESS= "$SHEN" script "$dir/nested.shen" > "$dir/nested.out" 2>&1
+# macOS make can raise the stack enough to load all 100000 freezes.
+(
+    if [ "$(uname -s)" = Darwin ]; then ulimit -S -s 8192 || exit 1; fi
+    SHEN_JIT_GC_STRESS= "$SHEN" script "$dir/nested.shen"
+) > "$dir/nested.out" 2>&1
 check nested-code "$dir/nested.out" "freezes: [0 0 0]"
 check nested-code-too-deep "$dir/nested.out" "too deep: stack overflow"
 check nested-code-curried "$dir/nested.out" "curried: [[255 256] [256 257] [257 258] [600 601]]"
