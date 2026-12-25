@@ -773,9 +773,10 @@ The result of `pick` must stay within both input lifetimes. Bind it to
 a local and guard its own length before indexing it. A guard on just
 one input is insufficient unless both inputs have the same proved range.
 
-A direct helper can require its caller to prove a bound or a nonzero
-divisor. Write one or more predicates in a single `{requires ...}` block
-after the signature. It can come before or after `{borrows ...}`.
+A direct helper can require its caller to prove a bound, a nonzero
+divisor or membership in a finite set. Write one or more predicates
+in a single `{requires ...}` block after the signature. It can come
+before or after `{borrows ...}`.
 
 ```shen
 (define byte-at {B : (slice u8) --> I : usize --> u8}
@@ -790,9 +791,9 @@ after the signature. It can come before or after `{borrows ...}`.
   X Y -> (quot X Y))
 ```
 
-Each predicate names input labels. The supported forms are
-`(< I (length B))` for a `usize` index and a slice or span, and
-`(not (= D 0))` or `(> D 0)` for `u8`, `u16`, `u32`, `u64` or `usize`.
+Each predicate names input labels. Use `(< I (length B))` for a `usize`
+index and a slice or span. For `u8`, `u16`, `u32`, `u64` or `usize`, use
+`(not (= D 0))`, `(> D 0)` or `(one-of D K ...)` as described below.
 Every call, including a recursive one, must prove all predicates for its
 actual arguments. A guard on a different view or a previous read of a
 mutable field is insufficient. Bind the read once and guard that local.
@@ -834,6 +835,31 @@ tail call can also discharge a matching guarantee. Facts do not transfer
 to another call or a fresh read of a field. Concrete callbacks and C
 exports can guarantee results without imposing any precondition. Callback
 templates cannot declare guarantees. No runtime assertion is emitted.
+
+Both blocks accept `(one-of X K ...)` on an unsigned integer label.
+Supply one or more distinct, exact integer literals.
+Each literal must fit the type of X. The order of the alternatives
+does not matter. For example, a function returning either 2 or 4 can
+supply a helper that also accepts 1 and 8.
+
+```shen
+(define width {boolean --> N : usize}
+  {ensures (one-of N 2 4)}
+  Small -> (if Small 2 4))
+
+(define count {usize --> N : usize --> usize}
+  {requires (one-of N 1 2 4 8)}
+  Size N -> (quot Size N))
+
+(define fields {usize --> boolean --> usize}
+  Size Small -> (let N (width Small) (count Size N)))
+```
+
+A literal, a local tested equal to a literal, or a known subset proves
+membership. The checker uses one known set at a time. It does not
+intersect sets or infer membership from arithmetic. A set excluding
+zero also proves that division and remainder are safe from a zero
+divisor. The contract emits no membership test.
 
 An arena loan may also delegate to an earlier checked definition.
 For example, given a value record document with a usize source field,

@@ -92,14 +92,19 @@ to one body and its trace for borrow checking.
 It receives a goal and the current lexical environment and returns a
 boolean. The checker owns the identities, branch facts, loans and error
 locations. The default `direct-proof?` handles `[at Key Range]`,
-`[add Key]` and `[nonzero Key]`. The last fact allows unsigned division and
-remainder. It cannot justify an increment or an access. A library provider can close over its rules and delegate
+`[add Key]`, `[nonzero Key]` and `[one-of Key Values]`. Set members use
+the same literal representation as checked operands, preserving both
+halves of a wide integer. An equality guard can supply a singleton.
+One known subset proves membership and a set excluding zero proves
+a nonzero divisor. Neither fact justifies an increment or an access.
+A library provider can close over its rules and delegate
 machine goals to this function. Only trusted compiler code can supply
 a provider. The [host tests](../../tests/shen0/runtime/host.shen)
 check that a failing provider leaves the next compilation unaffected.
 
-The header reader resolves `requires` labels to one-based parameter
-positions and keeps the source predicate for diagnostics. The body
+The header reader resolves both kinds of predicate to a subject position,
+a property and the original spelling for diagnostics. The result position
+follows the one-based parameter positions. The body
 checker seeds lexical facts on the normalized parameters. At a direct
 call it uses the checked argument expressions before ABI padding to
 look up index identities, view extents and divisors. This reuses the

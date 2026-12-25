@@ -3,7 +3,7 @@
   (externals [handle sys.layout define-table jump-table mutable arena arena-record arena-words stack-record ref at bytes closed defstruct err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
               i64 i8 inc into let-constant let-ok main ok pre.array pre.bind pre.destination pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.record pre.sequence-into pre.success put-byte
-              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires ensures nonzero static sequence
+              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires ensures one-of nonzero static sequence
               skip slice span stack-bytes stack-i32 u16 u32 u64 u8 usize usize.inc word.t
               write-bytes])
   (export typed)
@@ -157,7 +157,11 @@
   _ [< X [length B]] -> [X [at B]]
   _ [not [= X 0]] -> [X [nonzero]]
   _ [> X 0] -> [X [nonzero]]
+  _ [one-of X | Ns] -> [X [one-of Ns]]
   Op P -> (error "unsupported ~A predicate ~S" Op P))
+
+(define contract-integer?
+  T -> (element? T [u8 u16 u32 u64 usize]))
 
 (define check-property
   [at B] T Op Names K ->
@@ -165,9 +169,19 @@
       (if (and (= T usize) (data-view? (nth 2 View)))
           [at (hd View)]
           (error "~A needs a usize index and a slice or span input" Op)))
-  [nonzero] T _ _ _ -> [nonzero] where (element? T [u8 u16 u32 u64 usize])
+  [one-of []] _ _ _ _ -> (error "one-of needs at least one literal")
+  [one-of Ns] T _ _ _ -> [one-of (alternatives T Ns)] where (contract-integer? T)
+  [one-of _] _ _ _ _ -> (error "one-of needs an unsigned integer")
+  [nonzero] T _ _ _ -> [nonzero] where (contract-integer? T)
   _ _ requires _ _ -> (error "requires needs an unsigned divisor")
   _ _ ensures _ _ -> (error "ensures needs an unsigned result"))
+
+\\ Use the same checked literal representation as the operands, including
+\\ both halves of a wide value.
+(define alternatives
+  _ [] -> []
+  T [N | Ns] -> (error "duplicate one-of literal ~S" N) where (element? N Ns)
+  T [N | Ns] -> [(constant T N) | (alternatives T Ns)])
 
 (define attach-contracts
   D [] -> D

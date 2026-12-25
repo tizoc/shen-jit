@@ -889,9 +889,14 @@
                   (emit.load E #r.r0 #r.r3 0)
                   (if Float (write E D #r.r0) (result E D #r.r0)))))))
 
-(define width {usize --> usize}
+(define width {usize --> N : usize}
+  {ensures (one-of N 1 2 4 8 16)}
   #op.vec-load -> 16
   #op.vec-store -> 16
+  Op -> (field-width Op))
+
+(define field-width {usize --> N : usize}
+  {ensures (one-of N 1 2 4 8)}
   Op -> (cases (or (= Op #op.word-load8) (= Op #op.word-store8) (= Op #op.fix-store8)) 1
                (or (= Op #op.word-load16) (= Op #op.word-store16) (= Op #op.fix-store16)) 2
                (or (= Op #op.word-load32) (= Op #op.word-load-s32) (= Op #op.word-store32)
@@ -902,7 +907,7 @@
   VM Op X I ->
     (let Units (or (= Op #op.float-load-index) (= Op #op.float-store-index)
                    (= Op #op.word-load-index) (= Op #op.word-store-index))
-         N (width Op)
+         N (field-width Op)
          Index (if (tagged? Op) I (shl I 2))
          P (if Units (shl I 3) (if (tagged? Op) (shr I 2) I))
          V (storage.word (primitives.arg VM 2))

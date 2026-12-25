@@ -1232,3 +1232,19 @@ the same scalar proof and fact representation. View bounds still need
 different ranges at entry and return. Compared with the direct return
 checker on an Apple M3 Max running macOS, the unsigned macOS ARM64
 builder matched all 360848 bytes with the same source ID.
+
+## Check finite sets of Shen/0 field widths (2026-12-25)
+
+A positive width could still send a three-byte write to the eight-byte
+fallback. The decimal reader needs three-byte reads. Writes accept only
+1, 2, 4 and 8. Express those sets with `one-of` and prove a call from a
+literal or a known subset. The JIT also handles 16-byte vector operations.
+Keep that case in the general width helper and give the scalar path a
+separate field width. The checker rejected both a planted three-byte
+write and passing the general width to the scalar write.
+
+On an Apple M3 Max running macOS, compared with direct nonzero width
+contracts, all 20 runtime images matched with the runtime sources,
+source ID and payload held fixed. With the width split, stripped builder
+code grew by 24 bytes on macOS and Linux ARM64 and 17 bytes on Linux and
+Windows x86-64. Padding absorbed the difference on all four targets.

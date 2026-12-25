@@ -200,11 +200,64 @@ def returns(root):
 (define main {i32 --> i32} N -> (i32.truncate-usize (apply (usize.of 42) (fn positive))))""")
 
 
+def finite_sets(root):
+    # A narrow result meets a wider precondition. Both imply nonzero.
+    code = """(namespace field (export width)
+(define width {boolean --> N : usize}
+  {ensures (one-of N 4 2)}
+  true -> 2
+  false -> 4))
+(define use {N : usize --> usize}
+  {requires (one-of N 1 2 3 4 8)}
+  X -> (quot 84 X))
+(define main {i32 --> i32} N ->
+  (let W (field.width true) D W (i32.truncate-usize (use D))))"""
+    check(root, code)
+    check(root, code.replace("(use D)", "(quot 84 D)"))
+    check(root, code.replace("(use D)", "(use 2)"))
+    check(root, code.replace("(use D)", "(use 16)"), b"cannot prove use requires")
+    check(root, code.replace("false -> 4", "false -> 8"), b"cannot prove ensures")
+    check(root, code.replace("N 4 2", "N 16 4 2"), b"cannot prove use requires")
+    check(root, code.replace("N 4 2", "N 0 4 2").replace("(use D)", "(quot 84 D)"),
+          b"unproved divisor")
+    check(root, code.replace("N 1 2 3 4 8", "N 0 1 2 3 4 8"), b"unproved divisor")
+    check(root, code.replace("D W", "D (usize.of 16)"), b"cannot prove use requires")
+    check(root, code.replace("D W", "D (wrap+ W 8)"), b"cannot prove use requires")
+    check(root, code.replace("N 4 2", "N 4 2 2"), b"duplicate one-of")
+    check(root, code.replace("N 4 2", "N"), b"at least one literal")
+    check(root, code.replace("N 4 2", "N 4 -1"), b"exact usize literal")
+    check(root, code.replace("N 4 2", "N 4 (wrap+ 1 1)"), b"exact usize literal")
+    check(root, code.replace("usize", "i32"), b"unsigned integer")
+
+    guarded = """(define checked {N : usize --> usize}
+  {requires (one-of N 1 2)} D -> (quot 84 D))
+(define guard {usize --> usize}
+  D -> (if (= D 2) (checked D) 0))
+(define main {i32 --> i32} N -> (i32.truncate-usize (guard 2)))"""
+    check(root, guarded)
+    check(root, guarded.replace("(= D 2)", "(= 2 D)"))
+    check(root, guarded.replace("(= D 2)", "(= D 3)"), b"cannot prove checked")
+    check(root, guarded.replace("(= D 2)", "(not (= D 2))"), b"cannot prove checked")
+
+    forward = """(define relay {X : u8 --> R : u8}
+  {requires (one-of X 0 255)} {ensures (one-of R 255 42 0)}
+  X -> (let Y X Y))"""
+    check(root, forward + MAIN)
+    check(root, forward.replace("255 42 0", "255 42") + MAIN, b"cannot prove ensures")
+    check(root, forward.replace("X 0 255", "X 0 256") + MAIN, b"exact u8 literal")
+    check(root, forward.replace("(one-of X 0 255)", "(> X 0)") + MAIN, b"cannot prove ensures")
+    wide = """(define large {u64 --> R : u64}
+  {ensures (one-of R 4294967297)} _ -> 4294967297)"""
+    check(root, wide + MAIN)
+    check(root, wide.replace("-> 4294967297)", "-> 1)") + MAIN, b"cannot prove ensures")
+
+
 def run():
     with TemporaryDirectory() as tmp:
         calls(Path(tmp))
         declarations(Path(tmp))
         returns(Path(tmp))
+        finite_sets(Path(tmp))
 
 
 if __name__ == "__main__":

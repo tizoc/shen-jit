@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (import struct defstruct)
   (use shen-jit)
-  (externals [borrows nonzero dispatch ref add arena argument array-view at binary bound branch byte bytes eq fixed fl< fl>
+  (externals [borrows nonzero one-of dispatch ref add arena argument array-view at binary bound branch byte bytes eq fixed fl< fl>
               forward ge gt i32 image into le literal local lt pair pool put-byte put-i32 put-usize
               read-only result.t scratch separate seq size skip sle slice slt span static sys
               sys.expect sys.len sys.payload sys.span tagged u8 usize variant whole wide])
@@ -87,6 +87,7 @@
 (define identity
   [local _ X] Env -> (key (assoc X Env))
   [wide H L] _ -> [wide H L]
+  [literal N] _ -> [literal N]
   _ _ -> [])
 
 (define key
@@ -269,8 +270,18 @@
   le false -> true
   _ _ -> false)
 
+(define integer-literal?
+  [literal _] -> true
+  [wide _ _] -> true
+  _ -> false)
+
 (define fact
   [binary boolean eq P [literal 0]] Truth Env Ds -> (fact P (not Truth) Env Ds)
+  [binary T eq [local T X] N] true Env _ ->
+    [[one-of (key (assoc X Env)) [N]] | Env]
+    where (and (contract-integer? T) (integer-literal? N))
+  [binary T eq N [local T X]] true Env Ds ->
+    (fact [binary T eq [local T X] N] true Env Ds) where (integer-literal? N)
   [binary T Op [local T X] Zero] Truth Env _ ->
     [[nonzero (key (assoc X Env))] | Env]
     where (and (excludes-zero? Op Truth) (element? Zero [[literal 0] [wide 0 0]])
@@ -293,6 +304,16 @@
   I [[[] I _] | _] -> true
   I [_ | Rest] -> (room? I Rest))
 
+\\ A single known set must suffice. A common member is no proof that
+\\ every possible value is allowed.
+(define set-proves?
+  _ _ [] -> false
+  Key nonzero [[one-of Key Ns] | _] -> true
+    where (not (or (element? [literal 0] Ns) (element? [wide 0 0] Ns)))
+  Key Allowed [[one-of Key Ns] | _] -> true
+    where (and (cons? Allowed) (= [] (difference Ns Allowed)))
+  Key Goal [_ | Rest] -> (set-proves? Key Goal Rest))
+
 (define fixed-index?
   [wide 0 I] [fixed _ N] -> (< I N)
   _ _ -> false)
@@ -302,7 +323,8 @@
 (define direct-proof?
   [at Key Range] Env -> (or (fixed-index? Key Range) (element? [[] Key Range] Env))
   [add Key] Env -> (room? Key Env)
-  [nonzero Key] Env -> (element? [nonzero Key] Env)
+  [nonzero Key] Env -> (or (element? [nonzero Key] Env) (set-proves? Key nonzero Env))
+  [one-of Key Ns] Env -> (or (element? Key Ns) (set-proves? Key Ns Env))
   _ _ -> false)
 
 (define proved?

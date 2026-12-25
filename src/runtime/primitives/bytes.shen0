@@ -178,7 +178,8 @@
 
 \\ Guest memory can start at any byte, including a foreign page edge.
 \\ Only the decimal prefix reader uses a three-byte field.
-(define read {value --> usize --> usize --> usize --> usize}
+(define read {value --> usize --> N : usize --> usize --> usize}
+  {requires (one-of N 1 2 3 4 8)}
   X I N _ ->
     (let P (wrap+ (pointer.base X) I)
       (cases (= N 1) (vm.load-byte P)
@@ -187,7 +188,8 @@
              (= N 4) (vm.load32 P)
              true (vm.load64 P))))
 
-(define write {value --> usize --> usize --> usize --> value}
+(define write {value --> usize --> N : usize --> usize --> value}
+  {requires (one-of N 1 2 4 8)}
   X I N Bits ->
     (let P (wrap+ (pointer.base X) I)
       (do (cases (= N 1) (vm.store-byte P Bits)
@@ -196,7 +198,8 @@
                  true (vm.store64 P Bits))
           X)))
 
-(define width {usize --> usize}
+(define width {usize --> N : usize}
+  {ensures (one-of N 1 2 4 8)}
   Op -> 1 where (or (= Op #prim.u8) (= Op #prim.set-u8))
   Op -> 2 where (or (= Op #prim.u16) (= Op #prim.set-u16))
   Op -> 4 where (or (= Op #prim.u32) (= Op #prim.set-u32) (= Op #prim.s32)

@@ -252,6 +252,11 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
 
   The bound result `D` is safe to use as a divisor. An index helper can
   likewise promise `{ensures (< R (length B))}` for a named input view.
+- **Finite sets.** A helper can promise `{ensures (one-of R 2 4)}`.
+  Bind its result to pass it to a function with
+  `{requires (one-of N 1 2 4 8)}`. Both possible results are allowed.
+  The receiving function can divide by `N` without an extra guard
+  because its set excludes zero.
 - **Proof-checked SMT elimination.** Passing `--smt` asks Shen/JIT's own SMT solver
   ([Integer formulas](smt.md)) to prove additional bounds and overflow checks during lowering. For
   example, under `--smt` both overflow checks in `offset` below are proved unreachable and dropped:
