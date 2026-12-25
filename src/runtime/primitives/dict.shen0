@@ -1,5 +1,5 @@
 (namespace dict
-  (export cell? hash invoke probe table buckets-of)
+  (export cell? hash invoke probe table buckets-of word)
   (import data heap (inventory prim) message objects primitives runtime (storage state space)
           (value vm type tag sym) xxhash))
 
@@ -108,15 +108,17 @@
   VM P N ->
     (if (<= (wrap- N 1) 7)
         (short VM N (vm.load P 1))
-        (objects.hash-bytes (state.base VM) (wrap+ P 8) N)))
+        (xxhash.bytes-hash (wrap+ P 8) N)))
 
-(define word {(handle state) --> value --> usize}
-  VM X ->
+\\ Called from generated code without publishing a frame. Hashing
+\\ borrows the key and must never allocate or raise.
+(define word {usize --> value --> usize}
+  Address X ->
     (cases (= (bit-and X 3) 0) (mix (usize.bits-i64 (value.fixval X)))
            (= (value.tag X) #tag.symbol) (sym.hash (sym.make (wrap- X #tag.symbol)))
            (and (= (value.tag X) #tag.object) (= (value.type (vm.load (value.ptr X) 0)) #type.string))
-             (bytes-hash VM (wrap- X #tag.object) (data.size X))
-           true (composite VM X)))
+             (bytes-hash (state.make Address) (wrap- X #tag.object) (data.size X))
+           true (composite (state.make Address) X)))
 
 (define composite {(handle state) --> value --> usize}
   VM X -> (let H (stack-record hash-state)
@@ -130,7 +132,7 @@
                (shr Bound 2) (usize.of 0))
       (if (= D 0)
           (message.message VM (bytes "hash: ") Bound (bytes " is not a valid bound"))
-          (let V (rem (word VM X) D)
+          (let V (rem (word (state.base VM) X) D)
             (if (= V 0) 4 (shl V 2))))))
 
 \\ As in dict.c, the count and bucket shape matter, the tag is optional.
@@ -224,7 +226,7 @@
         (if (= P End) 0 (rehash VM (wrap+ P 8) End (vm.load P 0) Fresh Mask))
         (let Cell (wrap- X #tag.pair)
              Next (vm.load Cell 1)
-             Slot (bit-and (word VM (data.get (vm.load Cell 0) 0)) Mask)
+             Slot (bit-and (word (state.base VM) (data.get (vm.load Cell 0) 0)) Mask)
           (do (vm.store Cell 1 (vm.load Fresh Slot))
               (vm.store Fresh Slot X)
               (rehash VM P End Next Fresh Mask)))))
@@ -295,7 +297,7 @@
              (= Id #prim.dict-entries) (snapshot VM B)
              (and (data.shared? D) (or (= Id #prim.dict-put) (= Id #prim.dict-remove)))
                (immutable VM)
-             true (let Slot (index B (word VM K))
+             true (let Slot (index B (word (state.base VM) K))
                        E (walk VM Id K (heap.after (value.ptr B) Slot))
                     (cases (= E #vm.cleared) #vm.cleared
                            (= Id #prim.dict-find) E
@@ -317,7 +319,7 @@
          N (bucket-count B)
       (if (= N 0) 0
           (let State (state.make VM)
-               Slot (wrap+ 1 (bit-and (word State Key) (wrap- N 1)))
+               Slot (wrap+ 1 (bit-and (word VM Key) (wrap- N 1)))
                X (data.get B Slot)
                E (read VM Key X)
             (cases (= HP 0) E

@@ -1,5 +1,5 @@
 (namespace xxhash
-  (export hash3 hash64 one-word p1))
+  (export bytes-hash hash3 hash64 one-word p1))
 
 \\ xxHash - Extremely Fast Hash algorithm
 \\ Copyright (C) 2012-2023 Yann Collet
@@ -95,10 +95,10 @@
                   (blocks B 0 (wrap+ (p1 1) (p2 1)) (p2 1) 0 (wrap- 0 (p1 1))))
          (finish B (shl (shr N 5) 5) (wrap+ X N))))
 
-\\ Default XXH3 mixing bytes, read at byte offsets including
-\\ unaligned trailing stripes. They have no runtime initialization.
+\\ Default XXH3 mixing bytes, read at any byte offset.
+\\ They have no runtime initialization.
 (define secret {usize --> usize}
-  I -> (read-le64 (bytes "c#184;c#254;c#108;c#57;c#35;c#164;c#75;c#190;c#124;c#1;c#129;c#44;c#247;c#33;c#173;c#28;c#222;c#212;c#109;c#233;c#131;c#144;c#151;c#219;c#114;c#64;c#164;c#164;c#183;c#179;c#103;c#31;c#203;c#121;c#230;c#78;c#204;c#192;c#229;c#120;c#130;c#90;c#208;c#125;c#204;c#255;c#114;c#33;c#184;c#8;c#70;c#116;c#247;c#67;c#36;c#142;c#224;c#53;c#144;c#230;c#129;c#58;c#38;c#76;c#60;c#40;c#82;c#187;c#145;c#195;c#0;c#203;c#136;c#208;c#101;c#139;c#27;c#83;c#46;c#163;c#113;c#100;c#72;c#151;c#162;c#13;c#249;c#78;c#56;c#25;c#239;c#70;c#169;c#222;c#172;c#216;c#168;c#250;c#118;c#63;c#227;c#156;c#52;c#63;c#249;c#220;c#187;c#199;c#199;c#11;c#79;c#29;c#138;c#81;c#224;c#75;c#205;c#180;c#89;c#49;c#200;c#159;c#126;c#201;c#217;c#120;c#115;c#100;c#234;c#197;c#172;c#131;c#52;c#211;c#235;c#195;c#197;c#129;c#160;c#255;c#250;c#19;c#99;c#235;c#23;c#13;c#221;c#81;c#183;c#240;c#218;c#73;c#211;c#22;c#85;c#38;c#41;c#212;c#104;c#158;c#43;c#22;c#190;c#88;c#125;c#71;c#161;c#252;c#143;c#248;c#184;c#209;c#122;c#208;c#49;c#206;c#69;c#203;c#58;c#143;c#149;c#22;c#4;c#40;c#175;c#215;c#251;c#202;c#187;c#75;c#64;c#126;") I))
+  I -> (wrap+ (vm.address (bytes "c#184;c#254;c#108;c#57;c#35;c#164;c#75;c#190;c#124;c#1;c#129;c#44;c#247;c#33;c#173;c#28;c#222;c#212;c#109;c#233;c#131;c#144;c#151;c#219;c#114;c#64;c#164;c#164;c#183;c#179;c#103;c#31;c#203;c#121;c#230;c#78;c#204;c#192;c#229;c#120;c#130;c#90;c#208;c#125;c#204;c#255;c#114;c#33;c#184;c#8;c#70;c#116;c#247;c#67;c#36;c#142;c#224;c#53;c#144;c#230;c#129;c#58;c#38;c#76;c#60;c#40;c#82;c#187;c#145;c#195;c#0;c#203;c#136;c#208;c#101;c#139;c#27;c#83;c#46;c#163;c#113;c#100;c#72;c#151;c#162;c#13;c#249;c#78;c#56;c#25;c#239;c#70;c#169;c#222;c#172;c#216;c#168;c#250;c#118;c#63;c#227;c#156;c#52;c#63;c#249;c#220;c#187;c#199;c#199;c#11;c#79;c#29;c#138;c#81;c#224;c#75;c#205;c#180;c#89;c#49;c#200;c#159;c#126;c#201;c#217;c#120;c#115;c#100;c#234;c#197;c#172;c#131;c#52;c#211;c#235;c#195;c#197;c#129;c#160;c#255;c#250;c#19;c#99;c#235;c#23;c#13;c#221;c#81;c#183;c#240;c#218;c#73;c#211;c#22;c#85;c#38;c#41;c#212;c#104;c#158;c#43;c#22;c#190;c#88;c#125;c#71;c#161;c#252;c#143;c#248;c#184;c#209;c#122;c#208;c#49;c#206;c#69;c#203;c#58;c#143;c#149;c#22;c#4;c#40;c#175;c#215;c#251;c#202;c#187;c#75;c#64;c#126;")) I))
 
 (define final {usize --> usize}
   X -> (let Y (wrap* (bit-xor X (shr X 37)) (usize.of-halves (hex "16566791") (hex "9E3779F9")))
@@ -114,15 +114,8 @@
 (define low {usize --> usize}
   X -> (bit-and X 4294967295))
 
-\\ Fold the unsigned 128-bit product. Two cross terms and the
-\\ carry from the low product determine the high half.
 (define fold {usize --> usize --> usize}
-  A B ->
-    (let L (wrap* (low A) (low B))
-         M (wrap+ (wrap* (shr A 32) (low B)) (shr L 32))
-         N (wrap+ (wrap* (low A) (shr B 32)) (low M))
-         H (wrap+ (wrap* (shr A 32) (shr B 32)) (shr M 32) (shr N 32))
-      (bit-xor H (wrap* A B))))
+  A B -> (bit-xor (usize.mul-high A B) (wrap* A B)))
 
 (define swap {usize --> usize}
   X ->
@@ -134,21 +127,19 @@
 
 \\ Precompute the XOR of two fixed secret words for each short
 \\ length class. The offsets below refer to xx.secret in bytes.
-(define short {(slice u8) --> usize}
-  B ->
-    (let N (length B)
-      (cases (> N 8)
-               (let Key24-32 (usize.of-halves (hex "6782737B") (hex "EA4239B9"))
-                    Key40-48 (usize.of-halves (hex "AF56BC3B") (hex "0996523A"))
-                    A (bit-xor (read-le64 B 0) Key24-32)
-                    C (bit-xor (read-le64 B (wrap- N 8)) Key40-48)
-                 (final (wrap+ N (swap A) C (fold A C))))
-             (>= N 4)
-               (small N (read-le32 B 0) (read-le32 B (wrap- N 4)))
-             (= N 0) (let Key56-64 (usize.of-halves (hex "8726F910") (hex "5DC21DDC"))
-                       (avalanche Key56-64))
-             true
-               (tiny N (byte B 0) (byte B (shr N 1)) (byte B (wrap- N 1))))))
+(define short {usize --> usize --> usize}
+  P N ->
+    (cases (> N 8)
+             (let Key24-32 (usize.of-halves (hex "6782737B") (hex "EA4239B9"))
+                  Key40-48 (usize.of-halves (hex "AF56BC3B") (hex "0996523A"))
+                  A (bit-xor (vm.load P 0) Key24-32)
+                  C (bit-xor (vm.load (wrap+ P (wrap- N 8)) 0) Key40-48)
+               (final (wrap+ N (swap A) C (fold A C))))
+           (>= N 4) (small N (vm.load32 P) (vm.load32 (wrap+ P (wrap- N 4))))
+           (= N 0) (let Key56-64 (usize.of-halves (hex "8726F910") (hex "5DC21DDC"))
+                     (avalanche Key56-64))
+           true (tiny N (vm.load-byte P) (vm.load-byte (wrap+ P (shr N 1)))
+                      (vm.load-byte (wrap+ P (wrap- N 1))))))
 
 (define small {usize --> usize --> usize --> usize}
   N First Last ->
@@ -175,88 +166,109 @@
          Bits (wrap+ (shl First 16) (shl Middle 24) (shl N 8) Last)
       (avalanche (bit-xor Bits Key0-4))))
 
-(define byte {(slice u8) --> usize --> usize}
-  B I -> (if (< I (length B)) (usize.from-u8 (at B I)) 0))
+\\ Below P, Q and E are addresses in the input and K is one in the
+\\ secret. Each length class reads only whole words inside its input.
+(define mix {usize --> usize --> usize}
+  P K ->
+    (let A (bit-xor (vm.load P 0) (vm.load K 0))
+         B (bit-xor (vm.load P 1) (vm.load K 1))
+      (fold A B)))
 
-(define mix {(slice u8) --> usize --> usize --> usize}
-  B I K ->
-    (fold (bit-xor (read-le64 B I) (secret K))
-          (bit-xor (read-le64 B (wrap+ I 8)) (secret (wrap+ K 8)))))
-
-(define medium {(slice u8) --> usize --> usize --> usize}
-  B I X -> (if (>= (shl I 1) (length B)) (final X)
-               (let K (shl I 1)
-                    Front (mix B I K)
-                    Back (mix B (wrap- (length B) (wrap+ I 16)) (wrap+ K 16))
-                 (medium B (wrap+ I 16) (wrap+ X Front Back)))))
+\\ Keep the four inputs distinct from their replacements. That lets
+\\ Shen/0 use register arguments across the back edge on ARM64.
+(define medium {usize --> usize --> usize --> usize --> usize}
+  P Q K X ->
+    (let E (wrap- Q 16)
+         A (bit-xor (vm.load P 0) (vm.load K 0))
+         B (bit-xor (vm.load P 1) (vm.load K 1))
+         Left (fold A B)
+         C (bit-xor (vm.load E 0) (vm.load K 2))
+         D (bit-xor (vm.load E 1) (vm.load K 3))
+         Right (fold C D)
+         Sum (wrap+ X Left Right)
+         Next (wrap+ P 16)
+         Key (wrap+ K 32)
+      (if (< Next E) (medium Next E Key Sum) (final Sum))))
 
 \\ For 129..240 bytes mix eight adjacent windows first. The second
 \\ pass restarts the secret three bytes in. Include the final window
 \\ again with its distinct key even when its input overlaps.
-(define midrange {(slice u8) --> usize --> usize --> usize}
-  B I X ->
-    (if (< I 128)
-        (midrange B (wrap+ I 16) (wrap+ X (mix B I I)))
-        (last B I (wrap+ (final X) (mix B (wrap- (length B) 16) 119)))))
+(define midrange {usize --> usize --> usize --> usize --> usize}
+  P E K X ->
+    (let H (chunks P (wrap+ P 112) K X)
+         Y (wrap+ (final H) (mix E (wrap+ K 119)))
+      (final (chunks (wrap+ P 128) E (wrap+ K 3) Y))))
 
-(define last {(slice u8) --> usize --> usize --> usize}
-  B I X ->
-    (if (<= (wrap+ I 16) (length B))
-        (last B (wrap+ I 16) (wrap+ X (mix B I (wrap- I 125))))
-        (final X)))
+(define chunks {usize --> usize --> usize --> usize --> usize}
+  P E K X ->
+    (if (> P E) X
+        (let A (bit-xor (vm.load P 0) (vm.load K 0))
+             B (bit-xor (vm.load P 1) (vm.load K 1))
+             Sum (wrap+ X (fold A B))
+             Next (wrap+ P 16)
+             Key (wrap+ K 16)
+          (chunks Next E Key Sum))))
 
-\\ Eight accumulator lanes. Add the raw word to its neighbor and
-\\ the product of the keyed word's halves to its own lane.
-\\ The lanes fill the 64 bytes of A, so none of these stores can fail.
-(define stripe {(span u8) --> (slice u8) --> usize --> usize --> usize --> i32}
-  _ _ _ _ 64 -> 0
-  A B P K I ->
-    (let X (read-le64 B (wrap+ P I))
-         Y (bit-xor X (secret (wrap+ K I)))
-         J (bit-xor I 8)
-         Left (wrap+ (read-le64 (read-only A) I) (wrap* (low Y) (shr Y 32)))
-         Right (wrap+ (read-le64 (read-only A) J) X)
-         _ (branch-le A I 8 (i64.bits-usize Left))
-         _ (branch-le A J 8 (i64.bits-usize Right))
-      (stripe A B P K (wrap+ I 8))))
+\\ XXH3 has eight accumulator lanes in stripes of 64 bytes, but only
+\\ adjacent lanes mix. Run one pair, A and C, through the whole input,
+\\ starting at its 16 bytes of the first stripe. Each adds the other's
+\\ word and the product of the halves of its own keyed word.
+\\ Two stripes share the middle key word. K advances by 16 per pair
+\\ of stripes, so scramble after the pair at S + 112.
+\\ E is the start of the final, possibly overlapping stripe for A and C.
+\\ Visit it once with K = S + 121, then fold with S + 11. Keeping
+\\ this in the loop avoids another call per lane pair.
+(define pair {usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  P K A C E S ->
+    (let X (vm.load P 0)
+         Y (vm.load P 1)
+         U (bit-xor X (vm.load K 0))
+         Key (vm.load K 1)
+         V (bit-xor Y Key)
+         A (wrap+ (wrap+ A Y) (wrap* (low U) (shr U 32)))
+         C (wrap+ (wrap+ C X) (wrap* (low V) (shr V 32)))
+         Q (wrap+ P 64)
+      (if (>= Q E)
+          (if (= P E)
+              (let Left (bit-xor A (vm.load (wrap+ S 11) 0))
+                   Right (bit-xor C (vm.load (wrap+ S 11) 1))
+                (fold Left Right))
+              (pair E (wrap+ S 121) A C E S))
+          (let X (vm.load P 8)
+               Y (vm.load P 9)
+               U (bit-xor X Key)
+               V (bit-xor Y (vm.load K 2))
+               A (wrap+ (wrap+ A Y) (wrap* (low U) (shr U 32)))
+               C (wrap+ (wrap+ C X) (wrap* (low V) (shr V 32)))
+               P (wrap+ P 128)
+            (cases (= K (wrap+ S 112))
+                     (let A (wrap* (bit-xor (bit-xor A (shr A 47)) (vm.load S 16)) #xx-prime32-1)
+                          C (wrap* (bit-xor (bit-xor C (shr C 47)) (vm.load S 17)) #xx-prime32-1)
+                       (if (< P E) (pair P S A C E S) (pair E (wrap+ S 121) A C E S)))
+                   (< P E) (pair P (wrap+ K 16) A C E S)
+                   true (pair E (wrap+ S 121) A C E S))))))
 
-(define scramble {(span u8) --> usize --> i32}
-  _ 64 -> 0
-  A I -> (let X (read-le64 (read-only A) I)
-              Y (bit-xor (bit-xor X (shr X 47)) (secret (wrap+ 128 I)))
-              _ (branch-le A I 8 (i64.bits-usize (wrap* Y #xx-prime32-1)))
-           (scramble A (wrap+ I 8))))
-
-\\ Scramble after each complete 1024-byte block. Always leave
-\\ the final stripe for the separate unaligned secret window.
-(define stripes {(span u8) --> (slice u8) --> usize --> usize --> i32}
-  A B P K ->
-    (cases (= K 128) (do (scramble A 0) (stripes A B P 0))
-           (> (wrap- (length B) P) 64)
-             (do (stripe A B P K 0) (stripes A B (wrap+ P 64) (wrap+ K 8)))
-           true (stripe A B (wrap- (length B) 64) 121 0)))
-
-(define merge-lanes {(slice u8) --> usize --> usize --> usize}
-  _ 64 X -> (final X)
-  A I X -> (merge-lanes A (wrap+ I 16) (wrap+ X (mix A I (wrap+ 11 I)))))
-
-(define long {(slice u8) --> usize}
-  B ->
-    (let A (stack-bytes 64)
-         _ (branch-le A 0 8 (i64.of #xx-prime32-3))
-         _ (branch-le A 8 8 (i64.bits-usize (p1 1)))
-         _ (branch-le A 16 8 (i64.bits-usize (p2 1)))
-         _ (branch-le A 24 8 (i64.bits-usize (p3 1)))
-         _ (branch-le A 32 8 (i64.bits-usize (p4 1)))
-         _ (branch-le A 40 8 (i64.of #xx-prime32-2))
-         _ (branch-le A 48 8 (i64.bits-usize (p5 1)))
-         _ (branch-le A 56 8 (i64.of #xx-prime32-1))
-      (do (stripes A B 0 0)
-          (merge-lanes (read-only A) 0 (p1 (length B))))))
+(define long {usize --> usize --> usize}
+  P N ->
+    (let S (secret 0)
+         E (wrap+ P (wrap- N 64))
+         T (wrap+ S 16)
+         U (wrap+ S 32)
+         V (wrap+ S 48)
+         A (pair P S #xx-prime32-3 (p1 1) E S)
+         B (pair (wrap+ P 16) T (p2 1) (p3 1) (wrap+ E 16) T)
+         C (pair (wrap+ P 32) U (p4 1) #xx-prime32-2 (wrap+ E 32) U)
+         D (pair (wrap+ P 48) V (p5 1) #xx-prime32-1 (wrap+ E 48) V)
+      (final (wrap+ (p1 N) A B C D))))
 
 (define hash3 {(slice u8) --> usize}
-  B -> (let N (length B)
-         (cases (<= N 16) (short B)
-                (<= N 128) (medium B 0 (p1 N))
-                (<= N 240) (midrange B 0 (p1 N))
-                true (long B))))
+  B -> (bytes-hash (vm.address B) (length B)))
+
+\\ P borrows exactly N readable bytes. As in mix, unaligned loads
+\\ are little-endian on both supported architectures.
+(define bytes-hash {usize --> usize --> usize}
+  P N ->
+    (cases (<= N 16) (short P N)
+           (<= N 128) (medium P (wrap+ P N) (secret 0) (p1 N))
+           (<= N 240) (midrange P (wrap+ P (wrap- N 16)) (secret 0) (p1 N))
+           true (long P N)))

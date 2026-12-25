@@ -1265,3 +1265,68 @@ Over nine alternating rounds of the independent workloads, median
 wall time was 156 ms for the kernel suite (159 before and in 0.21).
 The four THORN problems still took 1.03 to 1.05 times 0.21's time,
 within 2% of the previous build. No general speedup showed up.
+
+## Hashing strings (2026-12-25)
+
+`shen-jit.hash` of a string took up to 35 times 0.21's cycles. The
+Shen/0 XXH3 built a checked slice for each lane of a stripe and kept its
+eight accumulators in memory. It now works over addresses. The hashes
+are the same, checked against the C implementation at all eight
+alignments.
+
+- Through 16 bytes it reads the first and last words that fit.
+- For 17 to 128 bytes, mixing both ends in the loop and naming the next
+  pointers separately lets Shen/0 keep the arguments in registers on
+  arm64. For 129 to 240 bytes both passes use the same loop, with the end
+  address computed once.
+- Beyond 240 bytes it takes each pair of accumulators through the whole
+  input in registers, two stripes per turn, reusing the key word they
+  share. One branch per 1,024-byte block scrambles. At the end the first
+  half of the loop runs once more at the last 64 bytes, which also
+  handles an overlapping last stripe.
+- The fold takes three instructions in the caller, `umulh`, `mul` and
+  `eor`. Both words must be bound before the call so that the inliner can
+  reuse them.
+
+For a positive fixnum bound the JIT reads a symbol's stored hash or
+calls `dict.word` directly for any other key. That routine cannot
+allocate or raise, so it needs no primitive frame. Both paths reduce
+the unsigned word by the bound and map a zero remainder to one.
+Invalid bounds still go through the primitive for the error.
+
+Cycles for one hash on the Apple M3 Max (macOS arm64), without startup,
+the best of seven rounds.
+
+| Bytes | 0.21 | Before | After |
+| ---: | ---: | ---: | ---: |
+| 4 | 36 | 51 | 18 |
+| 12 | 24 | 81 | 28 |
+| 17 | 24 | 116 | 35 |
+| 64 | 28 | 178 | 37 |
+| 100 | 43 | 288 | 46 |
+| 200 | 56 | 358 | 69 |
+| 241 | 75 | 990 | 130 |
+| 768 | 87 | 2,440 | 208 |
+| 3,072 | 276 | 9,182 | 599 |
+| 8,192 | 703 | 24,299 | 1,528 |
+
+On a Ryzen 5 5600X (Linux x86-64 under Hyper-V, pinned to one virtual
+CPU) three million hashes, including startup, take 34 ms for 12 bytes in
+both, 65 ms for 100 bytes against 43 in 0.21 and 101 ms for 200 bytes
+against 53. Hashing the 1,346 paths of this repository 1,000 times takes
+76 million cycles on the Mac against 100 in 0.21, and 25 ms on Linux
+against 22.
+
+Loading Datalog and Git and running the JSON and Markdown parsers
+changed by at most 2% on both machines, and so did the kernel suite and
+THORN.
+
+Tried and left out:
+
+- One stripe per turn: about 10% slower at 3 KiB on both machines, and
+  20% at 8 KiB on the Mac with the ending above.
+- Setting up the four lane pairs and mixing the last stripe in calls
+  outside the loop: 35% slower at 241 bytes on the Mac than one stripe
+  per turn had been, also with the code shifted.
+- A byte swap instruction: 23 fewer instructions for 9 to 16 bytes, but
+  only 1 to 2% of the time on the Mac and 3% on Linux.

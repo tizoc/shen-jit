@@ -902,6 +902,13 @@ has them."
 (value 106604 (shen-jit.hash 1 1000000))
 (value 339302739773382436 (shen-jit.hash -1 2305843009213693951))
 (value 1 (shen-jit.hash 42 1))
+"A dynamic bound stays live over the hash callback. Compare hashes from 0.21."
+(value t.hash (defun t.hash (Key N) (+ (shen-jit.hash Key N) N)))
+(value 1885637 (t.hash "abcdefghijklmno" 1000000))
+(value 1109077 (t.hash "0123456789abcdefghijklmnopqrstuvwxyz" 1000000))
+(value 1656055 (t.hash (cons 1 (cons 2 (cons 3 ()))) 1000000))
+(value 643363207732415882 (shen-jit.hash "abcdefghijklmno" 2305843009213693951))
+(error (t.hash "key" 0))
 (error (shen-jit.hash 42 0))
 (error (shen-jit.hash 42 -1))
 (error (shen-jit.hash 42 "1"))
