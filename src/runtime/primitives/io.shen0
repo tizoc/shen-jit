@@ -1,7 +1,8 @@
 (namespace io
-  (export close huge-pages copy exit invoke link one open path scratch scratch-index service slurp stdio
-          stream-kind-mask stack-margin stream-output suffix worker-stack)
-  (import api binary entries foreign heap image interrupt (inventory prim) isolates message
+  (export close huge-pages copy exit exit-status file link one open path read-unit scratch scratch-index
+          service shut slurp stdio stream-kind-mask stack-margin stream-output suffix time whole
+          worker-stack write-byte write-bytes)
+  (import api binary entries foreign heap image interrupt isolates message
           numbers objects paths pointer primitives runtime stats (storage state space)
           (value vm type stream)))
 
@@ -196,7 +197,8 @@
     (let F (resource S #stream-output)
       (cases (= F 0) (message.message VM (bytes "write-byte: ") S (bytes " is not an open output stream"))
              (not (byte? X)) (message.message VM (bytes "write-byte: ") X (bytes " is not a byte"))
-             (< (i32.truncate-usize (ffi.call (service VM #stdio.fputc) (shr X 2) F 0 0 0 0)) 0)
+             (let Byte (shr X 2)
+               (< (i32.truncate-usize (ffi.call (service VM #stdio.fputc) Byte F 0 0 0 0)) 0))
                (failed VM (bytes "write-byte: ") (foreign.errno VM))
              true X)))
 
@@ -317,23 +319,13 @@
                        true (contents VM N (= Mode #vm.true))))))
         (message.message VM (bytes "open: ") Path (bytes " is not a string"))))
 
-(define invoke {(handle state) --> usize --> value --> value --> value}
-  VM Id A B ->
-    (cases (= Id #prim.exit)
-             (if (byte? A) (if-embedded (message.message VM (bytes "exit: ") A (bytes ""))
-                              (exit VM (shr A 2)))
-                 (message.message VM (bytes "") A (bytes " is not an exit status")))
-           (= Id #prim.read-file) (whole VM A B)
-           (= Id #prim.write-bytes) (write-bytes VM A B)
-           true
-             (jump-table Id
-               #prim.get-time -> (time VM A)
-               #prim.open -> (file VM A B)
-               #prim.close -> (shut VM A)
-               #prim.read-byte -> (read-unit VM A)
-               #prim.write-byte -> (write-byte VM A B)
-               #prim.char-streamp -> #vm.false
-               _ -> (runtime.error VM (bytes "character streams are not supported")))))
+(define exit-status {(handle state) --> value --> value}
+  VM A ->
+    (if (byte? A)
+        (if-embedded (message.message VM (bytes "exit: ") A (bytes ""))
+                     (exit VM (shr A 2)))
+        (message.message VM (bytes "") A (bytes " is not an exit status"))))
+
 (define suffix {(slice u8) --> value --> usize --> usize --> i32}
   B S Start I ->
     (if (>= I (length B)) 0

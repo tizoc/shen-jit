@@ -193,9 +193,9 @@
   C at-usize -> (instruction C branch-le 4 4167071776)  \\ ldr x0,[x1,x0,lsl #3]
   C at-i32 -> (instruction C arm-fetch-indexed))
 
-\\ The wrapper's enter saves LR. Push earlier arguments in order,
-\\ leaving the last in x0. The private callee saves any x19-x28 it
-\\ uses and sees its penultimate argument at [sp,#16] after enter.
+\\ The wrapper saves x0 beside LR. This is already the first word
+\\ argument's 16-byte slot. Push only the middle arguments in order
+\\ and leave the last in x0.
 (define arm-c-args
   C I I -> (arm64 C [r-load I])
   C I Last -> (do (arm64 C [r-save I]) (arm-c-args C (+ I 1) Last)))
@@ -359,9 +359,9 @@
          _ (instruction C branch-le 4 4181721616)  \\ ldr x16,[x16]
       (instruction C branch-le 4 3594453504))  \\ blr x16
   C [c-entry N] ->
-    (do (arm64 C enter) (if (> N 1) (arm-c-args C 0 (- N 1)) skip))
+    (do (arm64 C enter) (if (> N 1) (arm-c-args C 1 (- N 1)) skip))
   C [c-return N] ->
-    (do (if (> N 1) (arm64 C [discard (- N 1)]) skip) (arm64 C leave))
+    (do (if (> N 2) (arm64 C [discard (- N 2)]) skip) (arm64 C leave))
   C sys.cache-info -> (instruction C branch-le 4 3577413664)  \\ mrs x0,ctr_el0
   C sys.clean -> (instruction C branch-le 4 3574299424)  \\ dc cvau,x0
   C sys.invalidate -> (instruction C branch-le 4 3574297888)  \\ ic ivau,x0

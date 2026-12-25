@@ -78,7 +78,7 @@ def check(root, target):
             elf(out.read_bytes(), target == 'linux-arm64')
             report = host(NEW, script, '--report', *options, target, source, root/'reported')
             assert (root/'reported').read_bytes() == out.read_bytes()
-            assert report.count(b'root [c-entry') == 2 and b'linkage+padding' in report
+            assert report.count(b'root [c-entry') == 3 and b'linkage+padding' in report
         if target == NATIVE:
             out.chmod(0o755)
             if mac:

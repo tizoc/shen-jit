@@ -41,7 +41,7 @@ PLANTS = [
     ("an earlier operand", "primitives/primitives",
      "      #prim.cons -> (cons VM)\n",
      "      #prim.cons -> (do (vm.store (value.ptr A) 0 (cons VM)) A)\n",
-     "primitives.invoke A was read before a collection"),
+     "primitives.primitive A was read before a collection"),
     ("an address read before room is made", "core/heap",
      "    (if (or (room? VM N) (collect VM N))\n        (let A (state.hp VM)\n"
      "          (do (state.hp-> VM (after A N)) A))\n        0))",

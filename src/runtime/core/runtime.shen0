@@ -47,9 +47,9 @@
          FP (shr (wrap- (state.raw-fp VM) Stack) 3)
          Top (wrap+ FP Size)
          End (heap.after Stack Top)
-      (do (when (> End (state.high VM)) (storage.mark VM End))
-          (state.fp-> VM FP)
-          (state.top-> VM Top))))
+      (do (state.fp-> VM FP)
+          (state.top-> VM Top)
+          (when (> End (state.high VM)) (storage.mark VM End)))))
 
 (define window {(handle state) --> i32}
   VM -> (do (state.site-> VM 0)

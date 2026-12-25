@@ -1,6 +1,6 @@
 (namespace isolates
   (export actor lookup-actor after allocate builder free group group-of hit identify intern
-          invoke isolate lock lookup name-slot
+          invoke isolate lock lookup
           now pending? publish-word raise-stop readers remember resource running? self set
           shutdown signal stopped tag unlock valid? wait worker?)
   (import channels data fragments heap interrupt io message objects primitives promote runtime
@@ -382,12 +382,14 @@
          Hit (find-name B (vm.load G 1) (wrap- (vm.load G 0) 1) P N Hash)
       (if (= Hit #vm.cleared) (miss VM Name) Hit)))
 
-\\ I is the slot of the name that X was interned from.
-(define remember {(handle state) --> usize --> usize --> usize}
-  VM I X ->
+\\ Only published symbols need a slot. Read their name after interning, which can collect.
+(define remember {(handle state) --> usize --> usize}
+  VM X ->
     (do (when (and (= (value.tag X) #value.tag.symbol)
                    (= (symbols.table (sym.make (value.ptr X))) #space.published))
-          (place (heap.after (state.base VM) (storage.names-base 0)) X I I #probes))
+          (let P (value.ptr (sym.name (sym.make (value.ptr X))))
+               I (name-slot P (value.size (vm.load P 0)))
+            (place (heap.after (state.base VM) (storage.names-base 0)) X I I #probes)))
         X))
 
 (define miss {(handle state) --> value --> usize}

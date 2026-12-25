@@ -696,6 +696,7 @@
                    (and (args (build.base E) P 0 2)
                         (do (helper E #runtime.helper.inline-guard 2)
                             (store E (vm.load P 1) #r.r0) true)))
+             (and (= Prim #prim.n-string) (= (vm.load P 3) 1)) (text.character E P)
              (or (= Prim #prim.cn) (= Prim #prim.pos) (= Prim #prim.tlstr) (= Prim #prim.string-n))
                (text.primitive E P)
              (allocate.handles? Prim) (allocate.prim E P)

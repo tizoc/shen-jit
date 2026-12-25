@@ -548,6 +548,9 @@ lifetimes. A mistake can corrupt the process.
   result. Each target gets one wrapper. It saves the caller's return
   state, stages all but the last argument in aligned private slots,
   and passes the last argument in the ordinary Shen/0 argument register.
+  On ARM64 and System V x86-64 the first stack argument shares the
+  wrapper's 16-byte slot with the return address. Tail calls may rewrite
+  the argument word and leave the return address intact.
   Invoke on the current thread. Never unwind across the boundary.
 
 The [example](../../tests/shen0/ffi/probe.shen0) round-trips an opaque

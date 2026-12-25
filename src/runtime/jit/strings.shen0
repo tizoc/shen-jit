@@ -1,5 +1,5 @@
 (namespace text
-  (export equal join literal? primitive)
+  (export character equal join literal? primitive)
   (import allocate arithmetic data (decode build) (emit r machine) encoder heap
           (inventory prim) lower primitives (storage state) (value vm type tag)))
 
@@ -58,6 +58,28 @@
           (emit.add E #r.r0 #r.r0 #r.r1)
           Bad)))
 
+\\ R0 holds a byte from pos or a tagged byte from n->string.
+\\ On a cold cache the ordinary helper builds and roots the vector.
+(define cached {(handle build) --> usize --> usize}
+  E Shift ->
+    (let _ (lower.vm E #r.r1 #state.chars)
+         Cold (emit.eq-imm E #r.r1 #vm.nil)
+         _ (emit.shift-left E #r.r0 #r.r0 Shift)
+         _ (emit.add E #r.r0 #r.r0 #r.r1)
+         _ (emit.load E #r.r0 #r.r0 (wrap- 8 #tag.object))
+         End (emit.branch E)
+      (do (lower.here E Cold) End)))
+
+(define character {(handle build) --> usize --> boolean}
+  E P ->
+    (let _ (lower.operand E #r.r0 (vm.load P 4))
+         \\ Only bits 2 through 9 can be set in a fixnum from 0 to 255.
+         Other (allocate.miss E (wrap- 0 (usize.of 1021)) 0)
+         Done (cached E 1)
+      (do (lower.here E Other)
+          (and (allocate.slow E P Done)
+               (do (lower.store E (vm.load P 1) #r.r0) true)))))
+
 (define byte {(handle build) --> usize --> usize}
   E P ->
     (let Pos (= (vm.load P 2) #prim.pos)
@@ -65,14 +87,7 @@
                  (do (emit.imm E #r.r3 0) (emit.eq E #r.r2 #r.r3)))
          _ (encoder.op E #machine.load-byte #r.r0 #r.r0 (wrap- 8 #tag.object))
          Done (if Pos
-                  (let _ (lower.vm E #r.r1 #state.chars)
-                       _ (emit.imm E #r.r2 #vm.nil)
-                       Cold (emit.eq E #r.r1 #r.r2)
-                       _ (emit.shift-left E #r.r0 #r.r0 3)
-                       _ (emit.add E #r.r0 #r.r0 #r.r1)
-                       _ (emit.load E #r.r0 #r.r0 (wrap- 8 #tag.object))
-                       End (emit.branch E)
-                    (do (lower.here E Cold) End))
+                  (cached E 3)
                   (do (emit.shift-left E #r.r0 #r.r0 2) (emit.branch E)))
       (do (lower.here E Bad) Done)))
 

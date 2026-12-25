@@ -200,8 +200,8 @@
   C at-i32 -> (instruction C branch-le 3 (x-three 139 4 129)))  \\ eax <- [rcx+rax*4]
 
 \\ System V word arguments arrive in rdi,rsi,rdx,rcx,r8,r9. The
-\\ wrapper's enter aligns rsp after the C return address. Push earlier
-\\ arguments twice for 16-byte slots and place the last in rdi. After
+\\ wrapper pushes rdi beside the return address, forming the first
+\\ 16-byte slot. Push only middle arguments twice. After
 \\ the private call and enter, [rsp+16] holds the penultimate argument.
 \\ The allocator saves any r12-r15, rbx and rbp it uses, and
 \\ leaf invariants occupy only volatile r9-r11.
@@ -428,9 +428,9 @@
          _ (instruction C branch-le 2 (x-two 255 21))  \\ call [rip+disp32]
       (core.reserve C 4))
   C [c-entry N] ->
-    (do (x86-64 C enter) (if (> N 1) (x-c-args C N [7 6 2 1 8 9]) skip))
+    (do (x86-64 C enter) (if (> N 1) (x-c-args C (- N 1) [6 2 1 8 9]) skip))
   C [c-return N] ->
-    (do (if (> N 1) (x86-64 C [discard (- N 1)]) skip) (x86-64 C leave))
+    (do (if (> N 2) (x86-64 C [discard (- N 2)]) skip) (x86-64 C leave))
   \\ rdi, rsi, rdx, r10, r8, r9 and optionally the call target in r11.
   C [kernel-arg I direct] -> (x-copy C (nth (+ I 1) [7 6 2 10 8 9 11]) 0)
   C [kernel-arg I] ->

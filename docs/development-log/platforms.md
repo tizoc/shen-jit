@@ -1369,3 +1369,69 @@ than it from 241 bytes to 3 KiB and is level at 64 KiB. Linux is ahead
 from 512 bytes. No whole program measured gains: loading Datalog and Git
 and running the JSON and Markdown parsers stayed within 1% of the scalar
 loop on both machines.
+
+## Primitive callbacks and byte strings (2026-12-25, Apple M3 Max, macOS arm64)
+
+The JIT calls Shen/0 through a C entry. On ARM64 the wrapper saves
+the first argument beside the link register. System V x86-64 pushes
+the first argument to align the stack after the return address. Both
+already have a 16-byte slot for the first argument. Use it when there
+are two or more arguments. Even a tail call that changes that argument
+writes only the low word. The Windows wrapper has its own layout.
+
+Dispatch in the primitive callback itself. Record the frame before
+the occasional call to raise the stack high-water mark, so the frame
+indices need no saves across that call. The jump table goes straight
+to the I/O handlers. For a private symbol, skip computing a slot in
+the cache of published names. For a published symbol use its own
+name after interning, which may have collected the input string.
+
+For a byte, compile `n->string` to the same cache lookup as `pos`.
+One mask checks the tag and range together. A cold cache, other Unicode
+scalars and errors still take the ordinary path.
+
+Median millions of cycles for a whole process, including startup,
+over 12 runs rotating all six orders. Before includes the work on
+word products and branches above, and both builds predate most of the
+hashing work. The first row cycles through all 256 bytes. The write and
+copy rows send their output to `/dev/null`. The last three rows use the
+kernel's standard library.
+
+| Work | 0.21 | Before | After |
+| --- | ---: | ---: | ---: |
+| Five million `n->string` calls | 102 | 216 | 38 |
+| Two million `write-byte` calls | 151 | 212 | 187 |
+| One million `get-time unix` calls | 85 | 139 | 135 |
+| One million `str` calls on integers | 71 | 122 | 120 |
+| One million `intern` calls on one private name | 94 | 153 | 145 |
+| Catch `(hd 3)` and take its text 200,000 times | 55 | 92 | 88 |
+| `file.read&write` on the 431,476 bytes of stlib.kl | 76 | 105 | 94 |
+| `string.bytes->strings` on 20,681 bytes 25 times | 40 | 52 | 34 |
+| `uppercase` on "string" 500,000 times | 53 | 61 | 48 |
+
+The copy closed 40% of the gap with 0.21. The character lookup
+saved 35% in the standard library's conversion. For `intern` the
+private name still took 145 million cycles with code shifted by an
+extra definition, against 160 before. Building and interning 2,048
+different names repeatedly saved only 2%.
+
+The dispatcher saved about 21 instructions per call in the string
+hash loop. Timings varied with length. Three million 100-byte hashes
+fell from 343 to 281 million cycles, while 12-byte hashes rose from
+237 to 242. Looking up the 1,346 paths 1,000 times in a
+dictionary went from 240 to 223 million cycles against 133 in 0.21, with
+under 1% fewer instructions. Loading Datalog and Git and loading and
+running the JSON and Markdown parsers stayed within 2% of the previous
+build.
+
+Over nine rounds of the independent workloads, median wall time
+for the kernel suite was 166 ms against 165 before and 168 in 0.21.
+The four THORN problems took 0.99 to 1.04 times 0.21's time, all
+within 2% of the previous build.
+
+Four alternating pairs of the benchmark suite gave geometric mean
+times of 0.98 to 0.99 times the previous build. One short row varied
+from 0.91 to 1.20 times. Run alone, catching a million missing-key
+errors from `shen.<-dict` took 158 million cycles against 151 before
+and 135 in 0.21. With the extra definition it took 160 against 147
+and 135. The instruction count changed by under 1%. This loss remains.

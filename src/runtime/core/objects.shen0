@@ -305,8 +305,7 @@
            (and (= (data.size Name) 4) (= (vm.load (value.ptr Name) 1) (hex "65757274"))) #vm.true
            (and (= (data.size Name) 5)
                 (= (vm.load (value.ptr Name) 1) (usize.of-halves 101 (hex "736C6166")))) #vm.false
-           true (let Slot (isolates.name-slot (value.ptr Name) (data.size Name))
-                  (isolates.remember VM Slot (symbol VM Name)))))
+           true (isolates.remember VM (symbol VM Name))))
 
 (define symbol {(handle state) --> value --> fixed}
   VM Name -> (if (> (isolates.group-of VM) 0) (isolates.intern VM Name) (private-symbol VM Name)))
