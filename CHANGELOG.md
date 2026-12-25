@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Shen/0 declares structs with one form, `(record point (x : i32) (y : i32))`,
+  in place of `defstruct` followed by `(mutable point)`. Its type is
+  `(ref point)`. Fields can also be `u32`. Struct values of one or two
+  words, declared with `(value T)`, are gone, along with their labelled
+  constructors and patterns: pass the fields, or a reference.
+- A Shen/0 function that takes a known callback can take two values before
+  it. `vm.with-bytes`, `vm.with-words` and `vm.with-input` take the address
+  and the length, and `vm.address` replaces `vm.input-range`.
 - Shen/0 accepts `one-of` in `requires` and `ensures` for finite sets of
   unsigned integers. A known subset can satisfy a wider contract.
   Addition, subtraction and multiplication with a literal propagate

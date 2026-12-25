@@ -142,7 +142,7 @@
 (define show {value --> i32}
   X -> (if (= (value.tag X) #value.tag.symbol)
            (let Text (sym.name (sym.make (value.ptr X)))
-             (vm.with-bytes (vm.range.make (wrap+ (value.ptr Text) 8) (data.size Text)) (fn byte-data)))
+             (vm.with-bytes (wrap+ (value.ptr Text) 8) (data.size Text) (fn byte-data)))
            0))
 
 (define path {usize --> usize --> i32}
@@ -644,7 +644,7 @@
   VM N ->
     (let P (storage.base VM #space.paths)
          Size (trace.decimal P 0 N)
-      (vm.with-bytes (vm.range.make (wrap+ P 8) Size) (fn closed.byte-data))))
+      (vm.with-bytes (wrap+ P 8) Size (fn closed.byte-data))))
 
 (define kind {usize --> i32}
   #kind.function -> (closed.error (bytes "  function  "))
@@ -660,7 +660,7 @@
 
 (define show {value --> i32}
   X -> (if (primitives.is? X #value.type.string)
-           (vm.with-bytes (vm.range.make (wrap+ (value.ptr X) 8) (data.size X)) (fn closed.byte-data))
+           (vm.with-bytes (wrap+ (value.ptr X) 8) (data.size X) (fn closed.byte-data))
            (closed.error (bytes "?"))))
 
 (define path {usize --> usize --> usize --> i32}

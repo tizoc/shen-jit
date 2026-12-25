@@ -229,7 +229,7 @@
 
 (define clock {usize --> usize}
   _ -> (let B (stack-bytes 16)
-            P (vm.range.address (vm.input-range (read-only B) 0 16))
+            P (vm.address (read-only B))
          (if (= (clock_gettime 2 P) 0)
              (wrap+ (wrap* (vm.load P 0) 1000000) (quot (vm.load P 1) 1000))
              (wrap- 0 1))))
@@ -257,7 +257,7 @@
 (define sigaction {usize --> usize --> usize --> usize}
   Signal New Old ->
     (let B (stack-bytes 32)
-         P (vm.range.address (vm.input-range (read-only B) 0 32))
+         P (vm.address (read-only B))
       (do (when (> New 0)
             (do (vm.store P 0 (vm.load New 0))
                 (vm.store P 1 (bit-or (vm.load32 (wrap+ New 136)) 67108864))
@@ -276,14 +276,14 @@
   N F W X Timeout ->
     \\ pselect6 takes nanoseconds and may write the time remaining.
     (let B (stack-bytes 16)
-         P (vm.range.address (vm.input-range (read-only B) 0 16))
+         P (vm.address (read-only B))
       (do (when (> Timeout 0)
             (do (vm.store P 0 (vm.load Timeout 0))
                 (vm.store P 1 (wrap* (vm.load Timeout 1) 1000))))
           (raw.checked (raw.call (raw.number 72 270) N F W X (if (= Timeout 0) 0 P) 0)))))
 
 (define literal {(slice u8) --> usize}
-  B -> (vm.range.address (vm.input-range B 0 (length B))))
+  B -> (vm.address B))
 
 (define strerror {usize --> usize}
   1 -> (literal (bytes "Operation not permittedc#0;"))

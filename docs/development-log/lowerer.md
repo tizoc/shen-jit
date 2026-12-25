@@ -1323,3 +1323,37 @@ It avoided new path entries for unrelated functions but still walked
 their call graph rows to find affected callers. Keep the existing
 pass. Revisit if real callers repeatedly check a returned index or
 perform checked arithmetic on bounded inputs.
+
+## One kind of struct in Shen/0 (2026-12-25, Apple M3 Max, macOS arm64)
+
+A struct took two forms, `defstruct` then `(mutable T)` or `(value T)`.
+The second word chose between a zeroed record used as `(ref T)` and a
+value of one or two scalars, with labelled construction and patterns.
+Outside the tests there were ten mutable and three value declarations.
+Nothing outside the tests used the labels or patterns.
+
+`vm.range` and `sys.reader` were values because a function could take
+only one argument before its callback. It now takes one or two, so both
+are gone, and `scaling` became a record. `(record T Fields...)` always
+lives in memory and has the type `(ref T)`. Fields can be `u32`, which
+the values allowed. The compiler lost 41 lines and the runtime, services
+and examples 21.
+
+- Value structs were no faster. A pair passed as an argument goes through
+  the stack: rebuilding one at each step of a loop took 4.5 ns, updating a
+  record in place 1.0 ns and passing two plain arguments 0.7 ns. A struct
+  of one `usize` was padded to a pair too, 4.6 ns against 0.3 ns.
+- Two words for the two kinds, or one word with a mode, kept a second kind
+  that nothing needed. If programs want distinct number types, a named
+  type over one word could cost nothing, as `(handle T)` does.
+- Keeping `vm.range` as a type built into the compiler saved as many
+  lines, but left a special case.
+
+All 12 stripped builders and runners kept their sizes, for macOS ARM64,
+Linux ARM64 and x86-64, dynamic and static, and Windows x86-64. Median
+decimal parsing over five alternating runs changed by -0.1% to 2.4% on
+four inputs, within the spread of the runs.
+
+A template with two inputs first gave its parameters to the storage
+checks in reverse order, which compared the wrong arguments at the call.
+`contexts.py` now has a view and a word in both orders.

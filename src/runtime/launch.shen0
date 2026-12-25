@@ -138,11 +138,10 @@
 \\ The main image may follow a launcher or an old image. Read its
 \\ trailer first. Only compact symbols and sparse roots need temporary
 \\ buffers. Read both object sections into their final reservations.
-(defstruct launch.file (vm : (handle storage.state)) (fd : i32) (seek : usize) (self : i32))
-(mutable launch.file)
+(record launch.file (vm : (handle storage.state)) (fd : i32) (seek : usize) (self : i32))
 
 (define exact {i32 --> usize --> usize --> boolean}
-  Fd P N -> (= (vm.with-bytes (vm.range.make P N) (io.read-exact Fd)) 0))
+  Fd P N -> (= (vm.with-bytes P N (io.read-exact Fd)) 0))
 
 (define metadata {(ref saved) --> (span u8) --> i32}
   S B -> (image.metadata S 0 (wrap- (saved.program S) (saved.symbols S)) (read-only B)))
@@ -160,7 +159,7 @@
                (exact Fd (storage.base VM #space.objects) (wrap- (saved.heap S) (saved.program S)))
                (exact Fd (saved.moving S) (wrap- (saved.roots S) (saved.heap S)))
                (exact Fd (wrap+ P Names) Roots))
-          (vm.with-bytes (vm.range.make P Size) (metadata S))
+          (vm.with-bytes P Size (metadata S))
           1)))
 
 (define seek {(ref launch.file) --> usize --> usize --> usize}
@@ -215,7 +214,7 @@
               (fill F R N (wrap+ End 65536)) 1)
           (let Got (ffi.call (io.service VM #stdio.read) (usize.from-u32 (u32.bits-i32 (launch.file.fd F)))
                              (wrap+ P N) (wrap- End N) 0 0 0)
-            (cases (= Got 0) (vm.with-bytes (vm.range.make P N) (decode VM))
+            (cases (= Got 0) (vm.with-bytes P N (decode VM))
                    (<= Got (wrap- End N)) (fill F R (wrap+ N Got) End)
                    (= (foreign.errno VM) 4) (fill F R N End)
                    true 1)))))
@@ -296,7 +295,7 @@
              (= (pre.get launch stage) 1) #stage
              Override
                (if (= (open VM Env false) 0) 0
-                   (vm.with-bytes (vm.range.make Env (wrap+ (api.get-length VM Env) 1)) (fn refuse-path)))
+                   (vm.with-bytes Env (wrap+ (api.get-length VM Env) 1) (fn refuse-path)))
              (> (pre.get launch image) 0)
                (if (= (io.with-arg (pre.get launch image) (path VM)) 0) 0
                    (io.with-arg (pre.get launch image) (fn refuse)))
@@ -414,7 +413,7 @@
           (do (launch.stderr (bytes "shen-jit: "))
               (launch.line Key 0 (wrap- (length Key) 1))
               (launch.stderr (if Size (bytes " is not a size: ") (bytes " is not a count: ")))
-              (vm.with-bytes (vm.range.make P (api.get-length VM P)) (fn text))
+              (vm.with-bytes P (api.get-length VM P) (fn text))
               (launch.stderr (bytes "c#10;"))
               false))))
 

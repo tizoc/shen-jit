@@ -5,15 +5,18 @@ from tempfile import TemporaryDirectory
 
 from support import NATIVE, NEW, host, launch, run as execute
 
-POINT = """(defstruct point (x : i32) (y : (array i32 3)))
-(mutable point)
+POINT = """(record point (x : i32) (y : (array i32 3)))
+"""
+
+
+# Unsigned 32-bit fields must zero-extend and keep the bytes beside them.
+UNSIGNED = """(record halves (tag : u8) (lo : u32) (hi : (array u32 3)) (end : u8))
 """
 
 
 # Natural alignment puts signed at byte 224 and the one-element array at 248.
-MIXED = """(defstruct mixed (tag : u8) (id : i32) (data : (array u8 209))
+MIXED = """(record mixed (tag : u8) (id : i32) (data : (array u8 209))
                        (signed : (array i64 2)) (size : usize) (bits : (array word.t 1)))
-(mutable mixed)
 """
 
 
@@ -56,7 +59,7 @@ def run():
                       Last (usize.from-u32 (u32.bits-i32 (wrap+ N 62)))
                       _ (block.words-> B Last 42)
                    (block.words B 63))""",
-              prefix="(defstruct block (words : (array i32 64))) (mutable block)\n")
+              prefix="(record block (words : (array i32 64)))\n")
         execute(launch(root, "block", image.read_bytes()), 42)
 
         check("""(let M (stack-record mixed)
@@ -80,11 +83,24 @@ def run():
         execute(exe, 42)
         execute(exe, -trap, "past")
 
+        check("""(let H (stack-record halves)
+                      I (usize.from-u32 (u32.bits-i32 N))
+                      _ (halves.tag-> H 7)
+                      _ (halves.end-> H 9)
+                      _ (halves.lo-> H 4294967295)
+                      Set (halves.hi-> H I 2147483649)
+                   (if (and (= Set 2147483649) (= (halves.hi H 1) 2147483649)
+                            (= (halves.hi H 0) 0) (= (halves.hi H 2) 0)
+                            (= (usize.from-u32 (halves.lo H)) 4294967295)
+                            (> (halves.hi H I) 2147483648)
+                            (= (halves.tag H) 7) (= (halves.end H) 9))
+                       42 0))""", prefix=UNSIGNED)
+        execute(launch(root, "unsigned", image.read_bytes()), 42)
+
         # A word store that takes its value from a register leaves it there. A
         # setter whose result is used must also return it, with the record in
         # an ordinary register, a loop register or neither.
-        cell = """(defstruct cell (x : usize) (l : i64) (a : (array usize 2)))
-(mutable cell)
+        cell = """(record cell (x : usize) (l : i64) (a : (array usize 2)))
 (define first {(ref cell) --> usize --> usize}
   R N -> (if (= N 7) (cell.x-> R N) (first R (wrap+ N 1))))
 (define last {usize --> (ref cell) --> usize}
@@ -113,25 +129,30 @@ def run():
         execute(launch(root, "outer", image.read_bytes()), 42)
 
         for name in ("number", "string", "symbol", "main"):
-            for mode, reason in (("value", b"value record"), ("mutable", b"mutable record")):
-                check("N", reason, f"(defstruct {name} (x : i32)) ({mode} {name})\n")
+            check("N", b"invalid record", f"(record {name} (x : i32))\n")
 
         for fields, reason in [("(x : i32) (x : i32)", b"duplicate field"),
-                               ("(x : (array i32 0))", b"expected mutable field type"),
-                               ("(x : (ref point))", b"expected mutable field type"),
+                               ("(x : (array i32 0))", b"expected a field type"),
+                               ("(x : (ref point))", b"expected a field type"),
                                ("(x : (array word.t 513))", b"exceeds 4096 bytes")]:
-            check("N", reason, f"(defstruct bad {fields}) (mutable bad)\n")
+            check("N", reason, f"(record bad {fields})\n")
         check("(let B (stack-record block) N)", b"exceeds 256 bytes",
-              "(defstruct block (x : u8) (y : (array i64 32))) (mutable block)\n")
+              "(record block (x : u8) (y : (array i64 32)))\n")
         check("(point.x N)", b"type error")
         check("(let P (stack-record other) (point.x P))", b"expected [ref point]",
-              POINT + "(defstruct other (x : i32)) (mutable other)\n")
+              POINT + "(record other (x : i32))\n")
         check("(let Q (let P (stack-record point) P) (point.x Q))", b"record scope")
         check("""(let P (stack-record point)
                       Q (let R (stack-record point) P)
                    (point.x Q))""", b"record scope")
         check("N", b"unsupported native type",
               POINT + "(define leak {(ref point) --> (ref point)} P -> P)\n")
+        for sig, form in [("{point --> i32}", b"(ref point)"), ("{i32 --> point --> i32}", b"(ref point)")]:
+            names = "P" if sig.startswith("{point") else "I P"
+            check("N", b"record point is only used by reference, write " + form,
+                  POINT + f"(define whole {sig} {names} -> 1)\n")
+        check("N", b"cannot return record point, take a (ref point) argument",
+              POINT + "(define whole {i32 --> point} N -> N)\n")
         check("(let P (stack-record point) (main N))", b"self tail transfer")
         for expr in ("(point.y P 3)", "(point.y-> P 3 0)"):
             check(f"(let P (stack-record point) {expr})", b"field index outside length")
@@ -141,10 +162,8 @@ def run():
 
         def arena(body, capacity, status=42, reject=None, flags=(), helpers=""):
             source.write_text(f"""({system} arena)
-(defstruct block (bytes : (array u8 4096)))
-(mutable block)
-(defstruct cell (data : u8))
-(mutable cell)
+(record block (bytes : (array u8 4096)))
+(record cell (data : u8))
 {helpers}
 (define probe {{(arena u8) --> i32}} A -> {body})
 (define main {signature} -> (arena.with (usize.of {capacity}) (fn probe)))

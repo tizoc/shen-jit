@@ -19,40 +19,15 @@ def check(root, code, reject=None):
         return report
 
 
-def records(root):
-    header = """(defstruct point (x : i32) (y : u8))
-(value point)
-(pre.record trace (n i32 0))
-(define mark {i32 --> i32}
-  N -> (pre.put trace n (wrap+ (wrap* (pre.get trace n) 10) N)))
-(define main {i32 --> i32}
-  N -> """
-    check(root, header + """(let A (: point x <- 1 y <- 2)
-         B (: point y <- 2 x <- 1)
-         C (: point y <- (do (mark 2) (wrap+ 255 3))
-                    x <- (do (mark 1) (let N (i32.of 40) N)))
-      (if (and (= (point.x A) (point.x B)) (= (point.y A) (point.y B))
-               (= (point.y C) 2) (= (pre.get trace n) 21) (= N 1))
-          (wrap+ (point.x C) 2)
-          0)))""")
-    # A record or result local carries no loan into a join.
-    for local, a, b in [("(: point x <- N y <- 1)", "R", "(: point x <- 2 y <- 2)"),
-                        ("(half N)", "R", "(half 2)")]:
-        check(root, """(defstruct point (x : i32) (y : u8))
-(value point)
-(define half {i32 --> (result.t (i32 * i32))} N -> (if (= N 2) (err 1) (ok N)))
+def joins(root):
+    # A result local carries no loan into a join.
+    check(root, """(define half {i32 --> (result.t (i32 * i32))} N -> (if (= N 2) (err 1) (ok N)))
 (define size {(slice u8) --> i32 --> usize}
-  S N -> (let R %s
-              V (let W (if (= N 1) %s %s) S)
+  S N -> (let R (half N)
+              V (let S (if (= N 1) S (let R (half 2) S)) S)
            (length V)))
 (define main {i32 --> i32}
-  N -> (if (= (size (bytes "abc") N) 3) 42 0))""" % (local, a, b))
-    for fields, reason in [("y <- 256 x <- 1", b"exact u8 literal"),
-                           ("z <- 2 x <- 1", b"invalid field labels")]:
-        constructor = f"(: point {fields})"
-        report = check(root, header + f"(point.x {constructor}))", reason)
-        start = len(header + "(point.x ")
-        assert f"{start} {start + len(constructor)}".encode() in report, report
+  N -> (if (= (size (bytes "abc") N) 3) 42 0))""")
 
 
 def operators(root):
@@ -150,6 +125,31 @@ def templates(root):
 (define main {i32 --> i32} N -> (relay (type 21 i32) (shen0.formal 21)))""")
 
 
+def two_inputs(root):
+    # Inputs, then the context of the callback, each evaluated once in order.
+    trace = """(pre.record trace (n i32 0))
+(define mark {i32 --> i32} N -> (pre.put trace n (wrap+ (wrap* (pre.get trace n) 10) N)))
+(define both {A --> usize --> (A --> i32) --> i32}
+  X N F -> (if (= N 0) (F X) (both X (wrap- N 1) F)))
+(define add {i32 --> i32 --> i32} C X -> (wrap+ C X))
+(define short {u8 --> i32} X -> (i32.from-u8 X))
+"""
+    check(root, trace + """(define main {i32 --> i32}
+  N -> (let A (both (do (mark 1) (i32.of 30)) (do (mark 2) 5) (add (do (mark 3) 9)))
+            B (both (type 3 u8) 1 (fn short))
+         (if (= (pre.get trace n) 123) (wrap+ A B) 0)))""")
+
+    use = trace + "(define main {i32 --> i32} N -> %s)"
+    for call in ("(both N (fn short))", "(both N 1 2 (fn short))"):
+        check(root, use % call, b"expected 2 values and a known callback")
+    check(root, use % "(both N 1 (fn short))", b"cannot specialize A at u8")
+    check(root, trace + """(define same {A --> A --> (A --> i32) --> i32} X Y F -> (F Y))
+(define main {i32 --> i32} N -> (same (type 1 u8) N (add 1)))""", b"cannot specialize")
+    check(root, """(define same {i32 --> i32 --> (i32 --> i32) --> i32} X X F -> (F X))
+(define one {i32 --> i32} N -> N)
+(define main {i32 --> i32} N -> (same N N (fn one)))""", b"non-exhaustive match")
+
+
 def budget(root):
     # 31 recursive specializations leave one key for map. The sequence
     # producer and repeated map must not consume any additional keys.
@@ -215,9 +215,10 @@ def headers(root):
 def run():
     with TemporaryDirectory() as tmp:
         headers(Path(tmp))
-        records(Path(tmp))
+        joins(Path(tmp))
         operators(Path(tmp))
         templates(Path(tmp))
+        two_inputs(Path(tmp))
         divisors(Path(tmp))
         budget(Path(tmp))
 

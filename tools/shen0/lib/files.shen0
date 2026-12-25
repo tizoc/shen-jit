@@ -50,18 +50,14 @@
 
 \\ The specialized loop carries both words in its own frame. Concurrent
 \\ streams do not share a cursor, descriptor slot or scratch mapping.
-(defstruct sys.reader (fd : i32) (base : usize))
-(value sys.reader)
-
-(define sys.next-chunk {sys.reader --> ((slice u8) --> i32) --> i32}
-  R Use ->
-    (let P (sys.reader.base R)
-         N (sys.fill (i64.from-i32 (sys.reader.fd R)) P 65536)
+(define sys.next-chunk {i32 --> usize --> ((slice u8) --> i32) --> i32}
+  Fd P Use ->
+    (let N (sys.fill (i64.from-i32 Fd) P 65536)
       (cases (< N 0) 111
              (= N 0) 0
              true
                (let Status (Use (read-only (sys.span P (usize.bits-i64 N))))
-                 (if (= Status 1) (sys.next-chunk R Use) Status)))))
+                 (if (= Status 1) (sys.next-chunk Fd P Use) Status)))))
 
 \\ Borrow the descriptor. Return 1 per chunk to continue, otherwise stop.
 (define io.chunks {i32 --> ((slice u8) --> i32) --> i32}
@@ -70,7 +66,7 @@
       (if (< R 0)
           110
           (let P (usize.bits-i64 R)
-               Status (sys.next-chunk (sys.reader.make Fd P) Use)
+               Status (sys.next-chunk Fd P Use)
             (if (= (sys.munmap P 65536) 0) Status 113)))))
 
 (namespace sys.file-exact

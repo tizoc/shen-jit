@@ -60,11 +60,17 @@
   E B -> (converted (linux.decimal B E)))
 
 \\ Where to work, and the exponent to add.
-(defstruct scaling (work : usize) (power : i64))
-(value scaling)
+(record scaling (work : usize) (power : i64))
 
-(define parse-in {scaling --> (slice u8) --> usize}
+(define parse-in {(ref scaling) --> (slice u8) --> usize}
   S B -> (converted (linux.decimal-in (scaling.work S) B (scaling.power S))))
+
+(define parse-at {usize --> i64 --> usize --> usize --> usize}
+  Work Power P N ->
+    (let S (stack-record scaling)
+         _ (scaling.work-> S Work)
+         _ (scaling.power-> S Power)
+      (vm.with-input P N (parse-in S))))
 
 (define upper? {value --> usize --> usize --> boolean}
   X I N -> (and (< I N) (or (= (objects.byte X I) 69) (upper? X (wrap+ I 1) N))))
@@ -77,9 +83,8 @@
       (not (workspace? VM)) (objects.oom VM)
       true
         (let N (data.size X)
-             Bits (vm.with-input (vm.range.make (wrap+ (value.ptr X) 8) N)
-                                 (parse-in (scaling.make (storage.base VM #storage.space.digits)
-                                                         (if (upper? X 0 N) (i64.of 0) (value.fixval Y)))))
+             Bits (parse-at (storage.base VM #storage.space.digits)
+                            (if (upper? X 0 N) (i64.of 0) (value.fixval Y)) (wrap+ (value.ptr X) 8) N)
           (if (= Bits (invalid 0)) (fallback VM X N (value.fixval Y))
               (box VM (float.bits-usize Bits))))))
 
@@ -138,8 +143,8 @@
                      (= First End) (usize.of 0)
                      true
                        (let Extra (extra X End N E)
-                            B (vm.range.make (wrap+ (value.ptr X) 8 Start) (wrap- End Start))
-                            V (vm.with-input B (parse-in (scaling.make (storage.base VM #storage.space.digits) Extra)))
+                            V (parse-at (storage.base VM #storage.space.digits) Extra
+                                        (wrap+ (value.ptr X) 8 Start) (wrap- End Start))
                          (if (= V (invalid 0)) (usize.of 0) V)))
       (box VM (float.bits-usize Bits))))
 

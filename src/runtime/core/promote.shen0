@@ -5,10 +5,9 @@
 \\ Plan before reserving a single block. Sources must be live objects
 \\ made by the loader. No collection during promotion.
 
-(defstruct plan
+(record plan
   (vm : (handle storage.state)) (borrowed : value) (next : usize) (words : usize) (base : fixed)
   (publishing : usize) (invalid : usize))
-(mutable plan)
 
 \\ Each entry holds a source and its copy, in discovery order. Buckets
 \\ point into this queue, so growing the index never moves an entry.

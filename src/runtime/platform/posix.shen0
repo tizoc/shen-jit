@@ -370,8 +370,7 @@
           (report.number (state.make VM) Count)
           (closed.error (bytes "  "))
           (if (= Name 0) (closed.error (bytes "(unnamed code)"))
-              (vm.with-bytes (vm.range.make Name (api.get-length (state.make VM) Name))
-                             (fn closed.byte-data)))
+              (vm.with-bytes Name (api.get-length (state.make VM) Name) (fn closed.byte-data)))
           (when (> (sample.external E) 0) (closed.error (bytes " (C)")))
           (closed.error (bytes "c#10;"))
           (lines VM (sample.make (wrap+ (sample.base E) (size-of sample))) N (wrap- K 1)))))
@@ -475,7 +474,7 @@
 (define stack-linux {usize --> usize}
   H ->
     (let B (stack-bytes 80)
-         Attr (vm.range.address (vm.input-range (read-only B) 0 80))
+         Attr (vm.address (read-only B))
          Out (heap.after Attr 8)
          Self (ffi.symbol H (bytes "pthread_selfc#0;"))
          Get (ffi.symbol H (bytes "pthread_getattr_npc#0;"))
@@ -494,7 +493,7 @@
     (let H (if-static (usize.of 0) (foreign.dl 0))
          Find (if (= H 0) (usize.of 0) (ffi.symbol H (bytes "dladdrc#0;")))
          B (stack-bytes 32)
-         Info (vm.range.address (vm.input-range (read-only B) 0 32))
+         Info (vm.address (read-only B))
          Path (if (= Find 0) (usize.of 0)
                   (if (nonzero? (ffi.call Find Address Info 0 0 0 0)) (vm.load Info 0) (usize.of 0)))
       (do (if (= H 0) (i32.of 0) (ffi.close H)) Path)))

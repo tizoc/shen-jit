@@ -9,7 +9,7 @@
 (define open-library {usize --> usize}
   Out ->
     (let B (stack-bytes 48)
-         P (vm.range.address (vm.input-range (read-only B) 0 48))
+         P (vm.address (read-only B))
       (do (vm.store P 0 48)
           (storage.fill P 1 6 0)
           (vm.store P 5 1)
@@ -25,7 +25,7 @@
   VM Out Name N A B C D ->
     (let F (primitives.function VM (objects.lookup VM Name))
          Args (stack-bytes 32)
-         P (vm.range.address (vm.input-range (read-only Args) 0 32))
+         P (vm.address (read-only Args))
       (if (= (value.tag F) #tag.proc)
           (let _ (do (vm.store P 0 (shl A 2)) (vm.store P 1 (shl B 2))
                      (vm.store P 2 (shl C 2)) (vm.store P 3 (shl D 2)))

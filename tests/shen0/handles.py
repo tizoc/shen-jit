@@ -72,8 +72,7 @@ FIELDS = """
 (namespace client (import (link cursor)) (export probe)
   (layout other words count)
   (layout packed (byte 1))
-  (defstruct box (tag : u8) (owner : (handle cursor)))
-  (mutable box)
+  (record box (tag : u8) (owner : (handle cursor)))
   (define probe {(arena u8) --> i32}
     A -> (let B (stack-record box)
               C (arena-record A box 3)
@@ -100,11 +99,10 @@ def fields(root):
         ("(cursor.make 42)", "(other.make 42)", b"type error"),
         ("(cursor.make 42)", "(usize.of 42)", b"type error"),
         ("cursor.base V", "other.base V", b"type error"),
-        ("(handle cursor)", "(handle missing)", b"expected mutable field"),
-        ("(handle cursor)", "(array (handle cursor) 2)", b"expected mutable field"),
-        ("(handle cursor)", "(handle packed)", b"expected mutable field"),
-        ("(handle cursor)", "(ref box)", b"expected mutable field"),
-        ("(mutable box)", "(value box)", b"immutable scalar"),
+        ("(handle cursor)", "(handle missing)", b"expected a field type"),
+        ("(handle cursor)", "(array (handle cursor) 2)", b"expected a field type"),
+        ("(handle cursor)", "(handle packed)", b"expected a field type"),
+        ("(handle cursor)", "(ref box)", b"expected a field type"),
         ("(export cursor)", "", b"private to link"),
     ]:
         src.write_text(program.replace(before, after, 1))

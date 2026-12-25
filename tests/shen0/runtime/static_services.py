@@ -13,7 +13,7 @@ probe = f"""(linux args raw-linux raw-workers signals buffer-in stream branches 
 (define main {i32 --> usize --> i32}
   _ _ ->
     (let B (stack-bytes 160)
-         P (vm.range.address (vm.input-range (read-only B) 0 160))
+         P (vm.address (read-only B))
       (do (vm.store P 0 0)
           (vm.store P 1 100)
           (cases (> (entries.binding (bytes "")) 0) 1

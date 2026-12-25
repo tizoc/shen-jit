@@ -322,7 +322,7 @@
 (define keys {value --> usize --> usize --> usize --> usize --> value}
   To _ _ I I -> To
   To P N I Count ->
-    (let Bits (vm.with-input (vm.range.make P N) (fn xxhash.hash64))
+    (let Bits (vm.with-input P N (fn xxhash.hash64))
          _ (if (primitives.is? To #type.pointer) (do (write To (shl I 3) 8 Bits) (i32.of 0))
                (vm.store (value.ptr To) (wrap+ I 1) Bits))
       (keys To (wrap+ P N) N (wrap+ I 1) Count)))

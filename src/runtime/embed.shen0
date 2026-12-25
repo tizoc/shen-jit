@@ -22,13 +22,6 @@
   Base -> (do (pre.put session lo (i32.truncate-usize Base))
               (pre.put session hi (i32.truncate-usize (shr Base 32)))))
 
-(define snapshot {(handle config) --> vm.range}
-  C ->
-    (if (> (config.image C) 0)
-        (vm.range.make (config.image C) (config.length C))
-        (let P (vm.range.address (vm.input-range (read-only embed-anchor) 0 8))
-          (vm.range.make (wrap+ P (vm.load32 P)) (vm.load32 (wrap+ P 4))))))
-
 \\ Check an image from the host. The library's own needs no checks.
 (define external {(handle state) --> (slice u8) --> usize}
   VM B -> (decoded (image.decode VM 0 B)))
@@ -42,9 +35,11 @@
   _ -> #status.image-error)
 
 (define restore {(handle state) --> (handle config) --> usize}
-  VM C -> (if (= (config.image C) 0)
-              (vm.with-input (snapshot C) (bundled VM))
-              (vm.with-input (snapshot C) (external VM))))
+  VM C ->
+    (if (= (config.image C) 0)
+        (let P (vm.address (read-only embed-anchor))
+          (vm.with-input (wrap+ P (vm.load32 P)) (vm.load32 (wrap+ P 4)) (bundled VM)))
+        (vm.with-input (config.image C) (config.length C) (external VM))))
 
 (define modules {(handle state) --> usize --> boolean}
   VM P ->

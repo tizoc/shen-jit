@@ -40,7 +40,7 @@ still includes the extra code and literals.
    The Linux service clause also checks service
    permissions and records which definitions the compiler injected.
 3. [typed.shen](compiler/typed.shen) uses `shen.typetable` to read signatures,
-   checks arities and reserves names. For mutable records,
+   checks arities and reserves names. For records,
    [pattern.shen](compiler/pattern.shen) checks handle fields against
    the word layouts collected first. The generated accessors retain
    the nominal type. Only the field operations in the checked tree
@@ -293,9 +293,8 @@ Shen data. The guest never reads them.
 - A word view carries a base address and element count. The operations
   `at-usize` and `put-usize` scale the checked index by eight only in the
   native memory instruction. The setter preserves the descriptor.
-  The checker verifies borrows and separation before lowering. A pair
-  can represent a view or a value record. Never infer disjoint storage
-  from two different parameter names.
+  The checker verifies borrows and separation before lowering. Never
+  infer disjoint storage from two different parameter names.
 - `[load-le K B I]` reads K bytes (2, 4 or 8) from a byte slice and
   produces one unsigned machine word. Evaluate the slice, save its
   descriptor and evaluate the offset before restoring the descriptor.

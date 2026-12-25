@@ -4,19 +4,21 @@ from tempfile import TemporaryDirectory
 
 from support import NATIVE, NEW, host, launch, run as execute
 
-RECORD = """(defstruct pair-of (first : i32) (second : i32))
-(value pair-of)
+RECORD = """(record pair-of (first : i32) (second : i32))
 (pre.record trace (n i32 0))
 (define mark {i32 --> i32}
   N -> (pre.put trace n (wrap+ (wrap* (pre.get trace n) 10) N)))
 (define fold {i32 --> (i32 --> i32) --> i32}
   0 F -> 0
   N F -> (wrap+ (F N) (fold (wrap- N 1) F)))
-(define add {pair-of --> i32 --> i32}
+(define add {(ref pair-of) --> i32 --> i32}
   P N -> (wrap+ (pair-of.first P) (pair-of.second P) N))
 (define main {i32 --> i32}
-  _ -> (let A (fold (do (mark 1) (i32.of 2)) (add (do (mark 2) (pair-of.make 10 5))))
-            B (fold (i32.of 1) (add (pair-of.make 3 5)))
+  _ -> (let P (stack-record pair-of)
+            _ (do (pair-of.first-> P 10) (pair-of.second-> P 5))
+            A (fold (do (mark 1) (i32.of 2)) (add (do (mark 2) P)))
+            _ (pair-of.first-> P 3)
+            B (fold (i32.of 1) (add P))
          (if (= (pre.get trace n) 12) (wrap+ A B) 0)))"""
 
 BORROW = """
@@ -52,6 +54,17 @@ def run():
 
         source.write_text(BORROW.replace("(fill B)", "(fill A)"))
         host(NEW, *driver, source, image, reject=b"cannot prove separate")
+        # Views keep their positions beside a second input, which comes
+        # before or after them, and before the context.
+        for sig, params, args in [("(slice u8) --> usize", "Input N", "A 1"),
+                                  ("usize --> (slice u8)", "N Input", "1 A")]:
+            two = (BORROW.replace("(define use {(slice u8)", "(define use {" + sig)
+                   .replace("  Input K ->", f"  {params} K ->").replace("(use A (", f"(use {args} ("))
+            source.write_text(two)
+            host(NEW, *driver, source, image)
+            execute(launch(root, "context", image.read_bytes()), 42)
+            source.write_text(two.replace("(fill B)", "(fill A)"))
+            host(NEW, *driver, source, image, reject=b"cannot prove separate")
         source.write_text(ESCAPE)
         msg = host(NEW, *driver, source, image,
                    reject=b"partially applied callback leak cannot return a loan")

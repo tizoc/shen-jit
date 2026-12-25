@@ -4,10 +4,10 @@
               result.t scratch separate sequence size skip slice span static tag u8 usize usize.<
               usize.inc variant wide])
 
-\\ Ordinary payloads are values. Only the exact into result carries a loan.
+\\ Ordinary payloads are single words. Only the exact into result carries a loan.
 (define payload?
   [handle T] Vs -> (cons? (assoc [handle T] Vs))
-  T Vs -> (or (scalar? T) (and (not (cons? T)) (cons? (assoc T Vs)))))
+  T _ -> (scalar? T))
 
 (define sum?
   T _ -> true where (= T (into-type))
@@ -16,10 +16,16 @@
 
 (define callback-sig?
   [_ --> [[_ --> _] --> _]] -> true
+  [_ --> [_ --> [[_ --> _] --> _]]] -> true
   _ -> false)
 
+\\ One or two values precede the callback: [Values Callback Result].
+(define template-parts
+  [[T --> U] --> R] -> [[] [T --> U] R]
+  [T --> More] -> (let Parts (template-parts More) [[T | (hd Parts)] | (tl Parts)]))
+
 (define template?
-  [_ 2 Sig _ _] -> (callback-sig? Sig)
+  [_ _ Sig _ _] -> (callback-sig? Sig)
   _ -> false)
 
 \\ No user expression may bypass a successful tag test.
@@ -98,15 +104,25 @@
 \\ Forward the fresh parameter when the template passes its callback
 \\ on. Only the target name enters the key, never the context value.
 (define special-body
-  Key In Out Target Capture [X F Arrow Body] Ctx ->
-    (let V (if (= Capture []) [] (fresh-parameter [X F Body]))
-         Extra (if (= Capture []) [] [[V (hd Capture)]])
-         Params [[X In] | Extra]
-         Known (if (= Capture []) Target [Target V])
-         _ (trace.caller-> (checker.trace Ctx) [Key Params])
-      [Key (formals (reverse Params)) (need Out Body [[F [known Known]] | Params] Ctx)])
-    where (and (variable? X) (variable? F) (not (= X F)) (= Arrow (intern "->")))
+  Key [In | Ins] Out Target Capture [X | Rest] Ctx ->
+    (special-inputs Key Ins Out Target Capture Rest [[X In]] Ctx) where (variable? X)
   _ _ _ _ _ _ _ -> (error "unsupported callback parameter pattern"))
+
+\\ Inputs has the last one first, as an environment does. The trace needs
+\\ them in declaration order, since obligations name them by position.
+(define special-inputs
+  Key [In | Ins] Out Target Capture [X | Rest] Params Ctx ->
+    (special-inputs Key Ins Out Target Capture Rest [[X In] | Params] Ctx)
+    where (and (variable? X) (= [] (assoc X Params)))
+  Key [] Out Target Capture [F Arrow Body] Inputs Ctx ->
+    (let V (if (= Capture []) [] (fresh-parameter [Inputs F Body]))
+         Extra (if (= Capture []) [] [[V (hd Capture)]])
+         Params (append Extra Inputs)
+         Known (if (= Capture []) Target [Target V])
+         _ (trace.caller-> (checker.trace Ctx) [Key (reverse Params)])
+      [Key (formals Params) (need Out Body [[F [known Known]] | Params] Ctx)])
+    where (and (variable? F) (= [] (assoc F Inputs)) (= Arrow (intern "->")))
+  _ _ _ _ _ _ _ _ -> (error "unsupported callback parameter pattern"))
 
 (define special-form
   [define _ { | Rest] Sig -> (clause Sig Rest))
@@ -131,13 +147,14 @@
          Ctx (checking Local)
          Trace (checker.trace Ctx)
       (trap-error
-        (let Input (normal Sig Form (program.values P) Trace)
+        (let Input (normal Sig Form Trace)
           (abstract-body F (rigid Sig) (special-form Input Sig) Ctx))
         (/. Err (error "~S: type error in ~A: ~A" (blame Site Form Trace) F (error-to-string Err))))))
 
 (define abstract-body
-  F [In --> [[T --> U] --> Out]] Args Ctx ->
-    (special-body F In Out [formal T U] [] Args Ctx))
+  F Sig Args Ctx ->
+    (let Parts (template-parts Sig) Fun (nth 2 Parts)
+      (special-body F (hd Parts) (nth 3 Parts) [formal (hd Fun) (nth 3 Fun)] [] Args Ctx)))
 
 \\ Reserve a key before checking its body, including recursive calls.
 (define reserve?
@@ -146,13 +163,13 @@
   Key M -> (do (instances.keys-> M [Key | (instances.keys M)]) true))
 
 (define require-instance
-  Key In Out Target Capture Sig Form Ctx ->
+  Key Ins Out Target Capture Sig Form Ctx ->
     (let Program (checker.program Ctx)
          Registry (program.registry Program)
       (if (reserve? Key Registry)
-          (let Input (normal Sig Form (program.values Program) (checker.trace Ctx))
+          (let Input (normal Sig Form (checker.trace Ctx))
                Args (special-form Input Sig)
-               Body (special-body Key In Out Target Capture Args Ctx)
+               Body (special-body Key Ins Out Target Capture Args Ctx)
             (instances.bodies-> Registry [Body | (instances.bodies Registry)]))
           skip)))
 
@@ -161,23 +178,27 @@
   [T E] -> [[(kind T) E]])
 
 (define instance
-  [_ 2 [T --> [Fun --> R]] _ _] [In E] [_ Actual _] _ Caller ->
-    [(concrete R (unify Fun Actual (unify T In []))) [call formal []]]
+  [_ _ Sig _ _] Ins [_ Actual _] _ Caller ->
+    (let Parts (template-parts Sig)
+      [(concrete (nth 3 Parts) (unify (nth 2 Parts) Actual (unify (hd Parts) (map (function hd) Ins) [])))
+       [call formal []]])
     where (program.abstract (checker.program Caller))
-  [F 2 [T --> [Fun --> R]] Site Form] [In E] [Target Actual Capture] Scope Caller ->
+  [F _ Sig Site Form] Ins [Target Actual Capture] Scope Caller ->
     (let Program (checker.program Caller)
          Ctx (checking Program)
+         Parts (template-parts Sig)
+         Types (map (function hd) Ins)
       (trap-error
-        (let Env (unify Fun Actual (unify T In []))
-             Out (concrete R Env)
-             _ (if (= 1 (count-args [In --> Out] (program.values Program) []))
-                   skip
-                   (error "residual function result ~S" Out))
-             Key [F In Target]
+        (let Env (unify (nth 2 Parts) Actual (unify (hd Parts) Types []))
+             Out (concrete (nth 3 Parts) Env)
+             _ (map (/. In (if (= 1 (count-args [In --> Out] (program.values Program) []))
+                               skip
+                               (error "residual function result ~S" Out))) Types)
+             Key [F (if (= (tl Types) []) (hd Types) Types) Target]
              _ (if (element? Key (instances.keys (program.registry Program))) skip
                     (track-sites (checker.trace Ctx) Key Site Form))
-             _ (require-instance Key In Out Target Capture [T --> [Fun --> R]] Form Ctx)
-             Args [[(kind In) E] | (context-argument Capture)]
+             _ (require-instance Key Types Out Target Capture Sig Form Ctx)
+             Args (append (map (/. In [(kind (hd In)) (nth 2 In)]) Ins) (context-argument Capture))
              _ (record-edge Key Args Scope Caller)
           [Out [call Key (actuals Args)]])
         (/. Err (error "~S: ~A with ~A: ~A" (blame Site Form (checker.trace Ctx))

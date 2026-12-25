@@ -110,7 +110,7 @@ and `raw-workers` services before requesting them.
 The [module manifest](compiler.shenmod) gives the common load order.
 Namespace headers list imports and exports. The `externals` lists keep
 source and instruction symbols literal. For example, `pre.get` is a
-Shen/0 storage operation and `...` marks a partial record pattern.
+Shen/0 storage operation.
 
 [lib/](lib/) contains the services supplied to Shen/0 programs.
 Related services share files and use ordinary Shen/0 namespaces.

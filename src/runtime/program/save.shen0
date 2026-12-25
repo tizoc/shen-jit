@@ -7,8 +7,7 @@
 \\ The image writer is terminal. No guest frame can resume after
 \\ snapshotting. One collection selects the live heap. Large blocks
 \\ follow it in the image, with their offsets in the idle scan links.
-(defstruct writer (vm : (handle storage.state)) (out : work) (at : usize) (heap : usize) (program : usize) (width : usize))
-(mutable writer)
+(record writer (vm : (handle storage.state)) (out : work) (at : usize) (heap : usize) (program : usize) (width : usize))
 
 (define large {usize --> usize --> usize --> usize}
   End End N -> N
@@ -286,9 +285,8 @@
 \\ Release builders carry a base binary followed by a checked delta
 \\ for the closed runner. Each record gives literals, then a base copy
 \\ with a zigzag change to the previous source/destination displacement.
-(defstruct delta (vm : (handle storage.state)) (base : usize) (cursor : usize) (end : usize)
-           (size : usize))
-(mutable delta)
+(record delta (vm : (handle storage.state)) (base : usize) (cursor : usize) (end : usize)
+        (size : usize))
 
 (define number {(ref delta) --> usize --> usize --> usize}
   D Scale Bits ->
@@ -474,7 +472,7 @@
           (unless (or Ok Rejected)
             (let Name (name VM)
               (do (io.write (i32.of 2) (bytes "shen-jit: cannot write "))
-                  (vm.with-bytes (vm.range.make Name (api.get-length VM Name)) (fn print-name))
+                  (vm.with-bytes Name (api.get-length VM Name) (fn print-name))
                   (io.write (i32.of 2) (bytes "c#10;")))))
           (profile.report VM)
           (ffi.call (io.service VM #stdio.exit) (if Ok 0 1) 0 0 0 0 0))))

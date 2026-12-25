@@ -28,7 +28,7 @@ def run():
             ("(let R (stack-record row) I (usize.of 2) (row.data R I))", "index out of bounds"),
         ]
         for i, (body, reason) in enumerate(cases):
-            prefix = "(defstruct row (data : (array i32 2))) (mutable row)\n" if "stack-record" in body else ""
+            prefix = "(record row (data : (array i32 2)))\n" if "stack-record" in body else ""
             src.write_text(prefix + f"(define main {{i32 --> i32}} N -> {body})")
             message = f"Shen/0 trap: {reason} in main".encode()
             for target in TARGETS:

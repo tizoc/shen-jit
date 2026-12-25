@@ -112,11 +112,10 @@
 
 \\ Each recursive call has its own root for the current form and
 \\ child list. Build children first so all levels share one word buffer.
-(defstruct loader
+(record loader
   (vm : (handle state)) (roots : slots) (base : usize) (arity : usize) (frame : usize)
   (constants : usize) (children : usize) (previous : fixed) (captures : usize) (used : usize)
   (marks : usize) (labels : usize) (scoped : usize) (last : usize))
-(mutable loader)
 
 (define emit {(ref loader) --> usize --> usize --> boolean}
   L X Limit ->

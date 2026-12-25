@@ -487,7 +487,7 @@
           (error "a borrow cannot leave a record scope")
           [(hd R) [scratch X [ref Words] (nth 2 R)]]))
     where (variable? X)
-  _ _ _ _ _ _ -> (error "expected a variable and a declared mutable record"))
+  _ _ _ _ _ _ -> (error "expected a variable and a declared record"))
 
 (define check-scratch
   X T N Body Want Env Ctx ->

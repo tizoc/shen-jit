@@ -2,11 +2,11 @@
   (use shen-jit)
   (externals [handle vm.load vm.store jump-table dispatch sub ref bound arena arena-record arena-words arena-space sys.room sys.take stack-record read-field write-field field-index
               add checked-add checked-sub checked-mul checked-quot checked-rem
-              address array array-view at at-i32 at-usize binary bor branch bxor byte-array bytes construct
+              address array array-view at at-i32 at-usize binary bor branch bxor byte-array bytes
               convert eq err fetch ffi ffi.callback first fl* fl+ fl- fl/ fl< fl> float fn-i32 functions halves i32 i64
               inc indirect install into invert known le linux literal local lt main ok pair pre.bind
               pre.discard pre.failure pre.get pre.invoke pre.ok? pre.put pre.sequence-into pre.success
-              read-le16 read-le32 read-le64 load-le quot read-only readable rem result.t rotl rotr scratch second seq
+              read-le16 read-le32 read-le64 load-le quot read-only readable rem result.t rotl rotr scratch seq
               sequence shl shr size skip sle slice slt span stack-bytes stack-i32 store sys sys.boot sys.interrupt
               sys.restorer sys.sample sys.worker tag tagged u32 u8 usize usize.inc variant wide word word.t write write-bytes])
   (export diagnosed function-site site-subst trap-site inherit-site check-bodies-with select-program check-library edges prepare-plain public-form source-name
@@ -178,6 +178,12 @@
   _ _ _ N [wide _ _] -> (error "field index outside length ~A" N)
   Base At E N I -> [[At E] [field-index Base N I E]])
 
+(define template-inputs
+  [] [] _ _ -> []
+  [T | Ts] [A | As] Env Ctx ->
+    (let Want (if (or (scalar? T) (element? T [[slice u8] [slice i32] [slice usize]])) T [])
+      [(contextual Want A Env Ctx) | (template-inputs Ts As Env Ctx)]))
+
 (define check-call
   [_ as-word [T --> U]] [X] Env Ctx -> [U (need T X Env Ctx)]
   \\ Check the source operands while the trace still names the accessor.
@@ -196,18 +202,12 @@
          Place (field-place (need T B Env Ctx) At (kind E) N (reverse (tl Rev)) Env Ctx)
       [E [write-field | (append Place [(need E (hd Rev) Env Ctx)])]]) where (cons? Args)
   [F _ _ _ _ [sequence | _]] _ _ _ -> (error "~A requires an explicit into destination" F)
-  D [Arg Callback] Env Ctx ->
-    (let T (hd (nth 3 D))
-         Want (if (element? T [[slice u8] [slice i32] [slice usize]]) T [])
-      (instance D (contextual Want Arg Env Ctx) (callback Callback Env Ctx) Env Ctx))
-    where (template? D)
-  D _ _ _ -> (error "expected a value and a known callback") where (template? D)
-  [_ construct [A --> T]] [X] Env Ctx ->
-    [T [pair (need A X Env Ctx) [literal 0]]] where (not (cons? T))
-  [_ construct [A --> [B --> T]]] [X Y] Env Ctx ->
-    [T [pair (need A X Env Ctx) (need B Y Env Ctx)]]
-  [_ Access [T --> U]] [X] Env Ctx ->
-    [U [Access (need T X Env Ctx)]] where (element? Access [first second])
+  D Args Env Ctx ->
+    (let Rev (reverse Args)
+         Ins (template-inputs (hd (template-parts (nth 3 D))) (reverse (tl Rev)) Env Ctx)
+      (instance D Ins (callback (hd Rev) Env Ctx) Env Ctx))
+    where (and (template? D) (= (length Args) (nth 2 D)))
+  D _ _ _ -> (error "expected ~A values and a known callback" (- (nth 2 D) 1)) where (template? D)
   [F N Sig _ _ | Info] Args Env Ctx ->
     (let Actual (arguments Sig Args Env Ctx)
          _ (prove-inputs (requirements Info) F Actual Env Ctx)
@@ -349,7 +349,7 @@
          _ (if (and (variable? X) (cons? Layout) (fits? i32 Failure)
                     (cons? (assoc sys.take (checker.definitions Ctx))))
                skip
-               (error "arena-record requires arena service, variable, mutable record and i32 failure literal"))
+               (error "arena-record requires arena service, variable, record and i32 failure literal"))
          Owner (need [arena u8] A Env Ctx)
          R (need i32 Body [[X [ref T]] | Env] Ctx)
       [i32 [bind X usize [arena-space Owner [ref (nth 2 Layout)]]
@@ -648,7 +648,7 @@
          Trace (checker.trace Ctx)
          _ (track-sites Trace F Site Form)
       (trap-error
-        (let Input (normal Sig Form (program.values Program) Trace)
+        (let Input (normal Sig Form Trace)
           (dispatch-body Info (check-function [F N Sig Site Input | Info] Ctx)))
         (/. Error (error "~S: type error in ~A: ~A" (blame Site Form Trace) F (error-to-string Error))))))
 

@@ -5,8 +5,7 @@ from tempfile import TemporaryDirectory
 from support import NATIVE, NEW, host, launch, run as execute
 
 CHECK = """
-(defstruct log (digits : usize))
-(mutable log)
+(record log (digits : usize))
 
 (define mark {(ref log) --> usize --> usize}
   L D -> (log.digits-> L (wrap+ (wrap* (log.digits L) 10) D)))

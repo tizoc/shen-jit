@@ -8,8 +8,7 @@ from support import NEW, NATIVE, host, launch
 
 ENCODER = r"""
 (layout rela (offset 8) (info 8) (addend 8))
-(defstruct relocation (symbol : u32) (kind : u32))
-(value relocation)
+(record relocation (symbol : u32) (kind : u32))
 
 (define wrote? {(result.t (i32 * usize)) --> boolean}
   (:ok _) -> true
@@ -17,7 +16,7 @@ ENCODER = r"""
 
 \\ The destination stays with the caller. Reject a short row before
 \\ writing any field. All offsets fit after the subtraction check.
-(define encode {(span u8) --> usize --> i64 --> relocation --> i64 --> i32}
+(define encode {(span u8) --> usize --> i64 --> (ref relocation) --> i64 --> i32}
   B Start Offset R Addend ->
     (let N (length B)
       (if (and (<= Start N) (<= (size-of rela) (wrap- N Start)))
@@ -47,7 +46,9 @@ def run():
        Start (cases (= N 1) (usize.of 1)
                     (= N 2) (usize.of 2)
                     true (usize.of-halves 4294967295 4294967295))
-       R (relocation.make 2147483649 3)
+       R (stack-record relocation)
+       _ (relocation.symbol-> R 2147483649)
+       _ (relocation.kind-> R 3)
        Status (encode B Start 305419896 R -7)
     (if (= ({system}.write-all 1 (read-only B)) 0) Status 3)))
 """

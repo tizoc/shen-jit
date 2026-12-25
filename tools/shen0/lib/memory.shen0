@@ -97,7 +97,7 @@
 
 (namespace sys.vm-memory
   (export vm.load vm.store vm.load-byte vm.store-byte vm.base vm.fill vm.grow vm.copy vm.with-bytes
-          vm.acquire vm.release vm.exchange vm.with-input vm.input-range vm.with-words
+          vm.acquire vm.release vm.exchange vm.with-input vm.address vm.with-words
           vm.stack-position vm.reserve-pages vm.commit-pages vm.hide-pages vm.free-pages vm.map-pages vm.load16
           vm.load32 vm.load64 vm.store16 vm.store32 vm.store64 vm.sqrt vm.increment vm.publish)
   (import (sys.region region.grow sys.region-close sys.region-commit sys.region-map
@@ -136,11 +136,8 @@
 
 \\ Unsafe. The caller owns the entire writable byte range and keeps
 \\ it committed throughout the callback, with no collection or release.
-(defstruct vm.range (address : usize) (length : usize))
-(value vm.range)
-
-(define vm.with-bytes {vm.range --> ((span u8) --> i32) --> i32}
-  R Use -> (Use (sys.span (vm.range.address R) (vm.range.length R))))
+(define vm.with-bytes {usize --> usize --> ((span u8) --> i32) --> i32}
+  P N Use -> (Use (sys.span P N)))
 
 \\ Aligned 32-bit state shared with foreign threads. No pointer
 \\ arithmetic or lifetime checks are implicit in these operations.
@@ -154,21 +151,18 @@
   P Value -> (sys.exchange P Value))
 
 \\ Same lifetime and commitment contract, with read access only.
-(define vm.with-input {vm.range --> ((slice u8) --> usize) --> usize}
-  R Use -> (Use (read-only (sys.span (vm.range.address R) (vm.range.length R)))))
+(define vm.with-input {usize --> usize --> ((slice u8) --> usize) --> usize}
+  P N Use -> (Use (read-only (sys.span P N))))
 
-\\ A borrowed range for vm.with-input. Never write through it or
-\\ retain it past the lifetime of B.
-(define vm.input-range {(slice u8) --> usize --> usize --> vm.range}
-  B Start End ->
-    (if (and (<= Start End) (<= End (length B)))
-        (vm.range.make (wrap+ (sys.address B) Start) (wrap- End Start))
-        (vm.range.make 0 0)))
+\\ The address of a borrowed view, for use while B is alive. Nothing
+\\ checks an address computed from it against the length of B.
+(define vm.address {(slice u8) --> usize}
+  B -> (sys.address B))
 
 \\ Same byte range contract with an aligned base. Only whole words
 \\ are accessible through this view.
-(define vm.with-words {vm.range --> ((span usize) --> i32) --> i32}
-  R Use -> (Use (sys.word-span (vm.range.address R) (shr (vm.range.length R) 3))))
+(define vm.with-words {usize --> usize --> ((span usize) --> i32) --> i32}
+  P N Use -> (Use (sys.word-span P (shr N 3))))
 
 \\ A numeric watermark for checking nested foreign calls. The local
 \\ is dead on return. Never dereference the result.

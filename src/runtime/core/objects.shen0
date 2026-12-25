@@ -187,7 +187,7 @@
   X B -> (and (= (value.tag X) #tag.symbol) (text? (sym.name (sym.make (value.ptr X))) B)))
 
 (define hash-bytes {usize --> value --> usize --> usize}
-  _ P N -> (vm.with-input (vm.range.make P N) (fn xxhash.hash3)))
+  _ P N -> (vm.with-input P N (fn xxhash.hash3)))
 
 \\ Probe the same two tables as intern without allocating a string.
 (define named {table --> usize --> (slice u8) --> usize --> fixed}

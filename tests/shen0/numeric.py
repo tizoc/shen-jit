@@ -118,8 +118,7 @@ def checked(root):
     ]
     arms = "\n    ".join(f"{i + 1} -> {expr}" for i, expr in enumerate(cases))
     src.write_text(f"""({system})
-(defstruct r (n : usize))
-(mutable r)
+(record r (n : usize))
 (define add-i8 {{i8 --> i8 --> i8}} A B -> (+ A B))
 (define sub-i8 {{i8 --> i8 --> i8}} A B -> (- A B))
 (define mul-i8 {{i8 --> i8 --> i8}} A B -> (* A B))

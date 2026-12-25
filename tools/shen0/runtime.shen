@@ -9,7 +9,7 @@
   (use shen0.runtime-input => input)
   (use shen0.machine => machine)
   (use shen0.mac => mac)
-  (externals [check-values.main define defstruct usize value fixed slots table work raw *argv* c-export bundled embed standalone payload host-macros if-guarded builder runner dynamic raw-linux raw-workers signals files input linux macos windows jit args file-in
+  (externals [check-values.main define record usize value fixed slots table work raw *argv* c-export bundled embed standalone payload host-macros if-guarded builder runner dynamic raw-linux raw-workers signals files input linux macos windows jit args file-in
               file-out file-table layout buffer-in file-exact stream branches words decimal
               region ffi vm-memory])
 
@@ -50,7 +50,7 @@
 \\ values, for tools/check-values.shen. To the compiler all are words.
 (define erase
   [Site [define F Open | Rest]] -> [Site [define F Open | (erase-signature Rest)]] where (= (str Open) "{")
-  [Site [defstruct T | Fields]] -> [Site [defstruct T | (map (function erase-field) Fields)]]
+  [Site [record T | Fields]] -> [Site [record T | (map (function erase-field) Fields)]]
   [Site [layout T | Fields]] -> [Site [layout T | (map (function erase-word) Fields)]]
   Form -> Form)
 

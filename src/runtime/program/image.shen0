@@ -5,12 +5,13 @@
 
 \\ Image v8 hashes primitive names in ABI order, omitting the arity
 \\ digit and stopping before the internal raise-cond instruction.
+\\ B is the runtime's own table, so its boundaries need no check.
 (define names {(slice u8) --> usize --> usize --> usize --> usize}
   B I N H ->
     (if (= N #prim.raise-cond) H
         (let Start (wrap+ I 1)
              End (inventory.boundary B Start)
-             Hash (vm.with-input (vm.input-range B Start End) (fn xxhash.hash3))
+             Hash (vm.with-input (wrap+ (vm.address B) Start) (wrap- End Start) (fn xxhash.hash3))
           (names B (wrap+ End 1) (wrap+ N 1) (wrap+ (wrap* H 31) Hash)))))
 
 (define checksum {usize --> usize}
@@ -27,11 +28,10 @@
 (constant escape 1073741823)
 (constant offset 2305843009213693951)
 
-(defstruct saved
+(record saved
   (vm : (handle storage.state)) (start : usize) (symbols : usize) (program : usize)
   (heap : usize) (roots : usize) (end : usize) (moving : value)
   (fd : i32) (trusted : i32) (width : usize) (scanned : usize) (size : usize) (table-end : usize))
-(mutable saved)
 
 (define compatible? {(slice u8) --> usize --> boolean}
   B P ->
@@ -410,8 +410,8 @@
              (and (= (value.type H) #type.bytes) (> (value.size H) 0)
                   (<= Total (saved.size S))
                   (or (trusted? S)
-                      (= (vm.with-bytes (vm.range.make (wrap+ (value.ptr Bytes) 8)
-                                                       (value.size H)) (fn check)) 0))
+                      (= (vm.with-bytes (wrap+ (value.ptr Bytes) 8) (value.size H)
+                                        (fn check)) 0))
                   (do (saved.scanned-> S Total)
                       (value.code.cbase-> Code Base)
                       (heap.track VM Code Owner)

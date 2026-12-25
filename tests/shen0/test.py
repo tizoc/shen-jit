@@ -57,7 +57,7 @@ def examples(root, target):
     source = EXAMPLES / "copy" / f"copy-{platform}.program"
     image = application(root, target, source, "--smt")
     facts = host(NEW, "analyze.shen", "--program", target, source)
-    assert b"[sys.next-chunk sys.reader send]" in facts and b" indirect]" not in facts
+    assert b"[sys.next-chunk [i32 usize] send]" in facts and b" indirect]" not in facts
     image = application(root, target, source, "--report")
     if target == NATIVE:
         exe = launch(root, "copy", image)
@@ -339,8 +339,6 @@ if __name__ == "__main__":
         for target in TARGETS:
             shared_sources(Path(tmp), target)
             flow.loops(Path(tmp), target)
-            # The ellipsis in partial record patterns must stay unqualified.
-            build(Path(tmp), target, Path("tests/shen0/values.shen0"))
             examples(Path(tmp), target)
             rotations(Path(tmp), target)
             tagged_arguments(Path(tmp), target)

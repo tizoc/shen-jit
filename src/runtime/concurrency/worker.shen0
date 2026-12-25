@@ -316,9 +316,8 @@
 \\ Plan the graph in private scratch before reserving one contiguous
 \\ block. Mapping entries are (source, word offset). No collection
 \\ until the plan is either copied or abandoned.
-(defstruct sharing (vm : (handle storage.state)) (failure : usize) (offender : value)
-           (words : usize) (large : usize) (spawn : usize) (given : usize))
-(mutable sharing)
+(record sharing (vm : (handle storage.state)) (failure : usize) (offender : value)
+        (words : usize) (large : usize) (spawn : usize) (given : usize))
 (enum share-error ok space stream procedure receiver given other)
 
 (define fail {(ref sharing) --> usize --> value --> usize}

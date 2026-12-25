@@ -28,7 +28,7 @@ def erase(text):
         return re.sub(rf"\((\S+) : {NAMED}\)", r"\1" if m[1] == "layout" else r"(\1 : usize)", m[0])
 
     text = re.sub(r"^(\(define \S+ )(\{[^}]*\})", signature, text, flags=re.M)
-    return re.sub(r"^\((layout|defstruct) .*?(?=^\(|^\\|\Z)", fields, text, flags=re.M | re.S)
+    return re.sub(r"^\((layout|record|tuple) .*?(?=^\(|^\\|\Z)", fields, text, flags=re.M | re.S)
 
 
 def sections(static=False):

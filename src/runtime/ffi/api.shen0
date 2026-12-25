@@ -175,7 +175,7 @@
 \\ is permitted while the slice is borrowed.
 (define lookup {(handle state) --> usize --> usize}
   VM P ->
-    (let X (vm.with-input (vm.range.make P (get-length VM P)) (objects.lookup VM))
+    (let X (vm.with-input P (get-length VM P) (objects.lookup VM))
       (if (= X #value.vm.cleared) 0 X)))
 
 (define binding {usize --> usize}

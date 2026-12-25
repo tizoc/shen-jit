@@ -233,8 +233,7 @@ def pressure(root):
     # Eight distinct words survive a call and three nested scratch scopes.
     # The tagged argument and original slice must survive every back edge.
     source = root / "pressure.shen"
-    source.write_text("""(defstruct cell (x : i32))
-(mutable cell)
+    source.write_text("""(record cell (x : i32))
 
 (define rotate {i32 --> i32 --> i32}
   X 0 -> X

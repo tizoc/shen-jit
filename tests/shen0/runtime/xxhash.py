@@ -8,10 +8,10 @@ from tempfile import TemporaryDirectory
 BUILD = runpy.run_path("tests/shen0/runtime/fixture.py")
 DRIVER = """
 (define hash3 {usize --> usize --> usize}
-  P N -> (vm.with-input (vm.range.make P N) (fn xxhash.hash3)))
+  P N -> (vm.with-input P N (fn xxhash.hash3)))
 
 (define hash64 {usize --> usize --> usize}
-  P N -> (vm.with-input (vm.range.make P N) (fn xxhash.hash64)))
+  P N -> (vm.with-input P N (fn xxhash.hash64)))
 
 (define test {usize --> i32}
   _ -> (let H (ffi.open (bytes "./oracle.soc#0;"))

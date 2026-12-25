@@ -5,26 +5,24 @@ from tempfile import TemporaryDirectory
 from support import NEW, NATIVE, host, launch, run as execute
 
 DOCUMENT = """
-(defstruct document (source : usize))
-(value document)
-(define contents {A : (arena u8) --> document --> (slice u8)} {borrows A}
-  A Doc -> (buffer.sealed A (document.source Doc)))
+(define contents {A : (arena u8) --> usize --> (slice u8)} {borrows A}
+  A Doc -> (buffer.sealed A Doc))
 """
 
 VERIFY = """
 (define read-source {A : (arena u8) --> usize --> (slice u8)} {borrows A}
-  A H -> (contents A (document.make H)))
+  A H -> (contents A H))
 
 (define check {(arena u8) --> i32}
   A ->
     (let H (buffer.new A)
-         Doc (document.make H)
+         Doc H
          _ (buffer.push A H 42)
          Before (contents A Doc)
          _ (buffer.seal A H)
          After (read-source A H)
       (if (and (= (length Before) 0)
-               (= (length (contents A (document.make 0))) 0)
+               (= (length (contents A 0)) 0)
                (= (buffer.push A H 1) -1)
                (< 0 (length After)))
           (i32.from-u8 (at After 0))
@@ -123,13 +121,13 @@ def run():
         check("""(define identity {(arena u8) --> B : (slice u8) --> (slice u8)} {borrows B} A B -> B)
 (define fake {A : (arena u8) --> (slice u8) --> (slice u8)} {borrows A} A B -> (identity A B))""", denied)
         check(DOCUMENT + """
-(define wrong {(arena u8) --> document --> document --> i32}
+(define wrong {(arena u8) --> usize --> usize --> i32}
   A Doc Other ->
     (let B (contents A Doc)
          C (contents A Other)
       (if (< 0 (length B)) (i32.from-u8 (at C 0)) 0)))""", b"unproved")
         check(DOCUMENT + """
-(define write {(arena u8) --> document --> i32}
+(define write {(arena u8) --> usize --> i32}
   A Doc -> (do (put-byte (contents A Doc) 0 1) 0))""", b"type error")
 
 

@@ -3,8 +3,7 @@
 
 \\ Stage 0 is a generated interchange format. This reader never runs
 \\ on user source. The full Shen reader lives in the booted image.
-(defstruct stage.reader (vm : (handle storage.state)) (at : usize))
-(mutable stage.reader)
+(record stage.reader (vm : (handle storage.state)) (at : usize))
 
 (define byte {(slice u8) --> usize --> usize}
   B I -> (if (< I (length B)) (usize.from-u8 (at B I)) 256))
@@ -85,7 +84,7 @@
              true
                (let-value X (string VM B I N)
                  (let Bits (if (or (and (>= C 48) (<= C 57)) (and (> N 1) (or Negative (= C 46))))
-                               (vm.with-input (vm.range.make (wrap+ (value.ptr X) 8) N)
+                               (vm.with-input (wrap+ (value.ptr X) 8) N
                                               (numbers.parse (i64.of 0)))
                                (numbers.invalid 0))
                    (if (= Bits (numbers.invalid 0)) (objects.intern VM X)
@@ -208,8 +207,7 @@
                       (let Size (io.slurp VM F 0)
                         (and (= (io.one VM #io.stdio.fclose F) 0)
                              (< Size (shl 1 31))
-                             (= (vm.with-bytes (vm.range.make (io.scratch VM) Size)
-                                               (parse VM)) 0)))))))))
+                             (= (vm.with-bytes (io.scratch VM) Size (parse VM)) 0)))))))))
 
 (define symbol {(handle state) --> (slice u8) --> fixed}
   VM Text -> (let-value S (objects.string (state.base VM) Text)

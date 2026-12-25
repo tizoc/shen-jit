@@ -239,19 +239,19 @@ For aligned, live 32-bit foreign state, `vm.acquire`, `vm.release` and
 keeps the storage alive across all concurrent uses.
 
 The same unsafe service lends bytes to a known callback with
-`(vm.with-bytes (vm.range.make Address N) Use)`. The caller owns all
-N writable bytes and keeps them live and committed throughout Use.
-With an eight-byte aligned address, `(vm.with-words (vm.range.make Address N) Use)`
+`(vm.with-bytes Address N Use)`. The caller owns all N writable
+bytes and keeps them live and committed throughout Use.
+With an eight-byte aligned address, `(vm.with-words Address N Use)`
 lends the same range as a writable `(span usize)` to a known callback
 returning `i32`. N still counts bytes. Only complete words are accessible.
-For read-only access, `(vm.with-input (vm.range.make Address N) Use)`
+For read-only access, `(vm.with-input Address N Use)`
 lends a byte slice to a known callback returning `usize`. The range
 must remain committed and readable throughout the call. No collection
 can move a range while any callback holds its view.
-`(vm.input-range B Start End)` borrows the half-open byte interval
-from a read-only slice for this purpose. An invalid interval gives
-an empty range. This unsafe range must never be written through or
-retained past the lifetime of B.
+`(vm.address B)` gives the address of a byte slice, for foreign calls
+and raw accesses. Nothing checks an offset from it against the length of
+B or stops its use after B expires. Write through it only if B views
+storage that the caller may write, such as its own `stack-bytes`.
 
 The portable `file-exact` service depends on `buffer-in`. Both
 `(io.read-exact Fd Span)` and `(buffer.read-exact Arena H Fd N)`
@@ -316,7 +316,7 @@ wakes one futex waiter on it.
   `Body where Test`. There is no general backtracking.
 - Variables bind lexically. `_` discards a pattern component. Repeating a
   variable tests equality where the type supports it. Integer and boolean
-  literals, value records and tagged results have pattern support.
+  literals and tagged results have pattern support.
 - `(let X A Y B Body)` evaluates A once, then B with X in scope, then
   Body with both bindings. Shadowing takes effect after the initializer.
   `(let _ A X B Body)` keeps A's effects without introducing a name.
@@ -344,7 +344,8 @@ wakes one futex waiter on it.
   total stack limit. On ARM64 every stack slot that a function reads
   or writes must start within 32,752 bytes of its stack pointer. See
   [stack accounting](internals.md#accounting-for-stack-space).
-- A template can take a value and a statically known unary function.
+- A template takes one or two values, then a statically known unary
+  function, as in `(vm.with-input Address N Use)`.
   Type variables in its declaration are rigid. The body must work for
   every permitted substitution. For example, given
   `{A --> (A --> B) --> B}`, the body `X F -> (F X)` is valid.
@@ -353,7 +354,7 @@ wakes one futex waiter on it.
   guarantee to the declaration. Each user template must also have a
   concrete instance.
   `(fn dec)` selects a named definition. The compiler specializes the body
-  for the concrete input and callback, including recursive uses. See
+  for the concrete inputs and callback, including recursive uses. See
   [specialize](examples/specialize.shen0). The current limit is 32
   distinct keys per registry. Template instances and generated map
   loops share that budget. Repeated uses and recursion reuse a key.
@@ -366,7 +367,7 @@ wakes one futex waiter on it.
   then Destination once. Each invocation calls send directly with
   Destination and the chunk. The template may alias or forward the
   callback, including through recursion. The context can be a scalar,
-  value record or borrowed view subject to ordinary lifetime and
+  record reference or borrowed view subject to ordinary lifetime and
   separation checks. This form cannot return a loan, install a function
   pointer or serve as a map transform.
 
@@ -470,17 +471,9 @@ of a stronger type.
   division by zero must check for either signed zero first. Write a
   whole number as `(float 2)`, since the reader gives `2.0` as the
   integer 2. A literal with a fraction, such as `1.5`, needs no wrapper.
-- `(defstruct point (x : i32) (y : i32))` immediately followed by
-  `(value point)` declares an immutable nominal value with `point.make`,
-  `point.x` and `point.y`. Current limit of one or two scalar fields.
-  Both value and mutable record names exclude scalar type names,
-  `number`, `string`, `symbol` and `main`.
-  Labelled constructors such as `(: point y <- 2 x <- 1)` check each
-  initializer against its field type and evaluate it once in written
-  order. Record patterns can explicitly omit fields with a final `...`.
 - Construct a result with `(ok X)` or `(err E)` in a known result
   context. Match `(:ok X)` or `(:err E)` before reading the payload.
-  Ordinary payloads are scalars or value records. The writable prefix
+  Ordinary payloads are scalars or word handles. The writable prefix
   result below has an additional lifetime contract.
 
 ### Passing errors on
@@ -581,8 +574,8 @@ results, inspect the offsets and exercise rejected declarations.
 
 ## Storage, borrowing and checks
 
-Pass scalars and small records by value. Passing a view copies its base
-and element count. It aliases the same storage, with no ownership transfer
+Pass scalars by value and records by reference. Passing a view copies
+its base and element count. It aliases the same storage, with no ownership transfer
 or payload copy. Keep three questions separate.
 
 | Question | Example of invalid reasoning |
@@ -603,8 +596,11 @@ not freeze other aliases.
   For a zeroed writable span of i32, bind `(stack-i32 N)` with a literal
   count from 0 through 64. Both forms allow 256 bytes per binding.
   Lengths and bounds count elements. No view may escape its scope.
-- For mutable local state, follow a nonempty `defstruct` immediately
-  with `(mutable T)`. Fields hold `u8`, `i32`, `i64`, `usize`, `word.t`
+- For mutable local state, declare `(record T Fields...)` with at least
+  one field. A record lives only in memory and its type is `(ref T)`.
+  No function takes or returns T itself. T cannot be a scalar type
+  name, `number`, `string`, `symbol` or `main`.
+  Fields hold `u8`, `i32`, `u32`, `i64`, `usize`, `word.t`
   or `(array E N)` of one of those types with positive literal N.
   A single field can also hold a handle to a declared word layout,
   as in `(owner : (handle cursor))`. It occupies eight bytes aligned
@@ -618,8 +614,7 @@ not freeze other aliases.
   For example,
 
   ```shen
-  (defstruct table (count : i32) (items : (array i32 8)))
-  (mutable table)
+  (record table (count : i32) (items : (array i32 8)))
 
   (define main {i32 --> i32}
     _ -> (let T (stack-record table)
@@ -882,12 +877,12 @@ on overflow. Its proof conservatively includes the wrapped outcomes
 even for inputs that would trap.
 
 An arena loan may also delegate to an earlier checked definition.
-For example, given a value record document with a usize source field,
+For example,
 
 ```shen
-(define contents {A : (arena u8) --> document --> (slice u8)}
+(define contents {A : (arena u8) --> usize --> (slice u8)}
   {borrows A}
-  A Doc -> (buffer.sealed A (document.source Doc)))
+  A Source -> (buffer.sealed A Source))
 ```
 
 The body must directly return a call passing the unchanged arena first.

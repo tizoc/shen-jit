@@ -74,8 +74,7 @@ def calls(root):
         end = start + len(use) if use.startswith("(get-byte") else start + len("(get-byte B I)")
         assert f" {start} {end}]".encode() in report, report
 
-    check(root, DIV + """(defstruct box (n : usize))
-(mutable box)
+    check(root, DIV + """(record box (n : usize))
 (define stale {(ref box) --> usize}
   B -> (if (= (box.n B) 0) 0 (do (box.n-> B 0) (divide 84 (box.n B)))))""" + MAIN,
           b"cannot prove divide")
@@ -180,8 +179,7 @@ def returns(root):
   {ensures (> R 0)} D -> (do (positive D) D))""" + MAIN, b"cannot prove ensures")
     check(root, POSITIVE + """(define bad {usize --> usize}
   D -> (let K (positive D) K D (quot 42 K)))""" + MAIN, b"unproved divisor")
-    check(root, POSITIVE + """(defstruct box (n : usize))
-(mutable box)
+    check(root, POSITIVE + """(record box (n : usize))
 (define wrong {(ref box) --> usize}
   B -> (let X (positive (box.n B)) (do (box.n-> B 0) (quot X (box.n B)))))""" + MAIN,
           b"unproved divisor")
@@ -333,8 +331,7 @@ def finite_arithmetic(root):
         check(root, fn.replace(f"one-of R {results}", "one-of R 42") + MAIN, b"cannot prove ensures")
 
     # A field read or a second variable supplies no literal operand.
-    check(root, """(defstruct box (n : usize))
-(mutable box)
+    check(root, """(record box (n : usize))
 (define stale {(ref box) --> R : usize}
   {ensures (one-of R 20 24)}
   B -> (if (= (box.n B) 4) (do (box.n-> B 3) (wrap+ (box.n B) 16)) 24))""" + MAIN,

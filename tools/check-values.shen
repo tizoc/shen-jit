@@ -43,7 +43,7 @@
   (export main)
   (externals [add address adapter api api.vm area at atomic band bases binary bind bor boolean branch bulk bxor
               bytes call cells closed closed.node closed.row closed.state compiler consts convert define
-              defstruct dict.table dispatch enum eq equals exception fetch ffi.call ffi.symbol files first
+              defstruct record dict.table dispatch enum eq equals exception fetch ffi.call ffi.symbol files first
               fixed float flow.flow foreign.desc from ge globals gt guards handle heap.after heap.collect hp
               i32 i64 io.service isolates.builder kernel layout le limit-hp linux.syscall literal load-le
               local lt machine mapping mul natives ne next-hp nodes objects pair private props
@@ -107,7 +107,7 @@
 (define declaration
   [_ [define F Open | Rest]] -> (put-row (value *signatures*) F (signature Rest))
     where (= (str Open) "{")
-  [_ [defstruct T | Fields]] -> (record (last-part (explode T) []) 0 Fields)
+  [_ [record T | Fields]] -> (record-row (last-part (explode T) []) 0 Fields)
   [_ [layout storage.state words | Words]] -> (set *state* (state-fields 0 Words))
   [_ [enum storage.space | Names]] -> (set *spaces* Names)
   _ -> skip)
@@ -116,13 +116,14 @@
   [_ Colon | Rest] -> (signature Rest) where (= (str Colon) ":")
   [T Next | Rest] -> (if (= (str Next) "-->") [T | (signature Rest)] [T]))
 
-(define record
+(define record-row
   _ _ [] -> true
-  T Offset [[X _ i32] | Fields] -> (record T (+ Offset 4) Fields)
+  T Offset [[X _ K] | Fields] -> (record-row T (+ Offset 4) Fields)
+    where (element? K [i32 u32])
   T Offset [[X _ K] | Fields] ->
     (let At (aligned Offset)
       (do (put-row (value *fields*) [T At] (type-name (name K) K))
-          (record T (+ At 8) Fields))))
+          (record-row T (+ At 8) Fields))))
 
 (define aligned
   N -> (if (integer? (/ N 8)) N (+ N 4)))

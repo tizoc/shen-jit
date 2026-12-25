@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [defstruct borrows requires ensures c-export namespace export import define-table main pre.record pre.bind fn-i32 constant enum
+  (externals [record borrows requires ensures c-export namespace export import define-table main pre.record pre.bind fn-i32 constant enum
               layout words handle size-of words-of offset-of make base subview])
   (export modules.resolve modules.nested)
 
@@ -199,7 +199,7 @@
   [subview F Kind G] Resolve _ -> [subview (Resolve F) Kind (Resolve G)]
   [pre.record O | Fields] Resolve _ ->
     [pre.record O | (map (/. X (modules.field X Resolve)) Fields)]
-  [defstruct T | Fields] Resolve _ -> [defstruct T | (map (/. X (modules.member X Resolve)) Fields)]
+  [record T | Fields] Resolve _ -> [record T | (map (/. X (modules.member X Resolve)) Fields)]
   [layout F words | Fields] Resolve M ->
     [layout (modules.decl M F) words | (map (/. X (modules.member X Resolve)) Fields)]
   [layout F | Fields] Resolve M ->
