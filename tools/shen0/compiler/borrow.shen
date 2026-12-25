@@ -15,12 +15,20 @@
 
 \\ Program data and the registry live for one compilation. Each function
 \\ and callback instance gets its own trace, including recursive instances.
-(defstruct program definitions slots callbacks values registry abstract proofs)
+(defstruct program definitions summaries slots callbacks values registry abstract proofs)
 (defstruct checker program definitions trace)
+
+\\ Only direct calls produce facts. Avoid searching the full definition
+\\ list again at every let when most functions have no guarantees.
+(define summaries
+  [] -> []
+  [[F _ _ _ _ | Info] | Rest] ->
+    [[F | (guarantees Info)] | (summaries Rest)] where (cons? (guarantees Info))
+  [_ | Rest] -> (summaries Rest))
 
 (define checking-program
   Definitions Slots Callbacks Values Abstract Proofs ->
-    (:program abstract <- Abstract proofs <- Proofs definitions <- Definitions
+    (:program summaries <- (summaries Definitions) abstract <- Abstract proofs <- Proofs definitions <- Definitions
               slots <- Slots
               callbacks <- Callbacks
               values <- Values
@@ -235,7 +243,7 @@
 
 (define binding
   X T E Env Ds ->
-    [X T (bind-loan (loan E Env Ds) (length Env))] where (or (view-shape? T) (carries-loan? T))
+    [X T (bind-loan (loan E Env Ds) (length Env))] where (or (element? T [pair tagged]) (view-shape? T) (carries-loan? T))
   X T E Env _ ->
     (let K (identity E Env)
       [X T (if (= K []) (length Env) K)]))
@@ -328,6 +336,67 @@
          Range (extent (loan (nth 2 (nth B Args)) Env (checker.definitions Ctx)))
       (proved? [at Key Range] Env Ctx))
   [nonzero D] Args Env Ctx -> (safe-divisor? (nth 2 (nth D Args)) Env Ctx))
+
+\\ Instantiate a guarantee against the arguments in the outer scope,
+\\ before the result binding can shadow one of them.
+(define stable-range
+  [local pair X] Env Ds -> (extent (local-loan (assoc X Env)))
+  [bytes S] Env Ds -> (extent (loan [bytes S] Env Ds))
+  [array-view A N] Env Ds -> (extent (loan [array-view A N] Env Ds))
+  _ _ _ -> [])
+
+(define result-facts
+  [call F Args] Key Env Ctx ->
+    (let Entry (assoc F (program.summaries (checker.program Ctx)))
+      (if (= Entry []) Env (instantiate-result (tl Entry) Key Args Env (checker.definitions Ctx))))
+  _ _ Env _ -> Env)
+
+(define instantiate-result
+  [] _ _ Env _ -> Env
+  [[[nonzero] _] | More] Key Args Env Ds ->
+    [[nonzero Key] | (instantiate-result More Key Args Env Ds)]
+  [[[at B] _] | More] Key Args Env Ds ->
+    (let Range (stable-range (nth 2 (nth B Args)) Env Ds)
+         Rest (instantiate-result More Key Args Env Ds)
+      (if (= Range []) Rest [[[] Key Range] | Rest])))
+
+(define bind-value
+  X T V Env Ctx ->
+    (let Entry (binding X T V Env (checker.definitions Ctx))
+      [Entry | (result-facts V (key Entry) Env Ctx)]))
+
+\\ Follow only return positions in checked code. Branch hypotheses and
+\\ bindings are lexical. A shadowed formal cannot change the promised range.
+(define check-returns
+  [] _ _ _ _ -> skip
+  Goals [branch P A B] Params Env Ctx ->
+    (let Ds (checker.definitions Ctx)
+      (do (check-returns Goals A Params (facts (assumptions P true []) Env Ds) Ctx)
+          (check-returns Goals B Params (facts (assumptions P false []) Env Ds) Ctx)))
+  Goals [seq _ E] Params Env Ctx -> (check-returns Goals E Params Env Ctx)
+  Goals [bind X T V E] Params Env Ctx ->
+    (check-returns Goals E Params (bind-value X T V Env Ctx) Ctx)
+  Goals [scratch X _ E] Params Env Ctx ->
+    (check-returns Goals E Params [[X pair [[] [] [] []]] | Env] Ctx)
+  Goals E Params Env Ctx ->
+    (let Key (if (call-result? E) (length Env) (identity E Env))
+      (prove-result Goals E Key Params (result-facts E Key Env Ctx) Ctx)))
+
+(define call-result?
+  [call _ _] -> true
+  _ -> false)
+
+(define prove-result
+  [] _ _ _ _ _ -> skip
+  [[Goal P] | More] E Key Params Env Ctx ->
+    (if (result-proved? Goal E Key Params Env Ctx)
+        (prove-result More E Key Params Env Ctx)
+        (error "cannot prove ensures ~S" P)))
+
+(define result-proved?
+  [at B] _ Key Params Env Ctx -> (proved? [at Key [whole (hd (nth B Params))]] Env Ctx)
+  [nonzero] E Key _ Env Ctx -> (proved? [nonzero Key] Env Ctx) where (call-result? E)
+  [nonzero] E _ _ Env Ctx -> (safe-divisor? E Env Ctx))
 
 (define checked-index
   T B I Env Ctx ->

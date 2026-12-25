@@ -39,7 +39,8 @@ with rigid parameters and repeats the traversal for concrete instances.
 It checks the declared origins of returned views and tracks their shared
 lifetime and range facts at calls. For direct calls it proves declared
 index bounds and nonzero divisors on the arguments before allowing
-the callee to assume them. It leaves the host's inference state alone.
+the callee to assume them. It checks declared guarantees at each normal
+return and records them for the local bound to a direct call. It leaves the host's inference state alone.
 Mutable records and word layouts can store handles. Their accessors
 check the layout identity before lowering the handle to one machine word.
 With `--diagnose-traps`, the compiler records source ranges during checking

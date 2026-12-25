@@ -238,6 +238,20 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
   divisor, use `{requires (> D 0)}`. Every call must prove every predicate
   at compile time. Keep external entries and callbacks unconditionally
   callable and check their inputs before calling these helpers.
+- **Guarantees on return.** Label the result to let the caller rely on a
+  fact proved by the helper. Each return path must establish it.
+
+  ```shen
+  (define positive {usize --> R : usize}
+    {ensures (> R 0)}
+    N -> (if (= N 0) 1 N))
+
+  (define divide {usize --> usize --> usize}
+    X Y -> (let D (positive Y) (quot X D)))
+  ```
+
+  The bound result `D` is safe to use as a divisor. An index helper can
+  likewise promise `{ensures (< R (length B))}` for a named input view.
 - **Proof-checked SMT elimination.** Passing `--smt` asks Shen/JIT's own SMT solver
   ([Integer formulas](smt.md)) to prove additional bounds and overflow checks during lowering. For
   example, under `--smt` both overflow checks in `offset` below are proved unreachable and dropped:

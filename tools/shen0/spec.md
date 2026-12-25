@@ -802,6 +802,39 @@ The body can use the facts immediately. No check runs at entry and
 C exports, callbacks and callback templates cannot require such proofs.
 Use an ordinary wrapper that tests its inputs before calling the helper.
 
+Label a scalar result and use `{ensures ...}` to prove facts about it on
+every normal return. In this example the caller supplies a valid fallback
+and gets a valid index even if the preferred index is out of range.
+
+```shen
+(define choose-index
+  {B : (slice u8) --> I : usize --> usize --> R : usize}
+  {requires (< I (length B))}
+  {ensures (< R (length B))}
+  Bytes Fallback Candidate ->
+    (if (< Candidate (length Bytes)) Candidate Fallback))
+
+(define read-choice {(slice u8) --> usize --> u8}
+  B J -> (if (< 0 (length B))
+             (let K (choose-index B 0 J) (at B K))
+             0))
+```
+
+Write one nonempty block, in either order with `requires`. Each predicate
+must refer to the result label. Use `(< R (length B))` for a `usize` result
+and an input slice or span, or `(> R 0)` or `(not (= R 0))` for the same
+unsigned types as in `requires`. The checker follows both arms of a return
+conditional, including the base cases of recursive functions. These
+guarantees say nothing about termination.
+
+Bind a direct call with `let` to use its guarantees. A bound follows the
+actual view's range. Pass a local, byte literal or static array. Bind a
+computed view before passing it if you need its range later. A direct
+tail call can also discharge a matching guarantee. Facts do not transfer
+to another call or a fresh read of a field. Concrete callbacks and C
+exports can guarantee results without imposing any precondition. Callback
+templates cannot declare guarantees. No runtime assertion is emitted.
+
 An arena loan may also delegate to an earlier checked definition.
 For example, given a value record document with a usize source field,
 

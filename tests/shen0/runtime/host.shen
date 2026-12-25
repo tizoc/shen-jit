@@ -93,6 +93,9 @@
                     (define caller {(slice u8) --> usize --> usize}
                       B I -> (if (< I (length B)) (keep B I) 0))" "cannot prove keep requires")
 
+(host-check.proofs "(define positive {usize --> R : usize}
+                      {ensures (> R 0)} N -> (if (= N 0) 1 N))" "cannot prove ensures")
+
 (host-check.proofs "(define copy {(slice u8) --> (slice u8)}
                       [] -> []
                       [X | T] -> [X | (copy T)])" "type error in copy: unproved byte access")

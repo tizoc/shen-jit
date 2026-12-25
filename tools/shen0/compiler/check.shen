@@ -396,7 +396,7 @@
   [pre.discard A B] Want Env Ctx -> (sequenced (expr A [] Env Ctx) (expr B Want Env Ctx))
   [let X Value Body] Want Env Ctx ->
     (let V (expr Value [] Env Ctx)
-         R (expr Body Want [(binding X (hd V) (hd (tl V)) Env (checker.definitions Ctx)) | Env] Ctx)
+         R (expr Body Want (bind-value X (hd V) (nth 2 V) Env Ctx) Ctx)
       [(hd R) [bind X (kind (hd V)) (hd (tl V)) (hd (tl R))]]) where (variable? X)
   [if Test Yes No] [] Env Ctx ->
     (let P (need boolean Test Env Ctx)
@@ -426,13 +426,15 @@
   _ _ -> (error "expected a flat native signature"))
 
 (define body
-  F [T --> More] [X | Rest] Env Ctx Goals ->
-    (body F More Rest [[X T] | Env] Ctx Goals)
+  F [T --> More] [X | Rest] Env Ctx Info ->
+    (body F More Rest [[X T] | Env] Ctx Info)
     where (and (variable? X) (= [] (assoc X Env)))
-  F U [Arrow Body] Env Ctx Goals ->
+  F U [Arrow Body] Env Ctx Info ->
     (let Params (reverse Env)
          _ (trace.caller-> (checker.trace Ctx) [F Params])
-         E (need U Body (assume-inputs Goals Params Env) Ctx)
+         Inner (assume-inputs (requirements Info) Params Env)
+         E (need U Body Inner Ctx)
+         _ (check-returns (guarantees Info) E Params Inner Ctx)
          Definitions (checker.definitions Ctx)
          _ (if (carries-loan? U)
                (check-owner (assoc F Definitions) E Env Definitions)
@@ -443,7 +445,7 @@
 
 (define check-function
   [F N Sig _ [define F { | Rest] | Info] Ctx ->
-    (body F Sig (clause Sig Rest) [] Ctx (requirements Info)) where (> N 0)
+    (body F Sig (clause Sig Rest) [] Ctx Info) where (> N 0)
   [main 0 [--> i32] _ [define main { --> i32 } Arrow Body]] Ctx ->
     (do (trace.caller-> (checker.trace Ctx) [main []]) [main [] (need i32 Body [] Ctx)]) where (= Arrow (intern "->"))
   _ _ -> (error "invalid native clause"))

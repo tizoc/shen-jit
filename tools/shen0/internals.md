@@ -108,6 +108,20 @@ nor extra argument evaluations enter the emitted code. Callback
 selection and foreign exports reject constrained targets because those
 edges carry no proof.
 
+Only functions with `ensures` need a walk of return positions in the
+checked expression. Follow the last expression in a sequence, extend
+the environment under a binding and split the assumptions at a branch.
+Check each leaf against the original parameters even if a local has
+since hidden a parameter. A direct tail call can use its own callee's
+summary. This proves partial correctness, including recursive calls.
+
+A program keeps just the declared guarantees in a short lookup list.
+At a `let` binding, resolve the call's view arguments in the outer scope
+before introducing the result name. Reuse the bound value's identity for
+the facts. Unknown ranges contribute no bound. A later read of mutable
+storage has its own identity. The proof provider checks the same bounds
+and nonzero goals used for accesses and arithmetic.
+
 ## From choose to ARM64
 
 [The source](examples/choose.shen0) has two definitions.

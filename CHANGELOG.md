@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Shen/0 functions can guarantee an in-range index or a nonzero unsigned
+  result with `{ensures ...}`. A direct caller can use the bound result
+  without repeating the guard.
 - Direct Shen/0 helpers can declare `{requires ...}` for view bounds
   and unsigned nonzero divisors. The compiler checks every call.
 - Shen/0 accepts unsigned division and remainder guarded against zero.

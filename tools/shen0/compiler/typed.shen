@@ -3,7 +3,7 @@
   (externals [handle sys.layout define-table jump-table mutable arena arena-record arena-words stack-record ref at bytes closed defstruct err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
               i64 i8 inc into let-constant let-ok main ok pre.array pre.bind pre.destination pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.record pre.sequence-into pre.success put-byte
-              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires nonzero static sequence
+              put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires ensures nonzero static sequence
               skip slice span stack-bytes stack-i32 u16 u32 u64 u8 usize usize.inc word.t
               write-bytes])
   (export typed)
@@ -107,14 +107,14 @@
     (signature-labels F More (+ K 1) Names [--> T | Rev] Site Vs)
   F [T } | More] K Names Rev Site Vs ->
     (let Header (append [define F {] (reverse [} T | Rev]))
-         Parts (contracts More Names K [] [])
-         Body (nth 3 Parts)
+         Parts (contracts More Names K [] [] [])
+         Body (nth 4 Parts)
          Form (append Header Body)
          Source (header-site Site (length Header) (length Body))
          Pair (if (poly? Form) (syntax-site Source Form) [Source Form])
          Input (nth 2 Pair)
          D (definition (shen.typetable Input) (hd Pair) Input Vs (hd Parts))
-      (attach-requirements D (nth 2 Parts)))
+      (attach-guarantees (attach-requirements D (nth 2 Parts)) (nth 3 Parts)))
   _ _ _ _ _ _ _ -> (error "expected a flat native signature"))
 
 (define contract-block
@@ -123,18 +123,23 @@
   [] _ -> (error "unterminated contract"))
 
 (define contracts
-  [{ borrows | More] Names K [] R ->
+  [{ borrows | More] Names K [] R G ->
     (let Block (contract-block More [])
          Ks (borrow-names (hd Block) Names K)
-      (contracts (nth 2 Block) Names K [[borrows | Ks]] R))
-  [{ requires } | _] _ _ _ _ -> (error "requires needs a predicate")
-  [{ requires | More] Names K B [] ->
+      (contracts (nth 2 Block) Names K [[borrows | Ks]] R G))
+  [{ requires } | _] _ _ _ _ _ -> (error "requires needs a predicate")
+  [{ requires | More] Names K B [] G ->
     (let Block (contract-block More [])
          Goals (map (/. P [(requirement P Names K) P]) (hd Block))
-      (contracts (nth 2 Block) Names K B Goals))
-  [{] _ _ _ _ -> (error "unterminated contract")
-  [{ Op | _] _ _ _ _ -> (error "unknown or duplicate contract ~S" Op)
-  Body _ _ B R -> [B R Body])
+      (contracts (nth 2 Block) Names K B Goals G))
+  [{ ensures } | _] _ _ _ _ _ -> (error "ensures needs a predicate")
+  [{ ensures | More] Names K B R [] ->
+    (let Block (contract-block More [])
+         Goals (map (/. P [(guarantee P Names K) P]) (hd Block))
+      (contracts (nth 2 Block) Names K B R Goals))
+  [{] _ _ _ _ _ -> (error "unterminated contract")
+  [{ Op | _] _ _ _ _ _ -> (error "unknown or duplicate contract ~S" Op)
+  Body _ _ B R G -> [B R G Body])
 
 \\ Resolve only parameter labels. Predicates never enter expression
 \\ expansion or code generation. Keep the original spelling for errors.
@@ -158,6 +163,35 @@
   [> D 0] Names K -> (requirement [not [= D 0]] Names K)
   P _ _ -> (error "unsupported requires predicate ~S" P))
 
+(define result-label
+  X Names K -> (nth 3 (assoc X Names))
+    where (and (cons? (assoc X Names)) (= K (nth 2 (assoc X Names))))
+  X _ _ -> (error "ensures needs the result label, got ~S" X))
+
+(define guarantee
+  [< R [length B]] Names K ->
+    (let T (result-label R Names K)
+         View (assoc B Names)
+      (if (and (= T usize) (cons? View) (< (nth 2 View) K) (data-view? (nth 3 View)))
+          [at (nth 2 View)]
+          (error "ensures needs a usize result and a slice or span input")))
+  [not [= R 0]] Names K ->
+    (if (element? (result-label R Names K) [u8 u16 u32 u64 usize])
+        [nonzero]
+        (error "ensures needs an unsigned result"))
+  [> R 0] Names K -> (guarantee [not [= R 0]] Names K)
+  P _ _ -> (error "unsupported ensures predicate ~S" P))
+
+(define attach-guarantees
+  D [] -> D
+  D _ -> (error "ensures is unavailable on callback templates") where (template? D)
+  D Goals -> (append D [[ensures | Goals]]))
+
+(define guarantees
+  [[ensures | Goals]] -> Goals
+  [[requires | _] [ensures | Goals]] -> Goals
+  _ -> [])
+
 (define attach-requirements
   D [] -> D
   [F | _] _ -> (error "requires is unavailable on entry ~A" F)
@@ -166,13 +200,14 @@
   D Goals -> (append D [[requires | Goals]]))
 
 (define requirements
-  [[requires | Goals]] -> Goals
+  [[requires | Goals] | _] -> Goals
   [[borrows | _] [requires | Goals]] -> Goals
   _ -> [])
 
 (define unrestricted
   [F _ _ _ _ | Info] -> (error "~A has a precondition and needs a direct call" F)
     where (cons? (requirements Info))
+  [F N Sig Site Form [ensures | _]] -> [F N Sig Site Form]
   D -> D)
 
 (define borrow-names

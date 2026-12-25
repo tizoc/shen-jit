@@ -1,4 +1,4 @@
-"""Direct call preconditions, including callers that cannot carry a proof."""
+"""Direct call preconditions and guarantees on normal returns."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -114,10 +114,97 @@ def declarations(root):
 (define f {X : i32 --> i32} {requires (> X 0)} X -> X)""" + MAIN, b"unsigned")
 
 
+INDEX = """(define choose-index
+  {B : (slice u8) --> I : usize --> J : usize --> R : usize}
+  {ensures (< R (length B))} {requires (< I (length B))}
+  Bytes Fallback Candidate ->
+    (if (< Candidate (length Bytes)) Candidate Fallback))
+"""
+POSITIVE = """(define positive {usize --> R : usize}
+  {ensures (not (= R 0))}
+  N -> (if (= N 0) 1 N))
+"""
+
+
+def returns(root):
+    caller = """(define main {i32 --> i32} N ->
+  (let B (bytes "a*") A B K (choose-index A 0 1) J K (i32.from-u8 (at B J))))"""
+    check(root, INDEX + caller)
+    # Resolve the view before the result shadows it.
+    check(root, INDEX + caller.replace("K (choose-index A 0 1) J K (i32.from-u8 (at B J))",
+                                      "B (choose-index B 0 1) (i32.from-u8 (at A B))"))
+    check(root, INDEX + caller.replace("A 0 1", "A 2 1"), b"cannot prove choose-index")
+    check(root, INDEX.replace("Candidate Fallback", "Candidate 0") + MAIN,
+          b"cannot prove ensures")
+    check(root, INDEX.replace("Candidate Fallback", "Candidate (usize.inc Fallback)") + MAIN,
+          b"cannot prove ensures")
+    check(root, INDEX + """(define wrong {(slice u8) --> (slice u8) --> usize --> u8}
+  B C I -> (if (< I (length B)) (let K (choose-index B I I) (at C K)) 0))""" + MAIN,
+          b"unproved byte access")
+    # Only the selected local has the range. Neither possible input inherits it.
+    selected = """(define selected {(slice u8) --> (slice u8) --> boolean --> usize --> u8}
+  A B Flag I -> (let V (if Flag A B)
+                   (if (< I (length V)) (let K (choose-index V I I) (at V K)) 0)))"""
+    check(root, INDEX + selected + MAIN)
+    check(root, INDEX + selected.replace("(at V K)", "(at A K)") + MAIN, b"unproved byte access")
+    # Even if both arms share a range, a computed argument needs a stable binding.
+    check(root, INDEX + selected.replace("choose-index V", "choose-index (if Flag V V)") + MAIN,
+          b"unproved byte access")
+    check(root, INDEX + """(define shadow {A : (slice u8) --> (slice u8) --> I : usize --> R : usize}
+  {requires (< I (length A))} {ensures (< R (length A))}
+  A B I -> (let A B (if (< 0 (length A)) 0 I)))""" + MAIN, b"cannot prove ensures")
+
+    # Two obligations on each return, including a recursive tail call.
+    code = """(namespace pick (export index)
+(define index {B : (slice u8) --> I : usize --> boolean --> R : usize}
+  {requires (< I (length B)) (> I 0)}
+  {ensures (< R (length B)) (> R 0)}
+  X K true -> (let Alias K Alias)
+  X K false -> (index X K true)))
+(define main {i32 --> i32} N ->
+  (let B (bytes "a*") K (pick.index B 1 false)
+     (i32.truncate-usize (quot (usize.from-u8 (at B K)) K))))"""
+    check(root, code)
+    check(root, code.replace("(let Alias K Alias)", "0"), b"cannot prove ensures")
+    check(root, code.replace("(let Alias K Alias)", "(let K (usize.of 0) K)"),
+          b"cannot prove ensures")
+
+    check(root, POSITIVE + DIV + """(define main {i32 --> i32} N ->
+  (let D (positive 2) (i32.truncate-usize (divide 84 D))))""")
+    check(root, POSITIVE.replace("1 N", "0 N") + MAIN, b"cannot prove ensures")
+    check(root, POSITIVE + """(define forward {usize --> R : usize}
+  {ensures (> R 0)} D -> (do (i32.of 0) (positive D)))""" + MAIN)
+    check(root, POSITIVE + """(define broken {usize --> R : usize}
+  {ensures (> R 0)} D -> (do (positive D) D))""" + MAIN, b"cannot prove ensures")
+    check(root, POSITIVE + """(define bad {usize --> usize}
+  D -> (let K (positive D) K D (quot 42 K)))""" + MAIN, b"unproved divisor")
+    check(root, POSITIVE + """(defstruct box (n : usize))
+(mutable box)
+(define wrong {(ref box) --> usize}
+  B -> (let X (positive (box.n B)) (do (box.n-> B 0) (quot X (box.n B)))))""" + MAIN,
+          b"unproved divisor")
+    for predicate, why in [
+            ("", b"needs a predicate"), ("(> X 0)", b"result label"),
+            ("(> Missing 0)", b"result label"), ("(< R (length X))", b"slice or span input"),
+            ("(> R 1)", b"unsupported ensures"), ("(> R 0)} {ensures (> R 0)", b"duplicate contract")]:
+        check(root, POSITIVE.replace("{usize", "{X : usize").replace("(not (= R 0))", predicate)
+              + MAIN, why)
+    check(root, POSITIVE.replace("usize", "i32") + MAIN, b"unsigned result")
+    check(root, """(define apply {usize --> (usize --> usize) --> R : usize}
+  {ensures (> R 0)} X F -> (F X))""" + MAIN, b"callback templates")
+    # A checked guarantee adds no obligation to external or indirect callers.
+    src, dest = root / "entry.shen", root / "entry"
+    src.write_text('(c-export "positive" positive)' + POSITIVE)
+    host(NEW, "shared.shen", "linux-arm64", src, dest)
+    check(root, POSITIVE + """(define apply {usize --> (usize --> usize) --> usize} X F -> (F X))
+(define main {i32 --> i32} N -> (i32.truncate-usize (apply (usize.of 42) (fn positive))))""")
+
+
 def run():
     with TemporaryDirectory() as tmp:
         calls(Path(tmp))
         declarations(Path(tmp))
+        returns(Path(tmp))
 
 
 if __name__ == "__main__":

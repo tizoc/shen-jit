@@ -1205,3 +1205,20 @@ the byte read and widening conversion in four places in the object
 routines. The helper inlined at all four sites. Stripped builder code
 grew from 317572 to 317604 bytes on macOS ARM64 and from 335001 to
 335037 on Linux x86-64. Kept the four short expressions inline.
+
+## Check Shen/0 guarantees on normal returns (2026-12-25)
+
+A helper choosing between a preferred index and a checked fallback
+can promise that either result indexes the same view. Follow return
+positions in the checked expression only for annotated functions.
+The original parameter determines the promised range even under
+shadowing. A direct caller can use the fact after binding the result.
+Nonzero unsigned results use the same mechanism. Recursive calls can
+rely on the declared guarantee, with every base case checked separately.
+
+The runtime trial gave byte reads and writes a nonzero width requirement.
+It exposed two independent producers of widths, one for primitives and
+one for scalar operations. Both can prove the guarantee from their
+literal alternatives. With one source ID and payload, all 20 runtime
+images matched the build with direct preconditions alone on an Apple
+M3 Max running macOS. This comparison includes the width annotations.
