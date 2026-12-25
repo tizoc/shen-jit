@@ -107,14 +107,14 @@
     (signature-labels F More (+ K 1) Names [--> T | Rev] Site Vs)
   F [T } | More] K Names Rev Site Vs ->
     (let Header (append [define F {] (reverse [} T | Rev]))
-         Parts (contracts More Names K [] [] [])
-         Body (nth 4 Parts)
+         Parts (contracts More Names K [] [])
+         Body (nth 3 Parts)
          Form (append Header Body)
          Source (header-site Site (length Header) (length Body))
          Pair (if (poly? Form) (syntax-site Source Form) [Source Form])
          Input (nth 2 Pair)
          D (definition (shen.typetable Input) (hd Pair) Input Vs (hd Parts))
-      (attach-guarantees (attach-requirements D (nth 2 Parts)) (nth 3 Parts)))
+      (attach-contracts D (nth 2 Parts)))
   _ _ _ _ _ _ _ -> (error "expected a flat native signature"))
 
 (define contract-block
@@ -123,86 +123,68 @@
   [] _ -> (error "unterminated contract"))
 
 (define contracts
-  [{ borrows | More] Names K [] R G ->
+  [{ borrows | More] Names K [] Info ->
     (let Block (contract-block More [])
          Ks (borrow-names (hd Block) Names K)
-      (contracts (nth 2 Block) Names K [[borrows | Ks]] R G))
-  [{ requires } | _] _ _ _ _ _ -> (error "requires needs a predicate")
-  [{ requires | More] Names K B [] G ->
+      (contracts (nth 2 Block) Names K [[borrows | Ks]] Info))
+  [{ Op | More] Names K B Info ->
     (let Block (contract-block More [])
-         Goals (map (/. P [(requirement P Names K) P]) (hd Block))
-      (contracts (nth 2 Block) Names K B Goals G))
-  [{ ensures } | _] _ _ _ _ _ -> (error "ensures needs a predicate")
-  [{ ensures | More] Names K B R [] ->
-    (let Block (contract-block More [])
-         Goals (map (/. P [(guarantee P Names K) P]) (hd Block))
-      (contracts (nth 2 Block) Names K B R Goals))
-  [{] _ _ _ _ _ -> (error "unterminated contract")
-  [{ Op | _] _ _ _ _ _ -> (error "unknown or duplicate contract ~S" Op)
-  Body _ _ B R G -> [B R G Body])
+         Ps (hd Block)
+         _ (if (= Ps []) (error "~A needs a predicate" Op) skip)
+         Goals (map (/. P (contract-goal Op P Names K)) Ps)
+      (contracts (nth 2 Block) Names K B [[Op | Goals] | Info]))
+    where (and (element? Op [requires ensures]) (= [] (assoc Op Info)))
+  [{] _ _ _ _ -> (error "unterminated contract")
+  [{ Op | _] _ _ _ _ -> (error "unknown or duplicate contract ~S" Op)
+  Body _ _ B Info -> [B Info Body])
 
-\\ Resolve only parameter labels. Predicates never enter expression
-\\ expansion or code generation. Keep the original spelling for errors.
-(define required-input
-  X Names K -> (assoc X Names)
-    where (and (cons? (assoc X Names)) (< (nth 2 (assoc X Names)) K))
-  X _ _ -> (error "requires needs a parameter label, got ~S" X))
+\\ Each goal records the subject position, the property and its source
+\\ spelling. The result occupies position K after the last argument.
+(define subject
+  requires X [X I T] K -> [I T] where (< I K)
+  ensures X [X K T] K -> [K T]
+  requires X _ _ -> (error "requires needs a parameter label, got ~S" X)
+  ensures X _ _ -> (error "ensures needs the result label, got ~S" X))
 
-(define requirement
-  [< I [length B]] Names K ->
-    (let Index (required-input I Names K)
-         View (required-input B Names K)
-      (if (and (= usize (nth 3 Index)) (data-view? (nth 3 View)))
-          [at (nth 2 Index) (nth 2 View)]
-          (error "requires needs a usize index and a slice or span")))
-  [not [= D 0]] Names K ->
-    (let Arg (required-input D Names K)
-      (if (element? (nth 3 Arg) [u8 u16 u32 u64 usize])
-          [nonzero (nth 2 Arg)]
-          (error "requires needs an unsigned divisor")))
-  [> D 0] Names K -> (requirement [not [= D 0]] Names K)
-  P _ _ -> (error "unsupported requires predicate ~S" P))
+(define contract-goal
+  Op P Names K ->
+    (let Test (predicate Op P)
+         X (hd Test)
+         Arg (subject Op X (assoc X Names) K)
+      [(hd Arg) (check-property (nth 2 Test) (nth 2 Arg) Op Names K) P]))
 
-(define result-label
-  X Names K -> (nth 3 (assoc X Names))
-    where (and (cons? (assoc X Names)) (= K (nth 2 (assoc X Names))))
-  X _ _ -> (error "ensures needs the result label, got ~S" X))
+(define predicate
+  _ [< X [length B]] -> [X [at B]]
+  _ [not [= X 0]] -> [X [nonzero]]
+  _ [> X 0] -> [X [nonzero]]
+  Op P -> (error "unsupported ~A predicate ~S" Op P))
 
-(define guarantee
-  [< R [length B]] Names K ->
-    (let T (result-label R Names K)
-         View (assoc B Names)
-      (if (and (= T usize) (cons? View) (< (nth 2 View) K) (data-view? (nth 3 View)))
-          [at (nth 2 View)]
-          (error "ensures needs a usize result and a slice or span input")))
-  [not [= R 0]] Names K ->
-    (if (element? (result-label R Names K) [u8 u16 u32 u64 usize])
-        [nonzero]
-        (error "ensures needs an unsigned result"))
-  [> R 0] Names K -> (guarantee [not [= R 0]] Names K)
-  P _ _ -> (error "unsupported ensures predicate ~S" P))
+(define check-property
+  [at B] T Op Names K ->
+    (let View (subject requires B (assoc B Names) K)
+      (if (and (= T usize) (data-view? (nth 2 View)))
+          [at (hd View)]
+          (error "~A needs a usize index and a slice or span input" Op)))
+  [nonzero] T _ _ _ -> [nonzero] where (element? T [u8 u16 u32 u64 usize])
+  _ _ requires _ _ -> (error "requires needs an unsigned divisor")
+  _ _ ensures _ _ -> (error "ensures needs an unsigned result"))
 
-(define attach-guarantees
+(define attach-contracts
   D [] -> D
-  D _ -> (error "ensures is unavailable on callback templates") where (template? D)
-  D Goals -> (append D [[ensures | Goals]]))
+  [F | _] Info -> (error "requires is unavailable on entry ~A" F)
+    where (and (or (= F main) (internal? (str F))) (cons? (assoc requires Info)))
+  D [[Op | _] | _] -> (error "~A is unavailable on callback templates" Op) where (template? D)
+  D Info -> (append D Info))
 
-(define guarantees
-  [[ensures | Goals]] -> Goals
-  [[requires | _] [ensures | Goals]] -> Goals
-  _ -> [])
-
-(define attach-requirements
-  D [] -> D
-  [F | _] _ -> (error "requires is unavailable on entry ~A" F)
-    where (or (= F main) (internal? (str F)))
-  D _ -> (error "requires is unavailable on callback templates") where (template? D)
-  D Goals -> (append D [[requires | Goals]]))
+(define contract-goals
+  _ [] -> []
+  Op Info -> (let Block (assoc Op Info) (if (= [] Block) [] (tl Block))))
 
 (define requirements
-  [[requires | Goals] | _] -> Goals
-  [[borrows | _] [requires | Goals]] -> Goals
-  _ -> [])
+  Info -> (contract-goals requires Info))
+
+(define guarantees
+  Info -> (contract-goals ensures Info))
 
 (define unrestricted
   [F _ _ _ _ | Info] -> (error "~A has a precondition and needs a direct call" F)

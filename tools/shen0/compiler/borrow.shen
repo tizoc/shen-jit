@@ -309,33 +309,36 @@
   Goal Env Ctx -> ((program.proofs (checker.program Ctx)) Goal Env))
 
 (define safe-divisor?
-  [literal N] _ _ -> (not (= N 0))
-  [wide H L] _ _ -> (not (= [H L] [0 0]))
-  [local T X] Env Ctx -> (proved? [nonzero (key (assoc X Env))] Env Ctx)
-  _ _ _ -> false)
+  E Env Ctx -> (scalar-proved? [nonzero] E (identity E Env) Env Ctx))
+
+(define scalar-proved?
+  [nonzero] [literal N] _ _ _ -> (not (= N 0))
+  [nonzero] [wide H L] _ _ _ -> (not (= [H L] [0 0]))
+  _ _ [] _ _ -> false
+  [Op | Rest] _ Key Env Ctx -> (proved? [Op Key | Rest] Env Ctx))
 
 \\ Parameters are in source order, before ABI padding. Seed only
 \\ lexical facts, keeping the parameter list intact for loan checks.
 (define assume-inputs
   [] _ Env -> Env
-  [[[at I B] _] | More] Params Env ->
+  [[I [at B] _] | More] Params Env ->
     (assume-inputs More Params [[[] (hd (nth I Params)) [whole (hd (nth B Params))]] | Env])
-  [[[nonzero D] _] | More] Params Env ->
-    (assume-inputs More Params [[nonzero (hd (nth D Params))] | Env]))
+  [[I [Op | Rest] _] | More] Params Env ->
+    (assume-inputs More Params [[Op (hd (nth I Params)) | Rest] | Env]))
 
 (define prove-inputs
   [] _ _ _ _ -> skip
-  [[Goal P] | More] F Args Env Ctx ->
-    (if (input-proved? Goal Args Env Ctx)
+  [[I Goal P] | More] F Args Env Ctx ->
+    (if (input-proved? Goal (nth 2 (nth I Args)) Args Env Ctx)
         (prove-inputs More F Args Env Ctx)
         (error "cannot prove ~A requires ~S" F P)))
 
 (define input-proved?
-  [at I B] Args Env Ctx ->
-    (let Key (identity (nth 2 (nth I Args)) Env)
+  [at B] E Args Env Ctx ->
+    (let Key (identity E Env)
          Range (extent (loan (nth 2 (nth B Args)) Env (checker.definitions Ctx)))
       (proved? [at Key Range] Env Ctx))
-  [nonzero D] Args Env Ctx -> (safe-divisor? (nth 2 (nth D Args)) Env Ctx))
+  Goal E _ Env Ctx -> (scalar-proved? Goal E (identity E Env) Env Ctx))
 
 \\ Instantiate a guarantee against the arguments in the outer scope,
 \\ before the result binding can shadow one of them.
@@ -353,12 +356,12 @@
 
 (define instantiate-result
   [] _ _ Env _ -> Env
-  [[[nonzero] _] | More] Key Args Env Ds ->
-    [[nonzero Key] | (instantiate-result More Key Args Env Ds)]
-  [[[at B] _] | More] Key Args Env Ds ->
+  [[_ [at B] _] | More] Key Args Env Ds ->
     (let Range (stable-range (nth 2 (nth B Args)) Env Ds)
          Rest (instantiate-result More Key Args Env Ds)
-      (if (= Range []) Rest [[[] Key Range] | Rest])))
+      (if (= Range []) Rest [[[] Key Range] | Rest]))
+  [[_ [Op | Rest] _] | More] Key Args Env Ds ->
+    [[Op Key | Rest] | (instantiate-result More Key Args Env Ds)])
 
 (define bind-value
   X T V Env Ctx ->
@@ -378,25 +381,22 @@
     (check-returns Goals E Params (bind-value X T V Env Ctx) Ctx)
   Goals [scratch X _ E] Params Env Ctx ->
     (check-returns Goals E Params [[X pair [[] [] [] []]] | Env] Ctx)
-  Goals E Params Env Ctx ->
-    (let Key (if (call-result? E) (length Env) (identity E Env))
-      (prove-result Goals E Key Params (result-facts E Key Env Ctx) Ctx)))
-
-(define call-result?
-  [call _ _] -> true
-  _ -> false)
+  Goals [call F Args] Params Env Ctx ->
+    (let Key (length Env)
+         E [call F Args]
+      (prove-result Goals E Key Params (result-facts E Key Env Ctx) Ctx))
+  Goals E Params Env Ctx -> (prove-result Goals E (identity E Env) Params Env Ctx))
 
 (define prove-result
   [] _ _ _ _ _ -> skip
-  [[Goal P] | More] E Key Params Env Ctx ->
+  [[_ Goal P] | More] E Key Params Env Ctx ->
     (if (result-proved? Goal E Key Params Env Ctx)
         (prove-result More E Key Params Env Ctx)
         (error "cannot prove ensures ~S" P)))
 
 (define result-proved?
   [at B] _ Key Params Env Ctx -> (proved? [at Key [whole (hd (nth B Params))]] Env Ctx)
-  [nonzero] E Key _ Env Ctx -> (proved? [nonzero Key] Env Ctx) where (call-result? E)
-  [nonzero] E _ _ Env Ctx -> (safe-divisor? E Env Ctx))
+  Goal E Key _ Env Ctx -> (scalar-proved? Goal E Key Env Ctx))
 
 (define checked-index
   T B I Env Ctx ->

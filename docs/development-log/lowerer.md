@@ -1222,3 +1222,13 @@ one for scalar operations. Both can prove the guarantee from their
 literal alternatives. With one source ID and payload, all 20 runtime
 images matched the build with direct preconditions alone on an Apple
 M3 Max running macOS. This comparison includes the width annotations.
+
+## Share the Shen/0 contract reader and scalar proofs (2026-12-25)
+
+Input and result predicates used separate grammars. Resolve each subject
+to a position in the signature, keep the property and its source form
+together, and look up contract blocks by name. Both directions now use
+the same scalar proof and fact representation. View bounds still need
+different ranges at entry and return. Compared with the direct return
+checker on an Apple M3 Max running macOS, the unsigned macOS ARM64
+builder matched all 360848 bytes with the same source ID.
