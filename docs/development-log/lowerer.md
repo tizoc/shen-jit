@@ -1276,3 +1276,50 @@ preserved all 20 images with a shared source ID and payload. Using the
 computed stride reduced stripped builder code by 24 bytes on macOS and
 Linux ARM64 and 26 bytes on Linux and Windows x86-64. These differences
 were entirely in the image section reader. File sizes stayed fixed.
+
+## Rejected rewriting Shen/0 contracts as SMT facts (2026-12-25)
+
+Tried passing checked `requires` and `ensures` to optional `--smt`
+lowering after source admission. Seed the path with the original
+formal names and types, ignoring ABI padding. For a direct call that
+survives inlining, resolve view arguments before the result binding
+shadows them. Give the result its fresh local identity. Translate
+index bounds and unsigned positivity to inequalities and finite sets
+to a disjunction of equalities. Skip the entire set if `atom` cannot
+represent a member. Dropping just that alternative would strengthen
+the premise. An unsigned wide literal with a nonzero high half was
+enough to exercise this case.
+
+Kept the 24-entry path limit, budget of 256 and `smt.check-proof`
+on the counterexample query. Compiled 29 small cases for Linux ARM64
+and x86-64, including shadowing across types, overflow, wrong views
+and the path limit. Proving a returned index in range saved 16 and
+9 bytes respectively. Checked addition, subtraction and multiplication
+also lost checks. Forcing proof rejection restored the bytes emitted
+without SMT in the accepted examples.
+
+On an Apple M3 Max running macOS, compared with the contracts compiler
+after allowing equal-sized runners, all 12 stripped builders and runners
+matched byte for byte with the same source ID. These covered Linux
+ARM64 and x86-64, dynamic and static, macOS ARM64 and Windows x86-64.
+Median wall time for 20 alternating pairs of fresh compiler processes
+after two warmup pairs was 674 vs 673 ms for the Linux ARM64 builder
+and 688 vs 687 ms for Linux x86-64. The differences were within run
+variation.
+
+Tried three changes separately. Figures are extra stripped builder
+code bytes over the existing wrapping arithmetic, ARM64 then x86-64.
+
+| Linux runtime change | Existing SMT pass | With contracts |
+| --- | ---: | ---: |
+| Checked alignment mask subtraction | 16 / 14 | 0 / 0 |
+| Checked image stride addition | 16 / 11 | 16 / 11 |
+| Bind widths before three checked JIT limit additions | 72 / 54 | 32 / 26 |
+
+The alignment masks reproduced the existing bytes. Inlining had
+already removed the call to `image.width`, so the stride check stayed.
+The prototype added 89 lines and removed 16 across six compiler files.
+It avoided new path entries for unrelated functions but still walked
+their call graph rows to find affected callers. Keep the existing
+pass. Revisit if real callers repeatedly check a returned index or
+perform checked arithmetic on bounded inputs.
