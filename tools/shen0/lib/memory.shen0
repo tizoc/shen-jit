@@ -29,7 +29,7 @@
 \\ Reserve a stable address range plus a private header. The first two
 \\ words hold the logical length and maximum in words. Use 64 KiB units
 \\ so each protection change starts on a page boundary on every target.
-\\ A region has zero ticket capacity. Ordinary pools have at least 128.
+\\ The capacity of its pool is always zero.
 (define sys.region-size {usize --> usize}
   N -> (shl (wrap+ 1 (shr (wrap+ N 8191) 13)) 16))
 
@@ -213,21 +213,6 @@
 
 (define vm.publish {usize --> usize --> i32}
   P X -> (sys.store-release P X))
-
-(namespace sys.image-scope
-  (export image.with))
-
-\\ Lend a fresh zeroed, non-executable image only for the callback.
-(define image.with {usize --> ((span u8) --> i32) --> i32}
-  N Use ->
-    (if (or (= N 0) (> N 524288))
-        115
-        (let R (sys.mmap 0 N 3 34 -1 0)
-          (if (< R 0)
-              110
-              (let P (usize.bits-i64 R)
-                   Status (Use (sys.span P N))
-                (if (= (sys.munmap P N) 0) Status 113))))))
 
 (namespace sys.ffi
   (export ffi.open ffi.symbol ffi.close ffi.address ffi.call)

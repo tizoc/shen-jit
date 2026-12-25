@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (use shen0.expansion => macros)
-  (externals [layout words handle usize jump-table bit-and bit-or bit-xor closed constant cycle enum err hex into let-constant let-ok linux macos windows missing pre.discard
+  (externals [layout words handle usize jump-table bit-and bit-or bit-xor constant cycle enum err hex into let-constant let-ok linux macos windows missing pre.discard
               pre.failure pre.ok? pre.program pre.sequence-into pre.success put-byte shen.x.namespace shen0.machine skip source
               stack-bytes wrap* wrap+])
   (export shared-build basename read-source read-input hex-value resolve-source source-profile word-field)
@@ -367,7 +367,7 @@
 \\ Source units cannot add services or change the manifest's header.
 (define fragment
   [Site [Tag | _]] -> (error "~S: ~A belongs in the program manifest" (site Site) Tag)
-    where (element? Tag [pre.program source linux macos windows closed])
+    where (element? Tag [pre.program source linux macos windows])
   Pair -> Pair)
 
 (define read-unit
@@ -381,7 +381,7 @@
   Dir [[Site [pre.program | Roots]] | Rest] ->
     (let _ (unit-names Roots Site)
          Header (program-header Rest)
-         Rows (units (source-header (if (= Header []) Rest (tl Rest))) [] [])
+         Rows (units (if (= Header []) Rest (tl Rest)) [] [])
          Order (reverse (order Roots Rows [] [] Site))
       (append Header (mapcan (/. M (read-unit Dir (assoc M Rows))) Order)))
     where (cons? Roots)
@@ -504,7 +504,7 @@
   [Pair | Rest] Names Enums Forms -> (declarations Rest Names Enums [Pair | Forms]))
 
 (define resolve-source
-  Forms -> (modules.resolve (macros.expand-all (source-header Forms))))
+  Forms -> (modules.resolve (macros.expand-all Forms)))
 
 (define source-profile
   Forms -> (declarations (resolve-source Forms) [] [] []))

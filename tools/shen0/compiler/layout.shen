@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [sys.layout vm-memory words define-table layout layout.consume offset-of size-of words-of slice span subview])
+  (externals [sys.layout vm-memory words layout layout.consume offset-of size-of words-of slice span subview])
   (export prepare-layout)
 
 \\ Layout wrappers join the injected library. The rewritten application
@@ -57,7 +57,7 @@
   [offset-of Name Key | Path] Types -> (hd (layout-resolve [Name Key | Path] Types 0))
   [Op | _] _ -> (error "invalid layout query ~A" Op) where (element? Op [size-of words-of offset-of])
   [Kind F | _] _ -> (error "reserved layout query ~A" F)
-    where (and (element? Kind [define define-table]) (element? F [size-of words-of offset-of]))
+    where (and (= Kind define) (element? F [size-of words-of offset-of]))
   E Types -> (map (/. X (layout-expand X Types)) E) where (cons? E)
   E _ -> E)
 

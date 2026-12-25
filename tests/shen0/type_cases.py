@@ -177,44 +177,8 @@ def budget(root):
         check(root, code + definitions + main, reason)
 
 
-def headers(root):
-    header = "(closed result.t ok err)\n"
-    main = "(define main {i32 --> i32} N -> 42)"
-    check(root, header + main)
-    denied = b"invalid or duplicate closed declaration"
-    check(root, header + header + main, denied)
-    check(root, main + header, denied)
-
-    # Layout expansion removes the declaration, but must not make a
-    # subsequent header appear first. Check both platform front ends.
-    source, dest = root / "layout.shen", root / "image"
-    layout = "(layout pair (lo 4) (hi 4))\n"
-    for target in ("macos-arm64", "linux-arm64"):
-        mac = target == "macos-arm64"
-        args = ("macos.shen",) if mac else ("compile.shen", target)
-        platform = "(macos layout)\n" if mac else "(linux layout)\n"
-        body = main if mac else "(define main {i32 --> usize --> i32} N P -> 42)"
-        source.write_text(platform + header + layout + body)
-        host(NEW, *args, source, dest)
-        previous = dest.read_bytes()
-        source.write_text(platform + layout + header + body)
-        for command in ((*args, source, dest), ("analyze.shen", target, source)):
-            msg = host(NEW, *command, reject=denied)
-            assert f'["{source}" 3 '.encode() in msg, msg
-        assert dest.read_bytes() == previous
-
-    manifest = root / "app.program"
-    source.write_text(main)
-    row = '(source app "layout.shen")\n'
-    manifest.write_text("(pre.program app)\n" + header + row)
-    host(NEW, "macos.shen", "--program", manifest, dest)
-    manifest.write_text("(pre.program app)\n" + row + header)
-    host(NEW, "macos.shen", "--program", manifest, dest, reject=b"expected (source")
-
-
 def run():
     with TemporaryDirectory() as tmp:
-        headers(Path(tmp))
         joins(Path(tmp))
         operators(Path(tmp))
         templates(Path(tmp))

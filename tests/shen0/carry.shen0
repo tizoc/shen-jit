@@ -1,5 +1,3 @@
-(closed result.t ok err)
-
 (define carry {i32 --> (result.t (u64 * u64)) --> (result.t (u64 * u64))}
   0 R -> R
   N R -> (carry (i32.wrap- N 1) R))

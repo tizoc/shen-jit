@@ -20,9 +20,6 @@ compiler.
 ## Programs and entry points
 
 A file contains an optional platform header followed by declarations.
-For compatibility, `(closed result.t ok err)` may appear once at the
-start of a plain file or immediately after the platform header. It has
-no effect. If present, it must precede every declaration, including `layout`.
 
 A [namespace](README.md#guest-function-namespaces) owns its functions,
 tables, constants, enums, records and layouts. For example, in `(namespace math
@@ -512,22 +509,22 @@ to an initializer. The body is in tail position. The compiler expands
 
 ### Checked jump tables
 
-`define-table` declares a unary function with an integer argument.
-It accepts only an unlabelled signature without contract blocks.
-For labels or contracts, use `define` with a `jump-table` body.
-Use `(jump-table Selector Clauses...)` inside an expression to access
-other arguments and local bindings. The selector is evaluated once.
-Its type must be clear from the expression, as in a `let` initializer.
-Both forms require at least one keyed clause and a final unguarded
-`_ -> Body`. Each body follows the ordinary rules for `define`.
+`(jump-table Selector Clauses...)` dispatches on an integer. It is an
+expression, so its clauses can use the arguments and local bindings
+around it. The selector is evaluated once. Its type must be clear from
+the expression, as in a `let` initializer. A table requires at least one
+keyed clause and a final unguarded `_ -> Body`. Each body follows the
+ordinary rules for `define`.
 
 ```shen
 (enum op move const call call-value add sub mul)
-(define-table cost {usize --> usize}
-  #op.move -> 1
-  X -> 8 where (or (= X #op.call) (= X #op.call-value))
-  X -> 2 where (and (>= X #op.add) (<= X #op.mul))
-  _ -> 0)
+(define cost {usize --> usize}
+  Op ->
+    (jump-table Op
+      #op.move -> 1
+      X -> 8 where (or (= X #op.call) (= X #op.call-value))
+      X -> 2 where (and (>= X #op.add) (<= X #op.mul))
+      _ -> 0))
 
 (define charge {usize --> usize --> usize}
   Op Base ->
@@ -562,17 +559,9 @@ the index with one unsigned comparison, then jumps through signed
 directly to the default. Several slots may share a single body.
 Ordinary `define` and `cases` carry no such dispatch guarantee.
 
-For a hosted comparison on standard Shen, substitute the named
-literals and use ordinary Shen types. Expand `one-of` into equalities
-joined by `or` and `in-range` into the two comparisons joined by `and`.
-This macro preserves the resulting unary declaration's semantics.
-Run `python3 -B tests/shen0/table.py` to compare hosted
-results, inspect the offsets and exercise rejected declarations.
-
-```shen
-(defmacro table
-  [define-table | Rest] -> [define | Rest])
-```
+Run `python3 -B tests/shen0/table.py` to compare tables with an
+ordinary `define` on the host, inspect the offsets and exercise
+rejected tables.
 
 ## Storage, borrowing and checks
 
@@ -906,24 +895,22 @@ those writes.
 The [region service](lib/memory.shen0) borrows a stable, growing
 sequence of words. `(region.with Max Use)` reserves 1 to 2³³ words
 with an initially empty accessible prefix. It passes a scoped
-`(pool u8)` with zero ticket capacity to Use. Ordinary ticket pools
-have positive capacity. Neither service can access the other's storage.
-The callback returns i32. On return the whole mapping is released.
-Invalid sizes return 115, reservation failure 110, initial protection
-failure 111 and release failure 113.
+`(pool u8)` to Use. The callback returns i32. On return the whole
+mapping is released. Invalid sizes return 115, reservation failure 110,
+initial protection failure 111 and release failure 113.
 
 `(region.grow R N)` returns true when the accessible prefix is now N
-words. The operation permits equality. Shrink, overflow, exceeding Max,
-a ticket pool or a failed protection change returns false without
-publishing a new length. New words start at zero. The implementation
-reserves inaccessible anonymous pages and changes protection in 64 KiB
-units. Page accessibility does not guarantee physical residency.
+words. The operation permits equality. Shrink, overflow, exceeding Max
+or a failed protection change returns false without publishing a new
+length. New words start at zero. The implementation reserves
+inaccessible anonymous pages and changes protection in 64 KiB units.
+Page accessibility does not guarantee physical residency.
 
 `(region.use R Use)` lends a writable `(span usize)` of exactly the
-current length and returns the callback's i32 result, or 115 for a
-ticket pool. Nested growth preserves the original address and length
-of every outstanding span. A later loan sees the extended prefix.
-Overlapping loans alias. There is no shrink, discard or reset operation.
+current length and returns the callback's i32 result. Nested growth
+preserves the original address and length of every outstanding span.
+A later loan sees the extended prefix. Overlapping loans alias. There
+is no shrink, discard or reset operation.
 
 `(region.arena N Use)` lends a fresh `(arena u8)` for the callback
 and releases the entire reservation on return. As with `arena.with`,
@@ -933,21 +920,6 @@ to a 64 KiB boundary followed by a protected 64 KiB guard. The arena
 enforces N exactly. No region handle or word loan exposes its metadata.
 The service uses the status codes of `region.with`. Include the
 `arena` service to allocate from the arena.
-
-The optional [arena-seal service](lib/arena.shen0) converts a
-fixed allocation into a sealed buffer. `(arena.seal A H N)` requires
-a live `arena.alloc` handle in A and N no greater than its byte length.
-It returns 0 and publishes the first N bytes, including any zero-filled
-bytes, through `(buffer.sealed A H)`. An empty prefix is valid. Every
-alias sees the new length and loses write access permanently. No storage
-is copied or reclaimed. An invalid handle, wrong kind, repeated seal or
-oversized prefix returns -1 without changing the allocation. Existing
-growable buffers still use `buffer.seal`.
-
-The handle now denotes a buffer. Operations requiring a fixed allocation,
-including `arena.get-le32` and `intern.copy-record`, fail even for in-range
-offsets. Use `read-le32` on the slice returned by `buffer.sealed` for
-checked word reads.
 
 Some services take scoped capabilities such as `(arena u8)` and
 `(pool u8)`. Treat a handle as meaningful only within its owning
@@ -1093,8 +1065,7 @@ combined. Static writable storage has its own 256 KiB limit. These
 limits do not bound the size of runtime mappings. An over-budget
 compile leaves the output untouched. Guest writers take a caller-supplied
 buffer large enough for the complete file, including headers, alignment
-and any initialized data. The `image.with` scratch service lends at
-most 512 KiB for the entire buffer. Check `elf.size` or `macho.size` first.
+and any initialized data. Check `elf.size` or `macho.size` first.
 
 The Windows x64 target is `windows-x86-64`. Ordinary programs receive
 the argument count, including the executable. A `(windows args)`

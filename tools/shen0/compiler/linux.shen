@@ -1,10 +1,10 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [address c-import arena arena-seal args array-view atomic blocks branches bulk buffer buffer-in file-exact callbacks chunks clone decimal
+  (externals [address c-import arena args array-view atomic branches bulk buffer buffer-in file-exact callbacks chunks clone decimal
               elf-writer encoder encoder-memory fetch file-in file-out file-scope file-table files first
-              fn-i32 functions hashes i32 i64 image image-buffer indirect install intern-output
+              fn-i32 functions i32 i64 image indirect install
               io jit kernel kernel-arg layout linux windows machine macho-writer vm-memory main pair paths pool region
-              pool-base process safe save-word second signals skip slice span stdio store sys
+              process safe save-word second signals skip slice span stdio store sys
               ffi ffi.callback raw-workers raw-linux sys.kernel sys.thread sys.set-thread sys.ccall sys.dlopen sys.dlsym sys.dlclose
               sys.increment sys.store-release sys.acquire sys.address sys.arena sys.aux sys.barrier sys.base sys.boot
               sys.capacity sys.cache-info sys.clean sys.clock sys.clone sys.close sys.code sys.copy-words sys.exchange
@@ -192,7 +192,6 @@
      [vm-memory unsafe [region] ["memory" "sys.vm-memory"]]
      [ffi unsafe [paths] ["memory" "sys.ffi"]]
      [image internal [] "image"]
-     [image-buffer safe [] ["memory" "sys.image-scope"]]
      [elf-writer safe [image] "write-elf"]
      [macho-writer safe [image] "write-macho"]
      [branches safe [] "branch"]
@@ -203,11 +202,8 @@
      [decimal safe [] ["decimal" "sys.decimal"]]
      [words safe [] ["memory" "sys.words"]]
      [buffer safe [arena] ["arena" "sys.buffer"]]
-     [arena-seal safe [buffer] ["arena" "sys.arena-seal"]]
      [buffer-in safe [io buffer] ["arena" "sys.buffer-input"]]
-     [file-exact safe [buffer-in] ["files" "sys.file-exact"]]
-     [intern safe [arena] ["intern" "sys.intern"]]
-     [intern-output safe [intern io] ["intern" "sys.intern-output"]]])
+     [file-exact safe [buffer-in] ["files" "sys.file-exact"]]])
 
 (define file-services
   Scope ->
@@ -235,9 +231,7 @@
     (let Arm (= Machine 183)
       (append (portable-services Arm)
               (file-services file-scope)
-              [[pool-base internal [] ["linux-workers" "sys.pool"]]
-               [hashes safe [] ["intern" "sys.hashes"]]
-               [paths internal [io] ["io" "sys.path"]]
+              [[paths internal [io] ["io" "sys.path"]]
                [input safe [stdio] ["io" "sys.input"]]
                [args safe [] ["io" "sys.arguments"] ["linux" "sys.args"]]
                [file-scope internal [paths] ["linux-files" "sys.fd-open"] ["files" "sys.file-scope"]]
@@ -248,8 +242,6 @@
                [raw-linux unsafe [args signals] ["linux" "sys.kernel"]]
                [raw-workers unsafe [raw-linux] ["linux-workers" "sys.raw-workers"]]
                [workers safe [] ["linux-workers" "sys.workers"]]
-               [pool unsafe [pool-base] ["linux-workers" "sys.tickets"]]
-               [blocks safe [pool-base] ["linux-workers" "sys.blocks"]]
                [jit unsafe [encoder] (if Arm ["linux-code" "sys.arm"] ["linux-code" "sys.x86"]) ["linux-code" "sys.code"]]]))
     where (element? Machine [183 62])
   Machine -> (error "unsupported Linux machine ~A" Machine))

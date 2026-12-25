@@ -122,28 +122,6 @@ def run():
         source.write_text(header + ENCODER + f"(define main {signature} -> (i32.bits-u32 (relocation.kind 1)))")
         host(NEW, *args, source, image, reject=b"type error")
 
-        # Cross the 6/8 and 12/16 growth thresholds, then look up the original key.
-        inserts = " ".join(f'(intern.bytes A (bytes "key{i}"))' for i in range(1, 13))
-        source.write_text(f"""({system} intern-output)
-(define rehash {{(arena u8) --> i32}}
-  A ->
-    (let First (intern.bytes A (bytes "key0"))
-         _ (do {inserts})
-         Again (intern.bytes A (bytes "key0"))
-         Row (arena.alloc A 20)
-         Out (stack-bytes 21)
-      (if (and (> First 0) (= First Again) (= (intern.count A) 13)
-               (= (arena.put-le32x5 A Row 0 1 2 3 4 42) 0)
-               (= (intern.copy-record A Row 0 Out 1 20) 42)
-               (= (intern.copy-record A Row 0 Out 2 20) -1))
-          (intern.write-all 1 A Again)
-          1)))
-(define main {signature} -> (arena.with (usize.of 4096) (fn rehash)))
-""")
-        host(NEW, *args, source, image)
-        exe = launch(root, "rehash", image.read_bytes())
-        assert subprocess.check_output([exe], timeout=10) == b"key0"
-
 
 if __name__ == "__main__":
     run()

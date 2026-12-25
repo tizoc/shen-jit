@@ -371,8 +371,7 @@ def register_calls(root):
 def leaves(root):
     # 65535 fits the direct tag projection. 65536 requires the full body.
     source = root / "leaves.shen"
-    source.write_text("""(closed result.t ok err)
-(define between {i32 --> i32 --> i32 --> boolean}
+    source.write_text("""(define between {i32 --> i32 --> i32 --> boolean}
   X Lo Hi -> (if (< X Lo) false (<= X Hi)))
 
 (define lim {(result.t (i32 * usize)) --> usize}

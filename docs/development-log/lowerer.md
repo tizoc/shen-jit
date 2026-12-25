@@ -1402,3 +1402,29 @@ that the collector does not look at.
 The layout of the converted records is the same. The macOS ARM64 launcher
 has 188 bytes less code, 317,784 to 317,596, and all 12 stripped builders
 and runners keep their sizes, which are rounded to pages.
+
+## Unused Shen/0 forms and services removed (2026-12-25, macOS arm64)
+
+A survey looked for parts of Shen/0 that neither the runtime nor general
+programs need. Only tests used these:
+
+- `(closed result.t ok err)`, a header without effect, kept for
+  compatibility though Shen/0 had not been released.
+- `define-table`, a unary function around a table. `define` with
+  `jump-table` does the same, and takes labels and contracts.
+- The `hashes`, `intern`, `intern-output`, `pool`, `blocks`, `arena-seal`
+  and `image-buffer` services, with `arena.put-le32x5`, which wrote the
+  records that `intern.copy-record` read. The runtime has its own XXH3 and
+  XXH64, and its own symbol table.
+
+`into`, `let-ok`, contracts beyond `one-of` and `arena-record` stay, though
+the runtime does not use all of them: together they are about 280 lines of
+the compiler, and they are what general programs would come for. So do the
+`process`, `input`, `workers` and `callbacks` services.
+
+`region` still takes a `(pool u8)`, whose second word was the capacity of a
+ticket pool and is now always zero.
+
+All 12 images, builders and runners for macOS arm64, Linux arm64 and
+x86-64, dynamic and static, and Windows x86-64, are the same as before,
+byte for byte with the same source ID.

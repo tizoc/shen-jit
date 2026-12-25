@@ -68,28 +68,6 @@ ARENA = """
            5))
 """
 
-POOLS = """
-(linux region blocks pool)
-(define callback {(span u8) --> i32} B -> 42)
-(define words {(span usize) --> i32} W -> 1)
-(define ticket {(pool u8) --> i32}
-  P -> (if (and (= (region.grow P 1) false)
-                (= (region.use P (fn words)) 115))
-           (linux.with-block P (fn callback))
-           2))
-(define reserved {(pool u8) --> i32}
-  R -> (if (and (= (linux.with-block R (fn callback)) -1)
-                (= (linux.calloc R 1 1 1) 0)
-                (= (linux.size R 0) 0)
-                (= (linux.release R 65536) -1)
-                (= (linux.block-get R 0 0) -1)
-                (= (linux.block-put R 0 0 4) -1)
-                (= (linux.resize R 0 2) -1))
-           (linux.with-pool (usize.of 128) (fn ticket))
-           3))
-(define main {i32 --> usize --> i32} _ _ -> (region.with (usize.of 1) (fn reserved)))
-"""
-
 
 def run():
     system = NATIVE.split("-")[0]
@@ -125,9 +103,6 @@ def run():
             host(NEW, *args, src, dest, reject=error)
 
         if not mac:
-            src.write_text(POOLS)
-            host(NEW, "compile.shen", "--unsafe", NATIVE, src, dest)
-            execute(launch(root, "pools", dest.read_bytes()), 42)
             src.write_text("""(linux region workers)
 (define probe {(pool u8) --> i32} R -> 0)
 (define worker {i32 --> i32} N -> (region.with (usize.of 42) (fn probe)))

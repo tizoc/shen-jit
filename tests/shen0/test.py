@@ -205,7 +205,7 @@ def library_pruning(root):
         src.write_text(f"({system} arena)\n" + main)
         host(NEW, *args, src, dest)
         expected = dest.read_bytes()
-        src.write_text(f"({system} arena buffer intern)\n" + main)
+        src.write_text(f"({system} arena buffer)\n" + main)
         host(NEW, *args, src, dest)
         assert dest.read_bytes() == expected, target
 

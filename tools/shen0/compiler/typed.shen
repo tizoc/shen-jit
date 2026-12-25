@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [handle sys.layout define-table jump-table record arena arena-record arena-words stack-record ref at bytes closed err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
+  (externals [handle sys.layout jump-table record arena arena-record arena-words stack-record ref at bytes err ffi.callback fl* fl+ fl- fl/ fl< fl> float hex i16 i32
               i64 i8 inc into let-constant let-ok main ok pre.array pre.bind pre.destination pre.discard pre.failure pre.get
               pre.invoke pre.ok? pre.put pre.record pre.sequence-into pre.success put-byte
               put-i32 put-usize read-le16 read-le32 read-le64 read-only result.t borrows requires ensures one-of nonzero static sequence
@@ -80,10 +80,6 @@
   -> [[slice u8] --> [pre.destination u8]])
 
 (define decl
-  Site [define-table | Rest] Vs ->
-    (let Plan (trap-error (table-plan Rest)
-                 (/. E (error "~S: ~A" (site Site) (error-to-string E))))
-      (append (decl Site (table-form Rest) Vs) [Plan]))
   Site [define F { | Rest] Vs ->
     (let Header (trap-error (signature-labels F Rest 1 [] [] Site)
                   (/. E (error "~S: ~A" (site Site) (error-to-string E))))
@@ -315,8 +311,6 @@
 
 \\ This entry also accepts located forms supplied by a hosted tool.
 (define collect
-  [[Site [closed | _]] | _] _ _ _ _ _ ->
-    (error "~S: invalid or duplicate closed declaration" (site Site))
   [] Defs Records Arrays _ Values ->
     [(check-producers (reverse Defs)) (reverse Records) (reverse Arrays) Values]
   [[Site [sys.layout T | Fields]] | Rest] Ds Rs As Seen Vs ->
@@ -343,18 +337,6 @@
     (let D (decl Site Form Vs)
          F (hd D)
       (collect Rest [D | Ds] Rs As (claim-names [F] Site Seen) Vs)))
-
-\\ The only closed sum is part of the language on every target.
-\\ Consume its historical header before layout expansion can hide a
-\\ preceding declaration. Any closed form left for collect is invalid.
-(define source-header
-  [[_ [closed result.t ok err]] | Forms] -> (no-header Forms)
-  Forms -> (no-header Forms))
-
-(define no-header
-  [[Site [closed | _]] | _] ->
-    (error "~S: invalid or duplicate closed declaration" (site Site))
-  Forms -> Forms)
 
 (define typed
   Forms ->

@@ -275,9 +275,8 @@ Higher-order helpers specialize at compile time, whether passing `(add Total)` t
 function `(fn dec)` to a loop ([`specialize.shen0`](../tools/shen0/examples/specialize.shen0)), so
 abstraction carries no heap closure or indirect call.
 
-For dense integer dispatch, `jump-table` and `define-table` accept `one-of` and `in-range` guards,
-check at compile time that keys are disjoint and dense enough, and emit one range-checked native
-jump table:
+For dense integer dispatch, `jump-table` accepts `one-of` and `in-range` guards, checks at compile
+time that keys are disjoint and dense enough, and emits one range-checked native jump table:
 
 ```shen
 (enum op move const call call-value add sub mul)

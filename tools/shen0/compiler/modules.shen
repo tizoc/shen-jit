@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [record borrows requires ensures c-export namespace export import define-table main pre.record pre.bind fn-i32 constant enum
+  (externals [record borrows requires ensures c-export namespace export import main pre.record pre.bind fn-i32 constant enum
               layout words handle size-of words-of offset-of make base subview ref stack-record arena-record])
   (export modules.resolve modules.nested)
 
@@ -93,7 +93,7 @@
          Full (if (and (= F main) (= Op define)) main (member M F))
          Register (/. X Y (modules.register Site M F Public Names Local X Y))
       (modules.bind Op Args F Full Register))
-    where (element? Op [define define-table subview constant enum record layout])
+    where (element? Op [define subview constant enum record layout])
   _ _ _ _ _ -> [])
 
 (define modules.register
@@ -202,8 +202,7 @@
 \\ field paths and ordinary symbols never inherit the namespace.
 (define modules.rewrite
   [c-export Name F] Resolve _ -> [c-export Name (Resolve F)]
-  [Op F | Body] Resolve _ -> [Op (Resolve F) | (modules.args Body Resolve)]
-    where (element? Op [define define-table])
+  [define F | Body] Resolve _ -> [define (Resolve F) | (modules.args Body Resolve)]
   [subview F Kind G] Resolve _ -> [subview (Resolve F) Kind (Resolve G)]
   [pre.record O | Fields] Resolve _ ->
     [pre.record O | (map (/. X (modules.field X Resolve)) Fields)]

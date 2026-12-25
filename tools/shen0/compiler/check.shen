@@ -569,12 +569,6 @@
          Index [binary Width sub [local T X] (constant T Lo)]
       [dispatch Index Last Rows Body]))
 
-(define dispatch-body
-  [[dispatch T Lo Last Rows]] [F [X] Body] ->
-    [F [X] (dispatch-expression T X Lo Last Rows Body)]
-  [[dispatch | _]] _ -> (error "expected unary table body")
-  _ D -> D)
-
 \\ Equal expressions can occur at different offsets. The dictionary
 \\ groups equal trees, but only the very same node owns a location.
 (set *trap-sites* [])
@@ -655,7 +649,7 @@
          _ (track-sites Trace F Site Form)
       (trap-error
         (let Input (normal Sig Form Trace)
-          (dispatch-body Info (check-function [F N Sig Site Input | Info] Ctx)))
+          (check-function [F N Sig Site Input | Info] Ctx))
         (/. Error (error "~S: type error in ~A: ~A" (blame Site Form Trace) F (error-to-string Error))))))
 
 (define check-with

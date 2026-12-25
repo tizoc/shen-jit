@@ -45,12 +45,6 @@
           (error "sparse table (at least half the slots must have keys)")
           [Lo Last (difference (table-range Lo Hi) Seen)])))
 
-(define table-plan
-  [_ { | Rest] -> (error "define-table does not accept labels or contracts, use define with jump-table")
-    where (or (element? : Rest) (element? { Rest))
-  [_ { T --> _ } | Body] -> (table-groups T Body) where (element? T (integers))
-  _ -> (error "define-table requires a single integer argument"))
-
 (define table-groups
   T Body ->
     (let Rows (table-rows T Body)
@@ -67,12 +61,4 @@
   [one-of X | Keys] -> [or | (map (/. K [= X K]) Keys)]
   [in-range X Lo Hi] -> [and [<= Lo X] [<= X Hi]]
   [or | Guards] -> [or | (map (function table-test) Guards)]
-  G -> G)
-
-(define table-tests
-  [X Arrow E where G | More] -> [X Arrow E where (table-test G) | (table-tests More)]
-  [K Arrow E | More] -> [K Arrow E | (table-tests More)]
-  [] -> [])
-
-(define table-form
-  [F { T --> U } | Body] -> [define F { T --> U } | (table-tests Body)]))
+  G -> G))

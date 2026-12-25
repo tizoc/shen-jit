@@ -1,4 +1,4 @@
-(linux signals callbacks workers pool files jit decimal hashes)
+(linux signals callbacks workers files jit decimal)
 
 (pre.record current (ticket i32 0))
 
@@ -50,20 +50,11 @@
 (define answer {(span u8) --> usize}
   B -> (linux.return-u8 B 42))
 
-(define storage {(pool u8) --> i32}
-  P -> (let T (linux.calloc P 1 8 8)
-         (if (= (linux.block-put P T 7 42) 0)
-             (do (linux.release P T) (linux.block-get P T 7))
-             90)))
-
 (define check-number {(result.t (i32 * u64)) --> i32}
   (:err _) -> 91
   (:ok V) -> (let B (stack-bytes 32)
                (if (= (linux.format V B) 4)
-                   (let Text (read-only B)
-                     (if (= (linux.xxh3 Text) (linux.xxh64 Text))
-                         92
-                         (linux.write-all 1 Text)))
+                   (linux.write-all 1 (read-only B))
                    93)))
 
 (define sample {i32 --> i32}
@@ -83,11 +74,9 @@
 
 (define exercise {usize --> i32}
   Page -> (if (= (profile-workers Page) 0)
-              (if (= (linux.with-pool Page (fn storage)) -1)
-                  (if (= (linux.jit Page (fn answer)) 42)
-                      (check-number (linux.decimal (bytes "4.2") 1))
-                      94)
-                  95)
+              (if (= (linux.jit Page (fn answer)) 42)
+                  (check-number (linux.decimal (bytes "4.2") 1))
+                  94)
               96))
 
 (define wait-byte {(span u8) --> i32}

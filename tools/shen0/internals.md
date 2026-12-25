@@ -344,8 +344,7 @@ need the usual extension after arithmetic.
 
 For [checked jump tables](spec.md#checked-jump-tables), follow
 [table.shen](compiler/table.shen) from clause keys to disjoint groups.
-Both unary `define-table` and inline `jump-table` use this grammar,
-including `one-of` and inclusive `in-range`. For inline dispatch
+The grammar includes `one-of` and inclusive `in-range`.
 [compose.shen](compiler/compose.shen) binds the selector once, then
 [check.shen](compiler/check.shen) checks the keys against its type.
 The ordinary checker sees equivalent branches. `lower-table`

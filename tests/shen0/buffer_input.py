@@ -36,44 +36,6 @@ CHECK = """
 """
 
 
-SEAL = """
-(define check {(arena u8) --> i32}
-  A ->
-    (let H (arena.alloc A 24)
-         Alias H
-         Full (arena.alloc A 20)
-         Empty (arena.alloc A 1)
-         B (buffer.new A)
-         Used (arena.used A)
-      (if (and (= (arena.seal A 0 0) -1)
-               (= (arena.seal A B 0) -1)
-               (= (arena.seal A H 25) -1)
-               (= (arena.seal A H (usize.of-halves 4294967295 4294967295)) -1)
-               (= (arena.length A H) 24)
-               (= (arena.put-le32 A H 0 42) 0)
-               (= (arena.seal A Full 20) 0)
-               (= (arena.seal A Alias 3) 0)
-               (= (arena.seal A Empty 0) 0))
-          (let View (buffer.sealed A H)
-            (if (and (= (arena.used A) Used)
-                     (= (arena.length A Alias) 3)
-                     (= (length View) 3)
-                     (= (length (buffer.sealed A Empty)) 0)
-                     (= (arena.put A Empty 0 1) -1)
-                     (= (arena.put A Alias 0 1) -1)
-                     (= (arena.put-le32 A Full 0 1) -1)
-                     (= (arena.put-le32x5 A Full 0 1 2 3 4 5) -1)
-                     (= (read-le32 (buffer.sealed A Full) 0) 0)
-                     (= (buffer.push A H 1) -1)
-                     (= (buffer.clear A Alias) -1)
-                     (= (arena.seal A H 0) -1)
-                     (= (arena.get A H 3) -1)
-                     (= (read-le16 View 0) 42))
-                42 2))
-          1)))
-"""
-
-
 def run():
     system = NATIVE.split("-")[0]
     mac = system == "macos"
@@ -84,12 +46,6 @@ def run():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         src, dest = root / "check.shen", root / "image"
-        src.write_text(f"({system} arena-seal)\n{SEAL}\n{main}")
-        host(NEW, *args, src, dest)
-        sealed = launch(root, "sealed", dest.read_bytes())
-        result = subprocess.run([sealed], capture_output=True, timeout=10)
-        assert (result.returncode, result.stdout, result.stderr) == (42, b"", b""), result
-
         for limit in (0, 65537):
             body = CHECK.replace("SYSTEM", system).replace("LIMIT", str(limit))
             src.write_text(f"({system} buffer-in stream)\n{body}\n{main}")

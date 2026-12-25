@@ -137,7 +137,6 @@ def named(root):
         ("(constant k (wrap+ 1 2))", b"exact integer"),
         ("(constant X 1)", b"invalid constant name"),
         ("(constant #x 1)", b"invalid constant name"),
-        ("(closed result.t ok err)", b"invalid or duplicate closed"),
     ]:
         reject(names + declaration + "\n" + body, reason)
     for clause, reason in [("#k -> 1", b"unsupported literal pattern"),

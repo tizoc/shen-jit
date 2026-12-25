@@ -1,10 +1,10 @@
 (namespace sys.arena
   (export arena.with arena.used sys.room sys.take sys.descriptor sys.lookup sys.expect sys.payload
           sys.len sys.extra sys.add-slot arena.alloc arena.length arena.get arena.put arena.put-le32
-          arena.get-le32 arena.put-le32x5 sys.copy-bytes arena.copy arena.copy-into))
+          arena.get-le32 sys.copy-bytes arena.copy arena.copy-into))
 
 \\ One zero-filled mapping per callback. Words at 0 and 8 track the
-\\ next payload byte and handle count. The interner owns words 16..32.
+\\ next payload byte and handle count. The rest of the 40-byte header is spare.
 \\ Payloads advance upwards, 32-byte descriptors downwards. A handle
 \\ is a one-based index local to this arena. Zero denotes failure.
 (define arena.with {usize --> ((arena u8) --> i32) --> i32}
@@ -37,8 +37,8 @@
          _ (sys.save Base (wrap+ I (shl Words 3)))
       (wrap+ Base I)))
 
-\\ Descriptor fields are kind (1 allocation, 2 buffer, 3 string, 4 sealed buffer),
-\\ payload address, byte length and auxiliary word (capacity or hash).
+\\ Descriptor fields are kind (1 allocation, 2 buffer, 4 sealed buffer),
+\\ payload address, byte length and auxiliary word (capacity).
 (define sys.descriptor {(arena u8) --> usize --> usize}
   A H -> (wrap+ (sys.origin A) (wrap- (sys.limit A) (shl H 5))))
 
@@ -123,23 +123,6 @@
           (let N (sys.len D)
             (if (and (<= I N) (<= 4 (wrap- N I)))
                 (sys.acquire (wrap+ (sys.payload D) I))
-                -1)))))
-
-\\ Validate the entire range before writing any of the five words.
-(define arena.put-le32x5 {(arena u8) --> usize --> usize --> i32 --> i32 --> i32 --> i32 --> i32 --> i32}
-  A H I X0 X1 X2 X3 X4 ->
-    (let D (sys.expect A H 1)
-      (if (or (= D 0) (> (bit-and I 3) 0))
-          -1
-          (let N (sys.len D)
-            (if (and (<= I N) (<= 20 (wrap- N I)))
-                (let P (wrap+ (sys.payload D) I)
-                     _ (sys.release P X0)
-                     _ (sys.release (wrap+ P 4) X1)
-                     _ (sys.release (wrap+ P 8) X2)
-                     _ (sys.release (wrap+ P 12) X3)
-                     _ (sys.release (wrap+ P 16) X4)
-                  0)
                 -1)))))
 
 (define sys.copy-bytes {(slice u8) --> (span u8) --> usize --> i32}
@@ -274,21 +257,6 @@
 (define buffer.sealed {A : (arena u8) --> usize --> (slice u8)} {borrows A}
   A H -> (let D (sys.expect A H 4)
            (if (= D 0) (bytes "") (read-only (sys.span (sys.payload D) (sys.len D))))))
-
-(namespace sys.arena-seal
-  (export arena.seal)
-  (import (sys.arena sys.expect sys.len)))
-
-\\ Publish a prefix of a fixed allocation as a sealed buffer.
-\\ Only kind 1 has fixed, zero-initialized storage with no borrowed
-\\ views. Set the final length before changing the kind. All aliases
-\\ then fail the kind checks for fixed stores and buffer mutation.
-(define arena.seal {(arena u8) --> usize --> usize --> i32}
-  A H N ->
-    (let D (sys.expect A H 1)
-      (if (and (> D 0) (<= N (sys.len D)))
-          (do (sys.save (wrap+ D 16) N) (sys.save D 4))
-          -1)))
 
 (namespace sys.buffer-input
   (export buffer.read)

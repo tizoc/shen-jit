@@ -112,7 +112,7 @@ def run():
             assert bytes(src) in host(NEW, *args, reject=reason)
 
         src.write_text("""(namespace local (export answer)
-  (define-table check {i32 --> i32} 0 -> 42 _ -> 0)
+  (define check {i32 --> i32} N -> (jump-table N 0 -> 42 _ -> 0))
   (define answer {i32 --> i32} N -> (check N)))
 (define main {i32 --> i32} N -> (local.answer 0))""")
         host(NEW, *args)
