@@ -221,8 +221,9 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
   (such as `(+ I 1)` under `I < (length Bytes)` or `(- (length Bytes) I)` under
   `I <= (length Bytes)`). A trap ends the process with a signal and no message, so input that can
   legitimately be too large needs its own check ([an example](#shared-libraries)). `(at View I)`
-  requires a compile-time bounds proof from enclosing guards, and `(quot N K)` / `(rem N K)` require
-  a nonzero literal divisor and proof that signed division cannot overflow.
+  requires a compile-time bounds proof from enclosing guards. Unsigned `quot` and `rem` accept
+  a divisor guarded against zero, as in `(if (= D 0) 0 (quot N D))`. Signed division needs
+  a nonzero literal divisor and proof that the quotient fits.
 - **Proof-checked SMT elimination.** Passing `--smt` asks Shen/JIT's own SMT solver
   ([Integer formulas](smt.md)) to prove additional bounds and overflow checks during lowering. For
   example, under `--smt` both overflow checks in `offset` below are proved unreachable and dropped:

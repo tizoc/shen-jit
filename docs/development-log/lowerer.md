@@ -1161,3 +1161,14 @@ arguments at calls. A guard on one candidate failed to justify access
 through a choice of two different views, as required. Passing the same
 view twice preserved its bounds. Static loans survive a scratch scope
 without claiming that two different static arrays are disjoint.
+
+## Guard unsigned divisors in Shen/0 (2026-12-25)
+
+An immutable binding can supply a divisor after a guard excludes zero.
+Use the direct proof function with a distinct nonzero goal. Reusing the
+length fact would also allow an unchecked increment at the largest
+unsigned value. Exercise all five unsigned types with high-bit operands,
+aliases and rebinding. Leave signed division restricted because a
+nonzero divisor alone does not exclude minimum divided by minus one.
+For a failed access, consult the facts on the error path to distinguish
+a missing guard from a guard on another range.

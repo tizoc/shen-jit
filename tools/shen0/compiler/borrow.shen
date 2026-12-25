@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (import struct defstruct)
   (use shen-jit)
-  (externals [borrows dispatch ref add arena argument array-view at binary bound branch byte bytes eq fixed fl< fl>
+  (externals [borrows nonzero dispatch ref add arena argument array-view at binary bound branch byte bytes eq fixed fl< fl>
               forward ge gt i32 image into le literal local lt pair pool put-byte put-i32 put-usize
               read-only result.t scratch separate seq size skip sle slice slt span static sys
               sys.expect sys.len sys.payload sys.span tagged u8 usize variant whole wide])
@@ -253,7 +253,23 @@
   [] Env _ -> Env
   [[Truth P] | Rest] Env Ds -> (facts Rest (fact P Truth Env Ds) Ds))
 
+\\ Nonzero evidence is distinct from a length bound. Only immutable
+\\ locals and aliases share this key. Negation lowers to equality with false.
+(define excludes-zero?
+  eq false -> true
+  gt true -> true
+  le false -> true
+  _ _ -> false)
+
 (define fact
+  [binary boolean eq P [literal 0]] Truth Env Ds -> (fact P (not Truth) Env Ds)
+  [binary T Op [local T X] Zero] Truth Env _ ->
+    [[nonzero (key (assoc X Env))] | Env]
+    where (and (excludes-zero? Op Truth) (element? Zero [[literal 0] [wide 0 0]])
+               (element? T (integers)) (not (signed? T)))
+  [binary T Op Zero [local T X]] Truth Env Ds ->
+    (fact [binary T (if (= Op lt) gt eq) [local T X] Zero] Truth Env Ds)
+    where (and (element? Op [lt eq]) (element? Zero [[literal 0] [wide 0 0]]))
   [binary usize Op I [size B]] Truth Env Ds ->
     (let Index (identity I Env)
          Range (extent (loan B Env Ds))
@@ -278,10 +294,17 @@
 (define direct-proof?
   [at Key Range] Env -> (or (fixed-index? Key Range) (element? [[] Key Range] Env))
   [add Key] Env -> (room? Key Env)
+  [nonzero Key] Env -> (element? [nonzero Key] Env)
   _ _ -> false)
 
 (define proved?
   Goal Env Ctx -> ((program.proofs (checker.program Ctx)) Goal Env))
+
+(define safe-divisor?
+  [literal N] _ _ -> (not (= N 0))
+  [wide H L] _ _ -> (not (= [H L] [0 0]))
+  [local T X] Env Ctx -> (proved? [nonzero (key (assoc X Env))] Env Ctx)
+  _ _ _ -> false)
 
 (define checked-index
   T B I Env Ctx ->
@@ -290,8 +313,11 @@
          Range (extent (loan B Env (checker.definitions Ctx)))
       (if (proved? [at Key Range] Env Ctx)
           Index
-          (error "unproved ~A access ~S, need (usize.< index (length view)) for this same index and view"
-                 (if (= T u8) byte T) (active (checker.trace Ctx))))))
+          (error "unproved ~A access ~S, ~A"
+                 (if (= T u8) byte T) (active (checker.trace Ctx))
+                 (if (and (room? Key Env) (not (element? [[] Key Range] Env)))
+                     "this index is guarded for another range, check the length of this view"
+                     "need (usize.< index (length view)) for this same index and view")))))
 
 (define increment
   I Env Ctx ->

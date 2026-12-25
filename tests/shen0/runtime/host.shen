@@ -83,6 +83,8 @@
 
 (host-check.proofs "(define get {(slice u8) --> usize --> u8}
                       B I -> (if (< I (length B)) (at B I) 0))" "unproved byte access")
+(host-check.proofs "(define divide {usize --> usize --> usize}
+                      N D -> (if (= D 0) 0 (quot N D)))" "unproved divisor")
 (host-check.proofs "(define next {(slice u8) --> usize --> usize}
                       B I -> (if (< I (length B)) (usize.inc I) I))" "unproved usize.inc")
 

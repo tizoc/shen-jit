@@ -35,7 +35,7 @@
 (define need
   T E Env Ctx -> (expect T (expr E T Env Ctx)))
 
-\\ Until guards can prove safety, require literal evidence for partial operations.
+\\ Signed division also needs evidence against minimum divided by -1.
 (define negatable?
   T A -> (and (shen-jit.fixnum? A)
               (or (= (bits T) 64) (fits? T (- 0 A)))))
@@ -45,7 +45,7 @@
     where (and (element? Op (shifts)) (not (= T word.t))
                (not (and (shen-jit.fixnum? B) (>= B 0) (< B (bits T)))))
   Op T A B -> (error "unproved divisor for ~A.~A, need a nonzero literal and proof that the quotient fits" T Op)
-    where (and (element? Op [quot rem])
+    where (and (element? Op [quot rem]) (signed? T)
                (or (not (shen-jit.fixnum? B)) (= B 0)
                    (and (= B -1) (not (negatable? T A)))))
   _ _ _ _ -> true)
@@ -72,6 +72,11 @@
   [F | _] _ _ _ -> (error "invalid operands for ~A" F))
 
 (define combine
+  Op T R A B Env Ctx ->
+    (if (safe-divisor? B Env Ctx)
+        [R [binary T Op A B]]
+        (error "unproved divisor for ~A.~A, guard the divisor against zero" T Op))
+    where (and (element? Op [quot rem]) (not (signed? T)))
   bor u32 _ A B _ _ -> [u32 (u32-or A B)]
   Op word.t boolean A B _ _ -> [boolean [binary i64 (if (= Op slt) lt le) A B]]
     where (element? Op [slt sle])

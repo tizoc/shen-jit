@@ -73,6 +73,34 @@ def operators(root):
     check(root, main + "(do (shr 1 N) 0))", b"ambiguous shr,")
 
 
+def divisors(root):
+    # Keep division under the guard even when the divisor's top bit is set.
+    defs, calls = [], []
+    for t in ("u8", "u16", "u32", "u64", "usize"):
+        high = {"u8": "128", "u16": "32768", "u32": "2147483648"}.get(
+            t, f"({t}.of-halves 2147483648 0)")
+        defs.append(f"""(define divide-{t} {{{t} --> {t} --> boolean}}
+  N D -> (if (= D 0) true
+           (let Alias D (and (= (quot N Alias) 1) (= ({t}.rem N D) 1)))))""")
+        calls.append(f"(divide-{t} (wrap+ {high} 1) {high})")
+        calls.append(f"(divide-{t} 9 0)")
+    check(root, "\n".join(defs) + "\n(define main {i32 --> i32} N -> (if (and "
+          + " ".join(calls) + ") 42 0))")
+
+    def program(body, t="usize"):
+        return f"""(define division {{{t} --> {t} --> {t}}} X D -> {body})
+(define main {{i32 --> i32}} N -> (if (= (division 84 2) 42) 42 0))"""
+
+    for guard in ("(not (= D 0))", "(> D 0)", "(< 0 D)"):
+        check(root, program(f"(if {guard} (quot X D) 0)"))
+    for body in ("(quot X D)", "(if (= D 0) (rem X D) 0)",
+                 "(if (= X 0) 0 (quot X D))", "(if (= D 0) 0 (let D X (quot X D)))",
+                 "(if (= D 0) 0 (quot X (wrap- D D)))", "(quot X 0)"):
+        check(root, program(body), b"unproved divisor")
+    check(root, program("(if (= D 0) 0 (quot X D))", "i64"), b"unproved divisor")
+    check(root, program("(if (= D 0) 0 (usize.inc D))"), b"unproved usize.inc")
+
+
 def templates(root):
     # Every caller supplies i32. The declaration must still work for arbitrary A.
     def program(sig, body, arg=21):
@@ -187,6 +215,7 @@ def run():
         records(Path(tmp))
         operators(Path(tmp))
         templates(Path(tmp))
+        divisors(Path(tmp))
         budget(Path(tmp))
 
 

@@ -91,8 +91,9 @@ to one body and its trace for borrow checking.
 `check-bodies-with` takes a trusted proof function per compilation.
 It receives a goal and the current lexical environment and returns a
 boolean. The checker owns the identities, branch facts, loans and error
-locations. The default `direct-proof?` handles `[at Key Range]` and
-`[add Key]`. A library provider can close over its rules and delegate
+locations. The default `direct-proof?` handles `[at Key Range]`,
+`[add Key]` and `[nonzero Key]`. The last fact allows unsigned division and
+remainder. It cannot justify an increment or an access. A library provider can close over its rules and delegate
 machine goals to this function. Only trusted compiler code can supply
 a provider. The [host tests](../../tests/shen0/runtime/host.shen)
 check that a failing provider leaves the next compilation unaffected.
