@@ -239,8 +239,8 @@ Shen data. The guest never reads them.
   with the latter selecting the two-argument service entry on Linux
   and Windows. The literal shortcut
   `[return i32 N]` has no bodies. Layout holds initialized bytes, total
-  static bytes and slots. A slot records object, field, type, byte offset
-  and initial value or array count.
+  static bytes and slots. A slot records the names that read and store it,
+  its type, byte offset and initial value or array count.
 - A body is `[Key Formals Expr]`. Look it up by its **whole key**.
   A name, `[Template Input Callback]` and `[into F]` each identify one
   body. A partial application adds one ordinary argument after the
@@ -257,7 +257,7 @@ Shen data. The guest never reads them.
   A literal need not repeat its context. A machine width alone gives
   no information about ownership, signedness or permission to write.
 - `[bind X Kind Value Body]` binds X only in Body. `seq` evaluates both
-  children in order. Both `do` and the private `pre.discard`, which
+  children in order. Both `do` and the private `let.discard`, which
   composition makes of `(let _ A B)`, become a `seq`. Only `do` rejects a
   boolean or a result as its first child. `branch` evaluates its test and one arm. Only the
   body, last expression or selected arm can inherit tail position.

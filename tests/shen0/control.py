@@ -6,10 +6,10 @@ from support import NATIVE, NEW, TARGETS, build, host, launch, run as execute
 
 # Each step notes its digit, so the trace gives the order and the steps
 # that ran. A step fails with its own number when told to.
-STEPS = """(pre.record trace (n i32 0))
+STEPS = """(static trace (n : i32 0))
 (define mark {i32 --> i32}
-  N -> (do (pre.put trace n (wrap+ (wrap* (pre.get trace n) 10) N)) N))
-(define start {i32 --> i32} N -> (pre.put trace n 0))
+  N -> (do (trace.n-> (wrap+ (wrap* (trace.n) 10) N)) N))
+(define start {i32 --> i32} N -> (trace.n-> 0))
 (define step {i32 --> i32 --> (result.t (i32 * i32))}
   N Bad -> (let _ (mark N) (if (= N Bad) (err N) (ok (wrap* N 10)))))
 (define flag {i32 --> boolean} N -> (> (mark N) 0))
@@ -28,11 +28,11 @@ CHAIN = STEPS + """
 (define check {i32 --> i32 --> i32 --> boolean}
   Bad Want Ran -> (let _ (start 0)
                        Got (sum (chain Bad))
-                    (and (= Got Want) (= (pre.get trace n) Ran))))
+                    (and (= Got Want) (= (trace.n) Ran))))
 (define main {i32 --> i32}
   _ -> (if (and (check 0 60 12345) (check 1 -1 1) (check 2 -2 12)
                 (check 3 -3 123) (check 4 -4 1234))
-           42 (pre.get trace n)))"""
+           42 (trace.n)))"""
 
 # The last expression of the body is still a tail call.
 LOOP = """(define next {i32 --> (result.t (i32 * i32))}
@@ -129,8 +129,8 @@ REJECTED = [
     # Every definition is checked, as is code after a jump table.
     (PLAIN, "(let K (jump-table N 1 -> (plain 2) _ -> 3) (do (flag K) K))", IGNORED, "(do (flag K) K)"),
     # The compiler's own forms are not available to a program.
-    (PLAIN, "(pre.discard (flag N) 0)", b"private discard requires (let _ Value Body)", None),
-    (PLAIN, "(if (pre.ok? (step N 0)) 1 0)", b"private result projections", None),
+    (PLAIN, "(let.discard (flag N) 0)", b"private discard requires (let _ Value Body)", None),
+    (PLAIN, "(if (result.ok? (step N 0)) 1 0)", b"private result projections", None),
 ]
 
 ACCEPTED = """
@@ -195,7 +195,7 @@ def run():
 
         for form, body, reason, place in REJECTED:
             reject(FAILING + form % body + "\n(define main {i32 --> i32} N -> N)", reason, place)
-        for name in ("let-ok", "pre.discard"):
+        for name in ("let-ok", "let.discard"):
             reject(f"(define {name} {{i32 --> i32}} N -> N)\n(define main {{i32 --> i32}} N -> N)", b"control.shen")
         for body in ESCAPES:
             reject(ESCAPE % body, b"a stack view cannot leave its lexical scope")

@@ -158,7 +158,7 @@
                   (one-of Op #prim.newpv #prim.gc #prim.reserve-pvars #prim.gc-pvars))
       #prim.samep -> (bool (= A B))
       #prim.foreign ->
-        (if-embedded (if (= (pre.get session ffi) 1) (foreign.definition VM A B)
+        (if-embedded (if (= (session.ffi) 1) (foreign.definition VM A B)
                          (runtime.error VM (bytes "foreign calls disabled")))
                      (foreign.definition VM A B))
       Op -> (pointer.invoke VM Op A B)

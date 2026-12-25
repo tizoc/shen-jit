@@ -127,8 +127,8 @@ def templates(root):
 
 def two_inputs(root):
     # Inputs, then the context of the callback, each evaluated once in order.
-    trace = """(pre.record trace (n i32 0))
-(define mark {i32 --> i32} N -> (pre.put trace n (wrap+ (wrap* (pre.get trace n) 10) N)))
+    trace = """(static trace (n : i32 0))
+(define mark {i32 --> i32} N -> (trace.n-> (wrap+ (wrap* (trace.n) 10) N)))
 (define both {A --> usize --> (A --> i32) --> i32}
   X N F -> (if (= N 0) (F X) (both X (wrap- N 1) F)))
 (define add {i32 --> i32 --> i32} C X -> (wrap+ C X))
@@ -137,7 +137,7 @@ def two_inputs(root):
     check(root, trace + """(define main {i32 --> i32}
   N -> (let A (both (do (mark 1) (i32.of 30)) (do (mark 2) 5) (add (do (mark 3) 9)))
             B (both (type 3 u8) 1 (fn short))
-         (if (= (pre.get trace n) 123) (wrap+ A B) 0)))""")
+         (if (= (trace.n) 123) (wrap+ A B) 0)))""")
 
     use = trace + "(define main {i32 --> i32} N -> %s)"
     for call in ("(both N (fn short))", "(both N 1 2 (fn short))"):

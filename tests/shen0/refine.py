@@ -111,7 +111,7 @@ def declarations(root):
     src.write_text("(linux ffi)" + unary +
                    "(define main {i32 --> usize --> i32} N P -> (do (ffi.callback (fn half)) 0))")
     host(NEW, "compile.shen", "--unsafe", "linux-arm64", src, dest, reject=b"needs a direct call")
-    check(root, """(pre.record hooks (run fn-i32 f))
+    check(root, """(static hooks (run : fn-i32 f))
 (define f {X : i32 --> i32} {requires (> X 0)} X -> X)""" + MAIN, b"unsigned")
 
 

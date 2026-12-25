@@ -111,7 +111,7 @@ def run():
             ("(define leak {region --> region} R -> R)", b"unsupported native type region"),
             ("(define leak {region --> (result.t (i32 * region))} R -> (ok R))", b"unsupported native type"),
             ("(record keep (handle : region))", b"expected a field type or fixed array, got region"),
-            ("(pre.record keep (handle region 0))", b"invalid field type or function in keep.handle"),
+            ("(static keep (handle : region 0))", b"invalid field type or function in keep.handle"),
         ]:
             src.write_text(f"({system} region)\n{form}\n(define main {sig} -> 0)")
             host(NEW, *args, src, dest, reject=error)

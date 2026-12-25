@@ -104,9 +104,9 @@ def run():
             (scoped.replace("(left.run N)", "(left.private N)"), b"private to left"),
             (scoped.replace("(right.run (private N))", "(right.private N)"), b"private to right"),
             (scoped.replace("(left.run N)", "(fn left.private)"), b"private to left"),
-            (scoped.replace("(left.run N)", "(pre.bind o k left.private)"), b"private to left"),
+            (scoped.replace("(left.run N)", "(o.k-> (fn left.private))"), b"private to left"),
             (scoped.replace("(left.run N)", "(if false (left.private N) N)"), b"private to left"),
-            (scoped + "\n(pre.record o (k fn-i32 left.private))", b"private to left"),
+            (scoped + "\n(static o (k : fn-i32 left.private))", b"private to left"),
         ]:
             src.write_text(text)
             assert bytes(src) in host(NEW, *args, reject=reason)
@@ -236,7 +236,7 @@ def run():
         (root / "b.shen").write_text("""(namespace lib (export api.apply))
 (define api.apply {i32 --> i32} N -> (fact N))""")
         (root / "c.shen").write_text("(define main {i32 --> i32} N -> (lib.api.apply N))")
-        src.write_text("""(pre.program c)
+        src.write_text("""(program c)
 (source a "a.shen")
 (source b "b.shen" a)
 (source c "c.shen" b)""")

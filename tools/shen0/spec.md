@@ -27,7 +27,8 @@ tables, constants, enums, records and layouts. For example, in `(namespace math
 `math.inc`, `#tag.zero` becomes `#math.tag.zero`, and `#minimum` becomes
 `#math.minimum`. The namespace also prefixes dotted names, so a local
 `int.inc` becomes `math.int.inc`. Only the entry function `main` keeps
-its unqualified name. Static storage declarations remain program-wide.
+its unqualified name. Static storage remains program-wide, so a static
+record's accessors and an array's name are the same everywhere.
 
 Within a namespace use local names. To use exported names from another
 namespace, declare `(import math)` and use qualified names. Flat clients
@@ -38,8 +39,8 @@ handle type, accessors and offset constants. For example, a client of
 `(handle graph.edge)`, `(graph.edge.next E)` and `#graph.edge.next`.
 Exporting `(record total (lines : usize))` likewise shares `(ref total)`,
 `stack-record`, `arena-record` and the accessors of its fields.
-References through `fn`, static callback slots and `pre.bind` follow
-the same visibility rules.
+References through `fn` and in static callback fields follow the same
+visibility rules.
 
 A selective import such as `(import (math inc tag minimum) (graph edge) io)`
 also brings the listed exports into the block unqualified. Write
@@ -149,7 +150,7 @@ With `--program`, the source is a manifest. For example, the
 [Linux copy application](examples/copy/copy-linux.program) declares
 
 ```shen
-(pre.program app)
+(program app)
 (linux args file-in file-out chunks)
 (source app "copy-linux.shen0" copy)
 (source copy "copy.shen0")
@@ -704,20 +705,20 @@ not freeze other aliases.
   No allocation, lifetime check or alignment check is implicit.
   The caller must keep the range live and committed and have permission
   for the operation.
-- `(pre.array table i32 16)` declares zero-filled static storage.
-  Arrays currently hold i32 or u8. `(pre.record state (count i32 0))`
-  declares named static fields of i32 or usize with their initial values.
-  A usize field, as in `(next usize 0)`, is aligned to eight bytes and
-  read or written whole. The static layout is limited to 256 KiB.
-  `(pre.get state count)` reads a field, and `(pre.put state count X)`
-  stores X and returns it. They access i32 arrays by index. A dynamic
-  index retains a trapping bounds check unless proven safe.
+- `(static state (count : i32 0) (next : usize 0))` declares one static
+  record with initial values. Fields hold i32 or usize. `(state.count)`
+  reads a field, and `(state.count-> X)` stores X and returns it. A usize
+  field is aligned to eight bytes and read or written whole.
+- `(static-array table i32 16)` declares a zero-filled array of i32 or u8.
+  `(table I)` reads an element of an i32 array, and `(table-> I X)` stores
+  X and returns it. A computed index keeps a trapping bounds check unless
+  proven safe. The name `table` alone is a writable view, which is how to
+  read a u8 array. The static layout is limited to 256 KiB.
 - A static field can also hold a callback. In
-  `(pre.record hook (run fn-i32 first))`, `first` names a function of type
-  `{i32 --> i32}`. `(pre.invoke hook run X)` calls the current function
-  with X and returns its i32 result. `(pre.bind hook run second)` installs
-  another function of that type by name and returns 0. macOS rejects
-  these fields.
+  `(static hook (run : fn-i32 first))`, `first` names a function of type
+  `{i32 --> i32}`. `(invoke hook.run X)` calls the current function with X
+  and returns its i32 result. `(hook.run-> (fn second))` installs another
+  function of that type and returns 0. macOS rejects these fields.
 - `length` counts elements. `at` reads a readable view. `put-byte`,
   `put-i32` and `put-usize` write a span and return the span. Indices are zero-based
   usize values. For view access establish the bound for the same index

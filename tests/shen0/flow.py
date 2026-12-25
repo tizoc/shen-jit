@@ -48,9 +48,9 @@ def workers(root, target):
 
     for services, flags in [("workers", ()), ("signals workers", ("--unsafe",))]:
         program = f"""(linux {services})
-(pre.record shared (n i32 0))
+(static shared (n : i32 0))
 (define apply-one {{i32 --> (i32 --> i32) --> i32}} X F -> (F X))
-(define change {{i32 --> i32}} X -> (pre.put shared n X))
+(define change {{i32 --> i32}} X -> (shared.n-> X))
 (define worker {{i32 --> i32}} N -> (apply-one N (fn change)))
 (define main {{i32 --> usize --> i32}} N _ -> N)"""
         source.write_text(program)
@@ -58,9 +58,9 @@ def workers(root, target):
         start = program.index("(define worker")
         end = program.index("\n", start)
         assert f'["{source}" 5 {start} {end}]'.encode() in msg, msg
-        source.write_text(program.replace("(pre.put shared n X)", '(do (write-bytes 2 "x") X)'))
+        source.write_text(program.replace("(shared.n-> X)", '(do (write-bytes 2 "x") X)'))
         assert b" write]" in check(flags)
-        source.write_text(program.replace("(pre.put shared n X)", "(sys.word X)"))
+        source.write_text(program.replace("(shared.n-> X)", "(sys.word X)"))
         check(flags, b"reserved Linux service name")
         source.write_text(program.replace("worker {i32 --> i32} N", "worker {i32 --> i32 --> i32} N M"))
         check(flags, b"type error")
@@ -77,14 +77,14 @@ def workers(root, target):
 
 def graph(root, target):
     source = root / "graph.shen"
-    source.write_text("""(pre.record slot (target fn-i32 initial))
+    source.write_text("""(static slot (target : fn-i32 initial))
 (define initial {i32 --> i32} N -> N)
 (define replacement {i32 --> i32} N -> (write-bytes 1 "changed"))
-(define unused {i32 --> i32} N -> (pre.bind slot target replacement))
+(define unused {i32 --> i32} N -> (slot.target-> (fn replacement)))
 (define test {i32 --> i32} N -> N)
 (define arg {i32 --> i32} N -> N)
 (define main {i32 --> i32}
-  N -> (if (> (test N) 0) (pre.invoke slot target (arg N)) 0))""")
+  N -> (if (> (test N) 0) (invoke slot.target (arg N)) 0))""")
     facts = host(NEW, "analyze.shen", target, source)
     assert b"effect [5 write]" in facts and b"edge [5 1]" in facts, facts
     report = host(NEW, "compile.shen", "--report", "--keep-unused", target, source, root / "image")
@@ -146,10 +146,10 @@ def graph(root, target):
 
     # Removing an unreachable installation must leave its target rooted,
     # even if the remaining program contains just one direct call to it.
-    source.write_text("""(pre.record slot (target fn-i32 initial))
+    source.write_text("""(static slot (target : fn-i32 initial))
 (define initial {i32 --> i32} N -> N)
 (define target {i32 --> i32} N -> (if (= N 0) 0 42))
-(define unused {i32 --> i32} N -> (pre.bind slot target target))
+(define unused {i32 --> i32} N -> (slot.target-> (fn target)))
 (define main {i32 --> i32} N -> (target N))
 """)
     report = host(NEW, "compile.shen", "--report", target, source, image)

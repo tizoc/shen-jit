@@ -7,7 +7,7 @@
 (record sum (value : u32))
 
 \\ What each byte does to the remainder. Starts zeroed, filled by run.
-(pre.array table i32 256)
+(static-array table i32 256)
 
 (define divide {usize --> u32 --> u32}
   0 C -> C
@@ -18,14 +18,14 @@
 
 (define fill {usize --> i32}
   256 -> 0
-  I -> (do (pre.put table I (i32.bits-u32 (divide 8 (u32.truncate-usize I))))
+  I -> (do (table-> I (i32.bits-u32 (divide 8 (u32.truncate-usize I))))
            (fill (+ I 1))))
 
 (define update {(slice u8) --> usize --> u32 --> u32}
   Bytes I C -> C where (>= I (length Bytes))
   Bytes I C ->
     (let Slot (bit-and (bit-xor C (u32.from-u8 (at Bytes I))) 255)
-         Change (u32.bits-i32 (pre.get table (usize.from-u32 Slot)))
+         Change (u32.bits-i32 (table (usize.from-u32 Slot)))
       (update Bytes (+ I 1) (bit-xor (shr C 8) Change))))
 
 (define add {(ref sum) --> (slice u8) --> i32}

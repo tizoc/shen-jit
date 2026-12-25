@@ -1,17 +1,17 @@
 (linux signals callbacks workers files jit decimal)
 
-(pre.record current (ticket i32 0))
+(static current (ticket : i32 0))
 
 (define result-code {(result.t (i32 * i32)) --> i32}
   (:err _) -> -1
   (:ok X) -> X)
 
 (define worker {i32 --> i32}
-  X -> (result-code (linux.dispatch (pre.get current ticket) X)))
+  X -> (result-code (linux.dispatch (current.ticket) X)))
 
 \\ During dispatch neither recursive entry nor teardown is legal.
 (define increment {i32 --> i32}
-  X -> (let T (pre.get current ticket)
+  X -> (let T (current.ticket)
          (if (= (linux.unregister T) -1)
              (if (= (result-code (linux.dispatch T 0)) -1) (i32.wrap+ X 1) -100)
              -101)))
@@ -38,7 +38,7 @@
 (define exercise-slot {usize --> i32}
   Page ->
     (let T (linux.register (i32.of 0) (fn increment))
-         _ (pre.put current ticket T)
+         _ (current.ticket-> T)
       (if (= (linux.register T (fn twice)) 0)
           (if (= (linux.workers Page 42) 42)
               (if (= (linux.unregister T) 0)

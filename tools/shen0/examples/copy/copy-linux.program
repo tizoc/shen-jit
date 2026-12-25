@@ -1,4 +1,4 @@
-(pre.program app)
+(program app)
 (linux args file-in file-out chunks)
 (source app "copy-linux.shen0" copy)
 (source copy "copy.shen0")

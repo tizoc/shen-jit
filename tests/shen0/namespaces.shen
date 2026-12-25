@@ -1,7 +1,7 @@
 \\ A compiler loaded into a running host must leave its vocabulary alone.
 (define ok X -> [accepted X])
 (define at X Y -> [X Y])
-(define pre.code X -> [existing X])
+(define invoke X -> [existing X])
 
 (module.load "tools/shen0/compiler.shenmod")
 (module.load "tools/shen0/arm.shenmod")
@@ -9,7 +9,7 @@
 
 (if (and (= (ok 7) [accepted 7])
          (= (at 3 4) [3 4])
-         (= (pre.code 5) [existing 5]))
+         (= (invoke 5) [existing 5]))
     true
     (error "the compiler replaced host functions"))
 

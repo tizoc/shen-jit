@@ -54,9 +54,9 @@ def program(root, form):
 def inline_program(root):
     checks = hosted(root)
     source = ["""(enum op zero one two three four five six)
-(pre.record ticks (n i32 0))
+(static ticks (n : i32 0))
 (define tick {i32 --> i32}
-  X -> (do (pre.put ticks n (wrap+ (pre.get ticks n) 1)) X))
+  X -> (do (ticks.n-> (wrap+ (ticks.n) 1)) X))
 (define pick {i32 --> i32}
   V -> (let X (type 31 i32)
          (jump-table (tick V)
@@ -70,7 +70,7 @@ def inline_program(root):
               #op.zero -> (jump-table A 1 -> 42 _ -> 0)
               X -> (route (wrap- X 1) A) where (or (one-of X 1) (in-range X 2 5))
             _ -> (wrap+ A X))))"""]
-    checks.extend(["(= (pre.get ticks n) 13)", "(= (route 5 1) 42)", "(= (route 6 3) 6)"])
+    checks.extend(["(= (ticks.n) 13)", "(= (route 5 1) 42)", "(= (route 6 3) 6)"])
     rows = """X -> 7 where (in-range X #op.one #op.three)
   X -> 9 where (one-of X #op.four #op.six)
   _ -> 1"""

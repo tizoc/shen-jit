@@ -109,27 +109,27 @@
 
 \\ A single active scope owns up to 32 files. Tickets survive slot
 \\ reuse and scope changes only as stale numbers. Never wrap the serial.
-(pre.record sys.files (active i32 0) (serial i32 0))
-(pre.array sys.tickets i32 32)
-(pre.array sys.descriptors i32 32)
+(static sys.files (active : i32 0) (serial : i32 0))
+(static-array sys.tickets i32 32)
+(static-array sys.descriptors i32 32)
 
 (define find-file {i32 --> usize --> usize}
   _ 32 -> 32
-  Ticket I -> (if (= Ticket (pre.get sys.tickets I)) I
+  Ticket I -> (if (= Ticket (sys.tickets I)) I
                   (find-file Ticket (wrap+ I 1))))
 
 (define retire {usize --> i32 --> i32}
-  I Status -> (do (pre.put sys.tickets I 0)
-                  (sys.close-status (i64.from-i32 (pre.get sys.descriptors I)) Status)))
+  I Status -> (do (sys.tickets-> I 0)
+                  (sys.close-status (i64.from-i32 (sys.descriptors I)) Status)))
 
 (define finish-files {usize --> i32 --> i32}
-  32 Status -> (do (pre.put sys.files active 0) Status)
+  32 Status -> (do (sys.files.active-> 0) Status)
   I Status -> (finish-files (wrap+ I 1)
-                (if (= (pre.get sys.tickets I) 0) Status (retire I Status))))
+                (if (= (sys.tickets I) 0) Status (retire I Status))))
 
 (define io.with-files {i32 --> (i32 --> i32) --> i32}
-  Arg Use -> (if (= (pre.get sys.files active) 0)
-             (do (pre.put sys.files active 1) (finish-files 0 (Use Arg)))
+  Arg Use -> (if (= (sys.files.active) 0)
+             (do (sys.files.active-> 1) (finish-files 0 (Use Arg)))
              115))
 
 \\ Reserve a slot before creating an output. As with io.with-output
@@ -143,8 +143,8 @@
 (define ticket {(slice u8) --> i32 --> i32}
   Path Mode ->
     (let I (find-file 0 0)
-         Serial (pre.get sys.files serial)
-      (if (and (= (pre.get sys.files active) 1) (< I 32)
+         Serial (sys.files.serial)
+      (if (and (= (sys.files.active) 1) (< I 32)
                (< Serial 2147483647) (sys.path? Path 0))
           (let P (sys.address Path)
                Fd (cases (= Mode 0) (sys.input-fd P)
@@ -153,9 +153,9 @@
                Ticket (wrap+ Serial 1)
             (cases (< Fd 0) 0
                    (< Fd 3) (do (sys.close-status Fd 0) 0)
-                   true (do (pre.put sys.files serial Ticket)
-                            (pre.put sys.descriptors I (i32.truncate-i64 Fd))
-                            (pre.put sys.tickets I Ticket)
+                   true (do (sys.files.serial-> Ticket)
+                            (sys.descriptors-> I (i32.truncate-i64 Fd))
+                            (sys.tickets-> I Ticket)
                             Ticket)))
           0)))
 
@@ -170,13 +170,13 @@
   Ticket B -> (let I (file-slot Ticket)
                    V (read-only B)
                 (if (< I 32)
-                    (sys.fill (i64.from-i32 (pre.get sys.descriptors I)) (sys.address V) (length V))
+                    (sys.fill (i64.from-i32 (sys.descriptors I)) (sys.address V) (length V))
                     -1)))
 
 (define io.write-file {i32 --> (slice u8) --> i32}
   Ticket B -> (let I (file-slot Ticket)
                 (if (< I 32)
-                    (sys.drain (i64.from-i32 (pre.get sys.descriptors I)) (sys.address B) (length B))
+                    (sys.drain (i64.from-i32 (sys.descriptors I)) (sys.address B) (length B))
                     -1)))
 
 (define io.clock {boolean --> float}

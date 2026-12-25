@@ -91,7 +91,7 @@
 
 \\ Only the entry code can initialize these words. The argv vector and
 \\ its strings remain owned by the process throughout main.
-(pre.record sys.argv (base usize 0) (count i32 0))
+(static sys.argv (base : usize 0) (count : i32 0))
 
 \\ Scan one byte at a time. Never load a word across the terminator.
 (define arg-size {usize --> usize --> usize}
@@ -103,7 +103,7 @@
 \\ Index zero names the program. Include the NUL so the slice is a path.
 (define io.with-arg {i32 --> ((slice u8) --> i32) --> i32}
   Index Use ->
-    (if (>= (u32.bits-i32 Index) (u32.bits-i32 (pre.get sys.argv count)))
+    (if (>= (u32.bits-i32 Index) (u32.bits-i32 (sys.argv.count)))
         115
-        (let P (sys.word (wrap+ (pre.get sys.argv base) (shl (usize.from-u32 (u32.bits-i32 Index)) 3)))
+        (let P (sys.word (wrap+ (sys.argv.base) (shl (usize.from-u32 (u32.bits-i32 Index)) 3)))
           (Use (read-only (sys.span P (arg-size P 0)))))))

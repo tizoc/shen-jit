@@ -89,8 +89,8 @@
          N (sys.load32 Args)
          Status (if (and (> Wide 0) (<= N 32767)
                          (convert-args Wide Args (wrap+ Args (shl N 3)) (wrap+ Args 393216) N))
-                    (do (pre.put sys.argv base Args)
-                        (pre.put sys.argv count (i32.truncate-usize N))
+                    (do (sys.argv.base-> Args)
+                        (sys.argv.count-> (i32.truncate-usize N))
                         (main (i32.truncate-usize N) 4096))
                     114)
          _ (sys.win-args-free Wide)
@@ -140,16 +140,16 @@
 
 \\ Console callbacks can outlive main. Keep their small control block
 \\ until process exit, and publish the pointer before enabling callbacks.
-(pre.record win.process (control usize 0))
+(static win.process (control : usize 0))
 (define win.control {usize --> usize}
-  _ -> (pre.get win.process control))
+  _ -> (win.process.control))
 
 (define win.initialize {usize --> usize}
-  _ -> (pre.put win.process control (sys.win-args-alloc 64 320)))
+  _ -> (win.process.control-> (sys.win-args-alloc 64 320)))
 
 (define win.dispose {usize --> i32}
   _ -> (let P (win.control 0)
-         (do (pre.put win.process control 0)
+         (do (win.process.control-> 0)
              (if (= P 0) 0 (i32.truncate-usize (sys.win-args-free P))))))
 
 (define win.address {(slice u8) --> usize}

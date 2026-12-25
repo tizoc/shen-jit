@@ -141,7 +141,7 @@ print("concurrent symbol resize and global assignment passed")
 # slurp cannot commit another chunk, and must report allocation failure.
 driver = r"""
 (constant launch.image-heap-limit 65536)
-(pre.record probe (mode i32 0))
+(static probe (mode : i32 0))
 (define probe.read {usize --> usize --> usize --> usize --> usize}
   _ _ _ F -> (do (vm.store F 0 (wrap+ (vm.load F 0) 1)) (usize.of 7)))
 (define probe.eof {usize --> usize}
@@ -178,13 +178,13 @@ driver = r"""
              true 0)))
 (define launch.storage-run {(handle storage.state) --> i32}
   VM ->
-    (cases (= (pre.get probe mode) 2) (i32.truncate-usize (api.misuse (storage.state.make 0) (bytes "null") (bytes "(storage.state.base VM)")))
+    (cases (= (probe.mode) 2) (i32.truncate-usize (api.misuse (storage.state.make 0) (bytes "null") (bytes "(storage.state.base VM)")))
            (= false (io.open VM)) 1
-           (= (pre.get probe mode) 3) (i32.truncate-usize (api.misuse VM (bytes "no") (bytes "frame")))
+           (= (probe.mode) 3) (i32.truncate-usize (api.misuse VM (bytes "no") (bytes "frame")))
            true (probe.check (storage.state.base VM))))
 """
 sig = "{i32 --> i32} N" if build["MAC"] else "{i32 --> usize --> i32} N _"
-driver += f"(define main {sig} -> (do (pre.put probe mode N) (storage.with 65536)))"
+driver += f"(define main {sig} -> (do (probe.mode-> N) (storage.with 65536)))"
 with TemporaryDirectory() as temp:
     exe = Path(temp) / "service"
     build["compile_guest"](exe, build["source"](driver), True)

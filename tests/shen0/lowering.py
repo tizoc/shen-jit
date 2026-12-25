@@ -10,10 +10,10 @@ def run():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         source = root / "updates.shen"
-        source.write_text("""(pre.record state (count i32 0))
+        source.write_text("""(static state (count : i32 0))
 
 (define tick {i32 --> u32}
-  X -> (do (pre.put state count (wrap+ (pre.get state count) 1))
+  X -> (do (state.count-> (wrap+ (state.count) 1))
            (u32.bits-i32 X)))
 
 (define mix {u32 --> u32}
@@ -26,7 +26,7 @@ def run():
 (define main {i32 --> i32}
   N ->
     (if (and (= (mix (tick N)) 33570816)
-             (= (pre.get state count) 1))
+             (= (state.count) 1))
         (update 1 3 10 1)
         (update 1 3 10 2)))
 """)
@@ -145,15 +145,15 @@ def span_argument(root):
 
 def conditions(root):
     source = root / "conditions.shen"
-    source.write_text("""(pre.record log (digits i32 0))
+    source.write_text("""(static log (digits : i32 0))
 (define mark {i32 --> boolean}
-  D -> (do (pre.put log digits (wrap+ (wrap* (pre.get log digits) 10) D))
+  D -> (do (log.digits-> (wrap+ (wrap* (log.digits) 10) D))
            (= D 2)))
 (define main {i32 --> i32}
   N -> (if (and (or (mark 1) (mark 2) (mark 3))
                 (not (and (mark 4) (mark 5)))
                 (= false (not (= N 1))))
-           (pre.get log digits)
+           (log.digits)
            7))
 """)
     for target in TARGETS:
@@ -301,16 +301,16 @@ def frequent(root):
     # once even though the nested leaf reverses them.
     source = root / "frequent.shen"
     calls = " ".join(["(reverse-diff (tick N) (tick N))"] * 20)
-    source.write_text("""(pre.record state (count i32 0))
+    source.write_text("""(static state (count : i32 0))
 (define tick {i32 --> i32}
-  N -> (do (pre.put state count (wrap+ (pre.get state count) N))
-           (pre.get state count)))
+  N -> (do (state.count-> (wrap+ (state.count) N))
+           (state.count)))
 (define diff {i32 --> i32 --> i32}
   X Y -> (wrap- X Y))
 (define reverse-diff {i32 --> i32 --> i32}
   X Y -> (diff Y X))
 (define main {i32 --> i32}
-  N -> (wrap+ """ + calls + """ (pre.get state count)))
+  N -> (wrap+ """ + calls + """ (state.count)))
 """)
     execute(compile_native(root, source), 60)
 
@@ -319,9 +319,9 @@ def wrappers(root):
     # A composed leaf may reorder, repeat or drop formals. Actuals
     # with effects still run once each, in written order.
     source = root / "wrappers.shen"
-    source.write_text("""(pre.record state (digits i32 0))
+    source.write_text("""(static state (digits : i32 0))
 (define mark {i32 --> i32}
-  X -> (do (pre.put state digits (wrap+ (wrap* (pre.get state digits) 10) X)) X))
+  X -> (do (state.digits-> (wrap+ (wrap* (state.digits) 10) X)) X))
 (define diff {i32 --> i32 --> i32}
   X Y -> (wrap- X Y))
 (define swap {i32 --> i32 --> i32}
@@ -333,7 +333,7 @@ def wrappers(root):
 (define main {i32 --> i32}
   N -> (if (and (= (swap (mark 1) (mark 2)) 1)
                 (= (twice (mark 3) (mark 4)) 0)
-                (= (pre.get state digits) 1234)
+                (= (state.digits) 1234)
                 (= (again 45 3) 42)
                 (= (twice N N) 0)
                 (= (swap N 43) 42))
@@ -419,7 +419,7 @@ def effects(root):
     source = root / "effects.shen"
     # The actual must write before the callee reads the same slot.
     # Keep three computed words live across the output operation.
-    source.write_text("""(pre.array slots i32 4)
+    source.write_text("""(static-array slots i32 4)
 
 (define combine {i32 --> i32 --> i32}
   X Y -> (let X (wrap+ X Y) (wrap* X 2)))
@@ -428,25 +428,25 @@ def effects(root):
   X -> (bit-and (wrap+ X 1) 15))
 
 (define bump {i32 --> i32}
-  N -> (pre.put slots 2 (wrap+ (pre.get slots 2) N)))
+  N -> (slots-> 2 (wrap+ (slots 2) N)))
 
 (define pick {i32 --> i32 --> i32}
   X Y -> (if (= X 1) (wrap+ X X) Y))
 
 (define read-after {i32 --> i32}
-  X -> (wrap+ (pre.get slots (bit-and (usize.of 1) 3)) X))
+  X -> (wrap+ (slots (bit-and (usize.of 1) 3)) X))
 
 (define main {i32 --> i32}
   N -> (let First (pick (bump 1) (bump 2))
             Second (pick (bump 4) (bump 8))
-            Total (pre.get slots 2)
-            _ (pre.put slots 2 0)
+            Total (slots 2)
+            _ (slots-> 2 0)
          (if (and (= First 2) (= Second 15) (= Total 15)
-                  (= (read-after (pre.put slots 1 21)) 42)
+                  (= (read-after (slots-> 1 21)) 42)
                   (= (low (bump N)) (wrap+ N 1))
-                  (= (pre.get slots 2) N)
+                  (= (slots 2) N)
                   (let X (i32.of 11)
-                    (= (combine (bump 1) (wrap+ X (pre.get slots 2)))
+                    (= (combine (bump 1) (wrap+ X (slots 2)))
                        (wrap+ 26 (wrap* N 4)))))
              (let A (wrap+ N 10)
                   B (wrap+ N 13)

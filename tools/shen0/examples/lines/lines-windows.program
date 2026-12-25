@@ -1,4 +1,4 @@
-(pre.program app)
+(program app)
 (windows chunks file-out)
 (source app "lines-windows.shen0" lines)
 (source lines "lines.shen0")

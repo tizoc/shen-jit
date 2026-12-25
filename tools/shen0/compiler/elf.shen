@@ -130,7 +130,7 @@
     (do (shen-jit.u32! B (+ RW At) Lo) (shen-jit.u32! B (+ RW (+ At 4)) Hi) (initial B RW Rest))
   \\ Arrays start at zero. The entry code installs callbacks.
   B RW [[_ _ Kind _ _] | Rest] -> (initial B RW Rest) where (element? Kind [array byte-array fn-i32])
-  _ _ [[Object Key Kind | _] | _] -> (error "no initial value for ~A.~A of type ~A" Object Key Kind))
+  _ _ [[F _ Kind | _] | _] -> (error "no initial value for ~A of type ~A" F Kind))
 
 (define writable
   _ _ [] -> []

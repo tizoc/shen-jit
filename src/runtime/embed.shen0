@@ -8,8 +8,8 @@
 (c-export "shen_get_api" get-api)
 
 \\ The library writer initializes the image offset and byte count.
-(pre.array embed-anchor u8 8)
-(pre.record session (owner usize 0) (ffi i32 0) (entered i32 0))
+(static-array embed-anchor u8 8)
+(static session (owner : usize 0) (ffi : i32 0) (entered : i32 0))
 (layout config words size image length maximum modules flags)
 (layout table words open close enter leave eval load)
 (enum status ok incompatible busy memory image-error invalid exception result-type)
@@ -92,11 +92,11 @@
         (runtime.close VM)
         (entries.dispose 0)
         (storage.destroy VM)
-        (pre.put session owner 0)
+        (session.owner-> 0)
         0))
 
 (define failed {(handle state) --> usize}
-  VM -> (do (entries.dispose 0) (storage.destroy VM) (pre.put session owner 0) (usize.of #status.memory)))
+  VM -> (do (entries.dispose 0) (storage.destroy VM) (session.owner-> 0) (usize.of #status.memory)))
 
 (define start {(handle state) --> (handle config) --> usize --> usize}
   VM C Out ->
@@ -115,8 +115,8 @@
              (not (= (= (config.image C) 0) (= (config.length C) 0))) #status.invalid
              (> (config.maximum C) (storage.maximum #space.area)) #status.invalid
              (> (config.flags C) 1) #status.invalid
-             (> (pre.get session owner) 0) #status.busy
-             true (let _ (pre.put session ffi (i32.truncate-usize (config.flags C)))
+             (> (session.owner) 0) #status.busy
+             true (let _ (session.ffi-> (i32.truncate-usize (config.flags C)))
                        Base (storage.allocate 0 true)
                        VM (state.make Base)
                        Words (if (> (config.maximum C) 0) (config.maximum C)
@@ -124,22 +124,22 @@
                     (cases (= Base 0) #status.memory
                            (not (storage.map-heap VM Words (heap.minimum Words 524288)))
                              (do (storage.destroy VM) (usize.of #status.memory))
-                           true (do (pre.put session owner Base) (start VM C Out)))))))
+                           true (do (session.owner-> Base) (start VM C Out)))))))
 
 (define close {usize --> usize}
   Base ->
-    (cases (or (= Base 0) (not (= Base (pre.get session owner)))) #status.invalid
-           (= (pre.get session entered) 1) #status.busy
+    (cases (or (= Base 0) (not (= Base (session.owner)))) #status.invalid
+           (= (session.entered) 1) #status.busy
            true (do (dispose (state.make Base)) (usize.of #status.ok))))
 
 (define enter {usize --> usize}
-  Base -> (if (or (= Base 0) (not (= Base (pre.get session owner))) (= (pre.get session entered) 1)) 0
-              (do (pre.put session entered 1) (state.api-address (state.make Base)))))
+  Base -> (if (or (= Base 0) (not (= Base (session.owner))) (= (session.entered) 1)) 0
+              (do (session.entered-> 1) (state.api-address (state.make Base)))))
 
 (define leave {usize --> usize}
   SV ->
-    (let VM (state.make (pre.get session owner))
-      (if (and (= (pre.get session entered) 1) (= SV (state.api-address VM)))
+    (let VM (state.make (session.owner))
+      (if (and (= (session.entered) 1) (= SV (state.api-address VM)))
           (finish VM)
           #status.invalid)))
 
@@ -147,7 +147,7 @@
   VM ->
     (do (storage.publish VM #space.locals 0)
         (state.exception-> VM #vm.nil)
-        (pre.put session entered 0)
+        (session.entered-> 0)
         (usize.of #status.ok)))
 
 (define source {usize --> usize --> (slice u8) --> usize}

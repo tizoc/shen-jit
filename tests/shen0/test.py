@@ -129,12 +129,12 @@ def tagged_arguments(root, target):
 def bounds(root, target):
     for limit in (2, 3):
         source = root / f"bounds-{limit}.shen"
-        source.write_text(f"""(pre.array a i32 3)
+        source.write_text(f"""(static-array a i32 3)
 (define main {{i32 --> i32}}
   N ->
     (let I (usize.from-u32 (u32.bits-i32 N))
       (if (< I {limit})
-          (pre.put a (wrap+ I 1) 42)
+          (a-> (wrap+ I 1) 42)
           7)))
 """)
         images = []
@@ -239,11 +239,11 @@ def library_pruning(root):
 
 def private_forms(root):
     manifest = root / "bad.program"
-    manifest.write_text('(pre.program app)\n(source app "main.shen" dep)\n(source dep "dep.shen")')
+    manifest.write_text('(program app)\n(source app "main.shen" dep)\n(source dep "dep.shen")')
     (root / "main.shen").write_text("(define main {i32 --> i32} N -> N)")
     dep = root / "dep.shen"
-    for op, reason in [("pre.success", b"private result"), ("pre.sequence-into", b"private sequence"),
-                       ("pre.discard", b"private discard")]:
+    for op, reason in [("result.value", b"private result"), ("into.sequence", b"private sequence"),
+                       ("let.discard", b"private discard")]:
         form = f"(define forge {{i32 --> i32}} N -> ({op} N))"
         dep.write_text(form)
         for args in [("analyze.shen", "--program", "linux-arm64", manifest),

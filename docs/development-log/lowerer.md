@@ -1450,3 +1450,31 @@ ones with Python's `zlib` and `wave`.
 
 Writing them met two limits. A guard cannot read a record field, so such a
 test goes in the body, and a shift count must be a literal.
+
+## No `pre.` in Shen/0 (2026-12-25, Apple M3 Max, macOS arm64)
+
+The prefix was from Pre-Shen, the name of the first prototype. It said
+nothing about what a form does, and newer forms never had it. Static
+storage now reads as records do, and its names are checked as those of any
+other definition:
+
+| Before | Now |
+| --- | --- |
+| `(pre.record state (count i32 0))` | `(static state (count : i32 0))` |
+| `(pre.get state count)` | `(state.count)` |
+| `(pre.put state count X)` | `(state.count-> X)` |
+| `(pre.array table i32 16)` | `(static-array table i32 16)` |
+| `(pre.get table I)`, `(pre.put table I X)` | `(table I)`, `(table-> I X)` |
+| `(pre.bind hook run f)` | `(hook.run-> (fn f))` |
+| `(pre.invoke hook run X)` | `(invoke hook.run X)` |
+| `(pre.program app)` | `(program app)` |
+
+`static-get` and `static-put` would have been a plain renaming, but left
+two ways to reach a field. A static record stays program-wide, unlike a
+record type, as the embedded runtime's `session` is read by files that
+other builds compile without it. The names that only the compiler writes
+are `result.ok?`, `result.value`, `result.error`, `let.discard`,
+`into.sequence` and `into.destination`, which a program cannot use.
+
+All 12 images and the four embedding libraries are the same as before,
+byte for byte with the same source ID and output name.

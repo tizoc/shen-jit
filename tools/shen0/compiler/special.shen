@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
-  (externals [handle argument at binary branch err first forward ge i32 image into into-capacity known
-              borrows literal local lt pair pre.discard pre.failure pre.ok? pre.sequence-into pre.success put-byte
-              result.t scratch separate sequence size skip slice span static tag u8 usize usize.<
+  (externals [handle argument at binary branch err first forward ge i32 image into into-capacity into.sequence known
+              borrows literal local let.discard lt pair put-byte
+              result.error result.ok? result.t result.value scratch separate sequence size skip slice span static tag u8 usize usize.<
               usize.inc variant wide])
 
 \\ Ordinary payloads are single words. Only the exact into result carries a loan.
@@ -31,13 +31,13 @@
 \\ No user expression may bypass a successful tag test.
 (define source-api
   [Site Form] -> (error "~S: private sequence operation requires into" (site Site))
-    where (> (occurrences pre.sequence-into Form) 0)
+    where (> (occurrences into.sequence Form) 0)
   [Site Form] -> (error "~S: private result projections are only available through patterns" (site Site))
-    where (or (> (occurrences pre.ok? Form) 0)
-              (> (occurrences pre.success Form) 0)
-              (> (occurrences pre.failure Form) 0))
+    where (or (> (occurrences result.ok? Form) 0)
+              (> (occurrences result.value Form) 0)
+              (> (occurrences result.error Form) 0))
   [Site Form] -> (error "~S: private discard requires (let _ Value Body)" (site Site))
-    where (> (occurrences pre.discard Form) 0)
+    where (> (occurrences let.discard Form) 0)
   _ -> true)
 
 \\ Match a template against concrete types, with no representation coercions.
@@ -349,7 +349,7 @@
       (functions-checked (append Normal (reverse (instances.bodies Registry))))))
 
 (define project-result
-  pre.ok? [[result.t [_ * _]] E] -> [boolean [tag E]]
-  pre.success [[result.t [_ * A]] E] -> [A E]
-  pre.failure [[result.t [E * _]] X] -> [E X]
+  result.ok? [[result.t [_ * _]] E] -> [boolean [tag E]]
+  result.value [[result.t [_ * A]] E] -> [A E]
+  result.error [[result.t [E * _]] X] -> [E X]
   _ _ -> (error "expected a closed result")))

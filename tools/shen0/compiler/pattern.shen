@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [handle base array u8 i64 word.t ref usize read-field write-field err float i32 u32 main make ok pre.bind pre.discard pre.failure pre.get
-              pre.invoke pre.ok? pre.put pre.success result.t usize.inc])
+  (externals [handle base array u8 i64 word.t ref usize read-field write-field err float i32 u32 main make ok into.sequence let.discard
+              result.error result.ok? result.t result.value usize.inc])
   (export scalar? field-width)
 
 (define scalar?
@@ -10,9 +10,12 @@
 (define member
   T K -> (intern (cn (str T) (cn "." (str K)))))
 
+(define setter
+  Get -> (intern (cn (str Get) "->")))
+
 (define valid-key?
   T K -> (and (name? K) (not (= K make)) (not (= "%" (pos (str K) 0)))
-              (not (element? (member T K) [pre.get pre.put pre.invoke pre.bind usize.inc pre.discard pre.ok? pre.success pre.failure result.t]))
+              (not (element? (member T K) [usize.inc result.t result.ok? result.value result.error into.sequence let.discard]))
               (= [] (assoc (member T K) (value *ops*)))))
 
 (define record-name?
@@ -54,7 +57,7 @@
 (define field-api
   T [K At E N] ->
     (let Get (member T K)
-         Set (intern (cn (str Get) "->"))
+         Set (setter Get)
          Read (if (= N []) E [usize --> E])
          Write (if (= N []) [E --> E] [usize --> [E --> E]])
       [[Get [read-field At E N] [[ref T] --> Read]]
@@ -64,7 +67,7 @@
   _ [] -> []
   T [[K I E] | Rest] ->
     (let Get (member T K)
-         Set (intern (cn (str Get) "->"))
+         Set (setter Get)
          Address (intern (cn (str Get) "-address"))
       [[Get [word-get T I] [[handle T] --> E]]
        [Set [word-set T I] [[handle T] --> [E --> i32]]]
@@ -84,9 +87,9 @@
 
 (define match-field
   [: ok P] [result.t [_ * A]] X ->
-    [[true boolean [pre.ok? X]] [P A [pre.success X]]]
+    [[true boolean [result.ok? X]] [P A [result.value X]]]
   [: err P] [result.t [E * _]] X ->
-    [[false boolean [pre.ok? X]] [P E [pre.failure X]]]
+    [[false boolean [result.ok? X]] [P E [result.error X]]]
   P T X -> [[P T X]] where (not (cons? P))
   P T _ -> (error "invalid ~A pattern ~S" T P))
 

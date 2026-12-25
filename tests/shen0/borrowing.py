@@ -62,7 +62,7 @@ def origins(root):
   X -> (bytes "*"))"""
     check(root, program(static, """(let V (let B (stack-bytes 1) (fixed B))
         (if (< 0 (length V)) (i32.from-u8 (at V 0)) 0))"""))
-    check(root, program("""(pre.array cells u8 1)
+    check(root, program("""(static-array cells u8 1)
 (define fixed {i32 --> (span u8)} {borrows static} _ -> cells)""",
         """(let B (fixed N) (if (< 0 (length B))
              (do (put-byte B 0 42) (i32.from-u8 (at B 0))) 0))"""))

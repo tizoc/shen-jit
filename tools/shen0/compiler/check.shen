@@ -4,9 +4,8 @@
               add checked-add checked-sub checked-mul checked-quot checked-rem
               address array array-view at at-i32 at-usize binary bor branch bxor byte-array bytes
               convert eq err fetch ffi ffi.callback first fl* fl+ fl- fl/ fl< fl> float fn-i32 functions halves i32 i64
-              inc indirect install into invert known le linux literal local lt main ok pair pre.bind
-              pre.discard pre.failure pre.get pre.invoke pre.ok? pre.put pre.sequence-into pre.success
-              read-le16 read-le32 read-le64 load-le quot read-only readable rem result.t rotl rotr scratch seq
+              inc indirect install into invert into.sequence invoke known le let.discard linux literal local lt main ok pair
+              read-le16 read-le32 read-le64 load-le quot read-only readable rem result.error result.ok? result.t result.value rotl rotr scratch seq
               sequence shl shr size skip sle slice slt span stack-bytes stack-i32 store sys sys.boot sys.interrupt
               sys.restorer sys.sample sys.worker tag tagged u32 u8 usize usize.inc variant wide word word.t write write-bytes])
   (export diagnosed function-site site-subst trap-site inherit-site check-bodies-with select-program check-library edges prepare-plain public-form source-name
@@ -101,7 +100,7 @@
 (define evidence
   X -> literal where (shen-jit.fixnum? X)
   [if _ X Y] -> (stronger (evidence X) (evidence Y))
-  [Op _ X] -> (evidence X) where (element? Op [do pre.discard])
+  [Op _ X] -> (evidence X) where (element? Op [do let.discard])
   [Op _ _ X] -> (evidence X) where (element? Op [let jump-table])
   [F X Y] -> (stronger (evidence X) (evidence Y)) where (element? F (arithmetic))
   [F X _] -> (stronger word (evidence X)) where (element? F [rotl rotr])
@@ -230,19 +229,36 @@
 (define private
   Op [T Expr] -> [T [sys Op Expr]])
 
-\\ Record keys and literal array indices keep their static offsets.
-\\ A computed array index is an unsigned word, as for byte views.
-(define place
-  O K Env Ctx ->
-    (array-place (assoc O (program.slots (checker.program Ctx))) (need usize K Env Ctx))
-    where (or (variable? K) (cons? K))
-  O K _ Ctx -> [(offset O K i32 (program.slots (checker.program Ctx)))])
+\\ A literal array index keeps its static offset. A computed one is an
+\\ unsigned word, as for byte views.
+(define element-place
+  At N [wide 0 I] -> [(+ At (* 4 I))] where (< I N)
+  _ N [wide _ _] -> (error "index outside an array of ~A" N)
+  At N I -> [At N I])
 
-(define array-place
-  [O [] array At N] [wide 0 I] -> [(+ At (* 4 I))] where (< I N)
-  [O [] array At N] [wide _ _] -> (error "index outside ~A (length ~A)" O N)
-  [_ [] array At N] I -> [At N I]
-  _ _ -> (error "dynamic index requires an i32 array"))
+(define static-use
+  _ [get array At N] [I] Env Ctx ->
+    [i32 [fetch | (element-place At N (need usize I Env Ctx))]]
+  _ [set array At N] [I V] Env Ctx ->
+    [i32 [store | (append (element-place At N (need usize I Env Ctx)) [(need i32 V Env Ctx)])]]
+  _ [get i32 At _] [] _ _ -> [i32 [fetch At]]
+  _ [set i32 At _] [V] Env Ctx -> [i32 [store At (need i32 V Env Ctx)]]
+  _ [get usize At _] [] _ _ -> [usize [fetch usize At]]
+  _ [set usize At _] [V] Env Ctx -> [usize [store usize At (need usize V Env Ctx)]]
+  _ [set fn-i32 At _] [[fn F]] _ Ctx -> [i32 [install At F]]
+    where (element? F (program.callbacks (checker.program Ctx)))
+  F [set fn-i32 | _] _ _ _ -> (error "~A takes (fn F), with F from i32 to i32" F)
+  F [get fn-i32 | _] _ _ _ -> (error "call ~A with invoke" F)
+  F [_ byte-array | _] _ _ _ -> (error "~A is a view, use at and put-byte" F)
+  F [get array | _] _ _ _ -> (error "~A takes an index" F)
+  F [set array | _] _ _ _ -> (error "~A takes an index and a value" F)
+  F [] _ _ _ -> (error "undefined function ~S" F)
+  F [get | _] _ _ _ -> (error "~A takes no arguments" F)
+  F _ _ _ _ -> (error "~A takes one value" F))
+
+(define static-callback
+  _ [get fn-i32 At _] -> At
+  F _ -> (error "~A is not a static callback" F))
 
 \\ Check even literals in bodies that may never reach the emitter.
 (define checked-string
@@ -270,8 +286,8 @@
   _ -> (error "expected a span"))
 
 (define array-borrow
-  [_ [] array At N] -> [[span i32] [array-view At N]]
-  [_ [] byte-array At N] -> [[span u8] [array-view At N]]
+  [_ _ array At N] -> [[span i32] [array-view At N]]
+  [_ _ byte-array At N] -> [[span u8] [array-view At N]]
   _ -> (error "expected a declared array"))
 
 \\ Failure is an ordinary value here, a result or a boolean flag.
@@ -297,7 +313,7 @@
   [err X] [result.t [E * A]] Env Ctx ->
     [[result.t [E * A]] [variant 0 (kind E) (need E X Env Ctx)]]
   [Op X] _ Env Ctx -> (project-result Op (expr X [] Env Ctx))
-    where (element? Op [pre.ok? pre.success pre.failure])
+    where (element? Op [result.ok? result.value result.error])
   [type E T] _ Env Ctx ->
     [T (need T E Env Ctx)] where (sum? T (program.values (checker.program Ctx)))
   [let X V Body] Want Env Ctx ->
@@ -324,7 +340,7 @@
          Base (need [span T] B Env Ctx)
       [[span T] [Op Base (checked-index T Base I Env Ctx) (need T V Env Ctx)]])
     where (put? Op)
-  [pre.sequence-into Out [fn F] In] _ Env Ctx ->
+  [into.sequence Out [fn F] In] _ Env Ctx ->
     (check-sequence (assoc F (checker.definitions Ctx)) (need [span u8] Out Env Ctx)
                        (need [slice u8] In Env Ctx) Env Ctx)
   [into Out F In] _ Env Ctx ->
@@ -379,27 +395,16 @@
   X _ Env _ -> (variable X Env) where (variable? X)
   O _ _ Ctx -> (array-borrow (assoc O (program.slots (checker.program Ctx)))) where (name? O)
   [type E T] _ Env Ctx -> [T (need T E Env Ctx)] where (element? T (integers))
-  [pre.get O K] _ _ Ctx ->
-    [usize [fetch usize (offset O K usize (program.slots (checker.program Ctx)))]]
-    where (static-word? O K (program.slots (checker.program Ctx)))
-  [pre.put O K V] _ Env Ctx ->
-    [usize [store usize (offset O K usize (program.slots (checker.program Ctx))) (need usize V Env Ctx)]]
-    where (static-word? O K (program.slots (checker.program Ctx)))
-  [pre.get O K] _ Env Ctx -> [i32 [fetch | (place O K Env Ctx)]]
-  [pre.put O K V] _ Env Ctx ->
-    [i32 [store | (append (place O K Env Ctx) [(need i32 V Env Ctx)])]]
-  [pre.invoke O K V] _ Env Ctx ->
-    [i32 [indirect (offset O K fn-i32 (program.slots (checker.program Ctx))) (need i32 V Env Ctx)]]
-  [pre.bind O K F] _ _ Ctx ->
-    [i32 [install (offset O K fn-i32 (program.slots (checker.program Ctx))) F]]
-    where (element? F (program.callbacks (checker.program Ctx)))
+  [invoke F V] _ Env Ctx ->
+    [i32 [indirect (static-callback F (static-cell F (program.slots (checker.program Ctx))))
+                   (need i32 V Env Ctx)]]
   [write-bytes Fd S] _ _ _ -> [i32 [write Fd (checked-string S)]]
     where (and (element? Fd [1 2]) (string? S))
   [do A B] Want Env Ctx ->
     (let First (expr A [] Env Ctx)
          _ (check-discard (hd First))
       (sequenced First (expr B Want Env Ctx)))
-  [pre.discard A B] Want Env Ctx -> (sequenced (expr A [] Env Ctx) (expr B Want Env Ctx))
+  [let.discard A B] Want Env Ctx -> (sequenced (expr A [] Env Ctx) (expr B Want Env Ctx))
   [let X Value Body] Want Env Ctx ->
     (let V (expr Value [] Env Ctx)
          R (expr Body Want (bind-value X (hd V) (nth 2 V) Env Ctx) Ctx)
@@ -420,9 +425,10 @@
   [F A B] Want Env Ctx -> (directed F A B Want Env Ctx) where (operator? F)
   [F | Args] _ Env Ctx ->
     (let Op (assoc F (value *ops*))
-      (if (= Op [])
-          (check-call (assoc F (checker.definitions Ctx)) Args Env Ctx)
-          (primitive Op Args Env Ctx)))
+         D (if (= Op []) (assoc F (checker.definitions Ctx)) [])
+      (cases (cons? Op) (primitive Op Args Env Ctx)
+             (cons? D) (check-call D Args Env Ctx)
+             true (static-use F (static-cell F (program.slots (checker.program Ctx))) Args Env Ctx)))
   E _ _ _ -> (error "unsupported expression ~S" E))
 
 \\ Match the flat source annotation against Shen's right-associated signature.

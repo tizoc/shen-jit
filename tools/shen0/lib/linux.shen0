@@ -25,8 +25,8 @@
 
 \\ Linux places the vector immediately after argc on the initial stack.
 (define sys.boot {usize --> i32}
-  SP -> (let _ (pre.put sys.argv base (wrap+ SP 8))
-             _ (pre.put sys.argv count (i32.truncate-usize (sys.word SP)))
+  SP -> (let _ (sys.argv.base-> (wrap+ SP 8))
+             _ (sys.argv.count-> (i32.truncate-usize (sys.word SP)))
           (sys.start SP)))
 
 (namespace sys.signals
@@ -35,11 +35,10 @@
 
 \\ Process-lifetime handlers for a single-threaded seed. Linux blocks
 \\ the delivered signal until sigreturn. The two counters are disjoint.
-(pre.record sys.samples (interrupt i32 0) (count i32 0) (offset i32 0) (outside i32 0))
+(static sys.samples (interrupt : i32 0) (count : i32 0) (offset : i32 0) (outside : i32 0))
 
 (define sys.interrupt {i32 --> i32}
-  Signum -> (pre.put sys.samples interrupt
-                     (wrap+ (pre.get sys.samples interrupt) 1)))
+  Signum -> (sys.samples.interrupt-> (wrap+ (sys.samples.interrupt) 1)))
 
 \\ The entry adapter supplies ucontext_t. Publish the offset before
 \\ advancing the count. A PC outside compiled functions is observable.
@@ -48,9 +47,9 @@
     (let PC (sys.pc Context)
          Start (sys.code 0)
       (if (and (>= PC Start) (< PC (sys.code 3)))
-          (do (pre.put sys.samples offset (i32.truncate-usize (wrap- PC Start)))
-              (pre.put sys.samples count (wrap+ (pre.get sys.samples count) 1)))
-          (pre.put sys.samples outside 1))))
+          (do (sys.samples.offset-> (i32.truncate-usize (wrap- PC Start)))
+              (sys.samples.count-> (wrap+ (sys.samples.count) 1)))
+          (sys.samples.outside-> 1))))
 
 (define action {i32 --> usize --> usize --> i32}
   Signal Handler Flags ->
@@ -78,12 +77,12 @@
           (i32.truncate-i64 (sys.timer 2 A 0)))))
 
 (define linux.signals {i32 --> i32}
-  2 -> (pre.get sys.samples interrupt)
-  27 -> (pre.get sys.samples count)
+  2 -> (sys.samples.interrupt)
+  27 -> (sys.samples.count)
   _ -> -1)
 
 (define linux.sample-offset {i32 --> i32}
-  _ -> (if (= (pre.get sys.samples outside) 0) (pre.get sys.samples offset) -1))
+  _ -> (if (= (sys.samples.outside) 0) (sys.samples.offset) -1))
 
 \\ A standalone process owns both dispositions. Ignore late deliveries
 \\ after shutdown. Reinstall with linux.listen before the next use.
@@ -101,11 +100,11 @@
   N A B C D E F -> (sys.kernel A B C D E F N))
 
 (define linux.argv {usize --> usize}
-  _ -> (pre.get sys.argv base))
+  _ -> (sys.argv.base))
 
 (define linux.envp {usize --> usize}
   _ -> (wrap+ (linux.argv 0)
-              (shl (wrap+ 1 (usize.from-u32 (u32.bits-i32 (pre.get sys.argv count)))) 3)))
+              (shl (wrap+ 1 (usize.from-u32 (u32.bits-i32 (sys.argv.count)))) 3)))
 
 (define linux.thread {usize --> usize}
   _ -> (sys.thread 0))
@@ -121,7 +120,7 @@
 
 \\ The parent owns the callback slot. Dispatch only after the worker joins.
 \\ Never install a borrowed pointer or dynamically mapped code.
-(pre.record sys.slot (serial i32 0) (live i32 0) (busy i32 0) (target fn-i32 closed))
+(static sys.slot (serial : i32 0) (live : i32 0) (busy : i32 0) (target : fn-i32 closed))
 
 (define closed {i32 --> i32}
   _ -> -1)
@@ -130,35 +129,35 @@
 \\ slot permanently at the last positive serial instead of wrapping.
 (define linux.register {i32 --> (i32 --> i32) --> i32}
   Previous F ->
-    (if (= (pre.get sys.slot live) 0)
-        (if (= Previous (pre.get sys.slot serial))
+    (if (= (sys.slot.live) 0)
+        (if (= Previous (sys.slot.serial))
             (if (= Previous 2147483647)
                 0
                 (let Next (wrap+ Previous 1)
                      _ (sys.install F)
-                     _ (pre.put sys.slot serial Next)
-                     _ (pre.put sys.slot live Next)
+                     _ (sys.slot.serial-> Next)
+                     _ (sys.slot.live-> Next)
                   Next))
             0)
         0))
 
 (define available {i32 --> boolean}
   Ticket ->
-    (and (> Ticket 0) (= Ticket (pre.get sys.slot live)) (= (pre.get sys.slot busy) 0)))
+    (and (> Ticket 0) (= Ticket (sys.slot.live)) (= (sys.slot.busy) 0)))
 
 (define linux.dispatch {i32 --> i32 --> (result.t (i32 * i32))}
   Ticket X ->
     (if (available Ticket)
-        (let _ (pre.put sys.slot busy 1)
-             Y (pre.invoke sys.slot target X)
-             _ (pre.put sys.slot busy 0)
+        (let _ (sys.slot.busy-> 1)
+             Y (invoke sys.slot.target X)
+             _ (sys.slot.busy-> 0)
           (ok Y))
         (err 1)))
 
 (define linux.unregister {i32 --> i32}
   Ticket ->
     (if (available Ticket)
-        (do (pre.put sys.slot live 0)
-            (pre.bind sys.slot target closed)
+        (do (sys.slot.live-> 0)
+            (sys.slot.target-> (fn closed))
             0)
         -1))

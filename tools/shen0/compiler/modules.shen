@@ -1,6 +1,6 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [record borrows requires ensures c-export namespace export import main pre.record pre.bind fn-i32 constant enum
+  (externals [record borrows requires ensures c-export namespace export import main static fn-i32 constant enum
               layout words handle size-of words-of offset-of make base subview ref stack-record arena-record])
   (export modules.resolve modules.nested)
 
@@ -133,7 +133,7 @@
   K F Full Register ->
     (let X (member F K) Y (member Full K)
       (do (Register X Y)
-          (Register (intern (cn (str X) "->")) (intern (cn (str Y) "->"))))))
+          (Register (setter X) (setter Y)))))
 
 (define modules.accessors
   words _ _ _ -> []
@@ -204,8 +204,7 @@
   [c-export Name F] Resolve _ -> [c-export Name (Resolve F)]
   [define F | Body] Resolve _ -> [define (Resolve F) | (modules.args Body Resolve)]
   [subview F Kind G] Resolve _ -> [subview (Resolve F) Kind (Resolve G)]
-  [pre.record O | Fields] Resolve _ ->
-    [pre.record O | (map (/. X (modules.field X Resolve)) Fields)]
+  [static O | Fields] Resolve _ -> [static O | (map (/. X (modules.field X Resolve)) Fields)]
   [record T | Fields] Resolve M ->
     [record (if (record-name? T) (modules.decl M T) T) | (map (/. X (modules.member X Resolve)) Fields)]
   [layout F words | Fields] Resolve M ->
@@ -235,7 +234,7 @@
   X _ -> X)
 
 (define modules.field
-  [K fn-i32 F] Resolve -> [K fn-i32 (Resolve F)]
+  [K : fn-i32 F] Resolve -> [K : fn-i32 (Resolve F)]
   X Resolve -> (modules.values X Resolve))
 
 \\ A bare name in a signature is a mistake if it names a record. Resolve
@@ -260,7 +259,6 @@
 
 (define modules.call
   [fn F] Resolve -> [fn (Resolve F)]
-  [pre.bind O K F] Resolve -> [pre.bind O K (Resolve F)]
   [handle T] Resolve -> [handle (nth 2 (Resolve [layout T]))] where (name? T)
   [Op T] Resolve -> [Op (nth 2 (Resolve [record T]))]
     where (and (element? Op [ref stack-record]) (name? T))

@@ -4,7 +4,7 @@
   (use shen0.machine => machine)
   (use shen-jit)
   (export command build-forms emit names)
-  (externals [c-import functions base jump kernel macos main skip status sys.argv usize write])
+  (externals [c-import functions base jump kernel macos main skip status sys.argv.base write])
 
 \\ Calls use the existing checked kernel argument slots. Resolve only the
 \\ libSystem functions used by this image. The enclosing frame saves LR.
@@ -52,14 +52,15 @@
 \\ main without changing argc or LR. A later call to main skips this.
 (define emit-entry
   C Slots ->
-    (if (cons? (assoc sys.argv Slots))
-        (do (insn C 2852193250)   \\ mov x2,x1
-            (lower.location C (core.offset sys.argv base usize Slots))
-            (insn C 4177526818)   \\ str x2,[x1]
-            (insn C 3103787040)   \\ str w0,[x1,#8]
-            (lower.target-hole C jump main)
-            true)
-        false))
+    (let Base (assoc sys.argv.base Slots)
+      (if (cons? Base)
+          (do (insn C 2852193250)   \\ mov x2,x1
+              (lower.location C (nth 4 Base))
+              (insn C 4177526818)   \\ str x2,[x1]
+              (insn C 3103787040)   \\ str w0,[x1,#8]
+              (lower.target-hole C jump main)
+              true)
+          false)))
 
 \\ dyld supplies argc in w0 and an ordinary return address in x30.
 \\ Enter the checked body directly. The internal convention saves both

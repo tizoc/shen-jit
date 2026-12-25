@@ -97,7 +97,7 @@ def named(root):
                        ("end.last", 2**61 - 1), ("end.first", -2**61 + 1)]:
         decimal = decimal.replace("#" + key, str(value))
     manifest = root / "names.program"
-    manifest.write_text('(pre.program app) (source app "named.shen" ids) (source ids "ids.shen")')
+    manifest.write_text('(program app) (source app "named.shen" ids) (source ids "ids.shen")')
     (root / "ids.shen").write_text(names)
     for target in TARGETS:
         driver = ("macos.shen",) if target == "macos-arm64" else ("compile.shen", target)

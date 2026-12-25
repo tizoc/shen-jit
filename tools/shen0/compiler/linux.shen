@@ -11,7 +11,7 @@
               sys.execve sys.fchmod sys.fill-words sys.fork sys.futex sys.install sys.interrupt sys.invalidate
               sys.invoke sys.limit sys.mask sys.mmap sys.mprotect sys.munmap sys.openat
               sys.origin sys.pc sys.publish sys.quit sys.read sys.region sys.release sys.restorer
-              sys.load-byte sys.save-byte sys.load16 sys.save16 sys.load32 sys.save32 sys.sqrt-bits read-field write-field seq literal sys.sample sys.save sys.sigaction sys.slot sys.span sys.start sys.timer
+              sys.load-byte sys.save-byte sys.load16 sys.save16 sys.load32 sys.save32 sys.sqrt-bits read-field write-field seq literal sys.sample sys.save sys.sigaction sys.slot.target sys.span sys.start sys.timer
               sys.unlinkat sys.wait4 sys.word sys.word-address sys.word-span sys.write target u8 unsafe usize words worker workers])
   (export worker-bans kernel-args library prepare portable-services file-services service-order)
 
@@ -107,7 +107,7 @@
     (let Program (checker.program Ctx)
          Target (known-function F Env)
       (if (element? Target (program.callbacks Program))
-          [i32 [install (offset sys.slot target fn-i32 (program.slots Program)) Target]]
+          [i32 [install (nth 4 (assoc sys.slot.target (program.slots Program))) Target]]
           (error "expected a static i32 callback")))
   [sys.code _] [I] _ _ ->
     [usize [address (nth (+ I 1) [sys.aux sys.interrupt sys.sample sys.restorer])]]

@@ -532,7 +532,7 @@
                (= (desc.result D) (shl #ctype.double 2))
                (= (doubles (desc.types-address D) N 0 false) N))
           (if-static (unresolved VM)
-            (if-embedded (if (= (pre.get session ffi) 1) (address VM F) (unresolved VM))
+            (if-embedded (if (= (session.ffi) 1) (address VM F) (unresolved VM))
                          (address VM F)))
           (unresolved VM))))
 
@@ -621,7 +621,7 @@
       (if (= N (data.size F))
           (if-static (runtime.error (state.make VM) (bytes "foreign: this static build cannot load libraries"))
             (if-embedded
-              (if (= (pre.get session ffi) 1) (invoke-linked VM F)
+              (if (= (session.ffi) 1) (invoke-linked VM F)
                   (runtime.error (state.make VM) (bytes "foreign calls disabled")))
               (invoke-linked VM F)))
           (runtime.arity VM))))

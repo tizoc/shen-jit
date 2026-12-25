@@ -6,7 +6,7 @@
 
 \\ The launcher receives argv as a list of strings, including argv[0].
 \\ Reserve one temporary root while building it from the last word back.
-(pre.record launch (first i32 0) (last i32 0) (image i32 0) (save i32 0) (stage i32 0) (seal i32 0) (ready i32 0))
+(static options (first : i32 0) (last : i32 0) (image : i32 0) (save : i32 0) (stage : i32 0) (seal : i32 0) (ready : i32 0))
 (constant image-heap-limit 4194304)
 
 (define arg {(handle state) --> (slice u8) --> i32}
@@ -18,7 +18,7 @@
             (if (= Y #vm.cleared) 1 (vm.store R 0 Y))))))
 
 (define args {(handle state) --> i32 --> boolean}
-  VM I -> (if (< I (pre.get launch first))
+  VM I -> (if (< I (options.first))
               (= (io.with-arg (i32.of 0) (arg VM)) 0)
               (and (= (io.with-arg I (arg VM)) 0)
                    (args VM (wrap- I 1)))))
@@ -42,7 +42,7 @@
                          (not (= (pointer.byte Seal) 48))))
          Key (objects.intern VM (objects.string (state.base VM) (bytes "shen-jit.*startup-datatypes*")))
          Types (objects.global VM (bytes "shen.*datatypes*"))
-      (and (= (state.sealing-> VM (if (or Active (= (pre.get launch seal) 1)) 1 0)) 0)
+      (and (= (state.sealing-> VM (if (or Active (= (options.seal) 1)) 1 0)) 0)
            (origins VM)
            (= (value.tag Key) #value.tag.symbol)
            (objects.set VM Key (if (= Types #vm.cleared) #vm.nil Types)))))
@@ -57,10 +57,10 @@
          _ (profile.start VM)
          Entry (objects.global VM (bytes "shen-jit.*entry*"))
          Program (= (value.tag Entry) #value.tag.symbol)
-         _ (when Program (do (state.saved-entry-> VM 1) (pre.put launch seal 0) (pre.put launch first 1)))
+         _ (when Program (do (state.saved-entry-> VM 1) (options.seal-> 0) (options.first-> 1)))
       (if (and (storage.roots VM #space.roots 2)
                (= (vm.store R 0 #vm.nil) 0) (paths.modules VM) (settings VM)
-               (args VM (pre.get launch last)))
+               (args VM (options.last)))
           (let F (primitives.function VM (if Program Entry
                                              (objects.lookup VM (bytes "shen.x.launcher.main"))))
                Args (vm.load R 0)
@@ -74,8 +74,8 @@
                      _ (io.one VM #stdio.fflush (state.stdout VM))
                      _ (when (= (isolates.group-of VM) 0) (stats.roots VM))
                   (cases (= Result #vm.cleared) (failed VM)
-                         (and (not Program) (> (pre.get launch save) 0))
-                           (if-builder (if (save.restore VM) (save-image VM (pre.get launch save)) 1) 1)
+                         (and (not Program) (> (options.save) 0))
+                           (if-builder (if (save.restore VM) (save-image VM (options.save)) 1) 1)
                          true 0))
                 (unable 0)))
           (unable 0))))
@@ -186,7 +186,7 @@
                (if (= (file.self F) 1) #external 1)
              (if-builder false (not (= (read-le32 (buffer.sealed A T) 8) #image.program-end))) 1
              (and (= (file.self F) 1)
-                  (or (= (pre.get launch stage) 1) (not (= (pre.get launch image) 0)))
+                  (or (= (options.stage) 1) (not (= (options.image) 0)))
                   (= (read-le32 (buffer.sealed A T) 8) #image.magic))
                #external
              (and (<= Size (shl 1 47))
@@ -287,18 +287,18 @@
   VM ->
     (let Ready (storage.ensure VM #space.paths 1537)
          Env (if Ready (paths.env VM (bytes "SHEN_JIT_IMAGEc#0;")) (usize.of 0))
-         Override (and (> Env 0) (> (api.get-length VM Env) 0) (= (pre.get launch image) 0))
-         _ (when Override (pre.put launch image -1))
+         Override (and (> Env 0) (> (api.get-length VM Env) 0) (= (options.image) 0))
+         _ (when Override (options.image-> -1))
          Status (open VM (paths.self VM) true)
       (cases (= Status 0) 0
              (not (= Status #external)) (refuse-self 0)
-             (= (pre.get launch stage) 1) #stage
+             (= (options.stage) 1) #stage
              Override
                (if (= (open VM Env false) 0) 0
                    (vm.with-bytes Env (wrap+ (api.get-length VM Env) 1) (fn refuse-path)))
-             (> (pre.get launch image) 0)
-               (if (= (io.with-arg (pre.get launch image) (path VM)) 0) 0
-                   (io.with-arg (pre.get launch image) (fn refuse)))
+             (> (options.image) 0)
+               (if (= (io.with-arg (options.image) (path VM)) 0) 0
+                   (io.with-arg (options.image) (fn refuse)))
              true (refuse-self 0))))
 
 \\ A closed program owns both its image and its arguments.
@@ -313,7 +313,7 @@
 
 (define storage-run {(handle state) --> i32}
   VM ->
-    (if (and (do (pre.put launch ready 1) (entries.prepare VM)) (runtime.open VM 65536)
+    (if (and (do (options.ready-> 1) (entries.prepare VM)) (runtime.open VM 65536)
              (= (state.stack-max-> VM (shl 1 27)) 0))
         (let Result (if (io.open VM)
                         (let _ (interrupt.install VM 13 (ffi.callback (fn pipe)) 0)
@@ -340,27 +340,27 @@
 
 (define start {i32 --> i32}
   _ -> (let Status (storage.with 0)
-         (if (= (pre.get launch ready) 1) Status
+         (if (= (options.ready) 1) Status
              (do (stderr (bytes "shen-jit: cannot start: not enough address spacec#10;")) 1))))
 
 (define options {i32 --> i32 --> i32}
   I N ->
     (let Option (if (< I N) (io.with-arg I (fn option)) (i32.of 0))
          Next (wrap+ I 1)
-      (cases (and (= I 1) (= N 4) (= Option 4)) (pre.put launch stage 1)
-             (= Option 5) (do (pre.put launch seal 1) (options Next N))
+      (cases (and (= I 1) (= N 4) (= Option 4)) (options.stage-> 1)
+             (= Option 5) (do (options.seal-> 1) (options Next N))
              (and (< Next N) (= Option 1))
-               (do (pre.put launch image Next) (options (wrap+ Next 1) N))
+               (do (options.image-> Next) (options (wrap+ Next 1) N))
              (and (< Next N) (= Option 3))
-               (do (pre.put launch save Next) (options (wrap+ Next 1) N))
-             true (pre.put launch first (if (= Option 2) Next I)))))
+               (do (options.save-> Next) (options (wrap+ Next 1) N))
+             true (options.first-> (if (= Option 2) Next I)))))
 
 (define run-main {i32 --> i32}
   N -> (if-static (static-start N) (start-main N)))
 
 (define start-main {i32 --> i32}
-  N -> (do (if-builder (options 1 N) (pre.put launch first 1))
-           (pre.put launch last (wrap- N 1))
+  N -> (do (if-builder (options 1 N) (options.first-> 1))
+           (options.last-> (wrap- N 1))
            (io.with-files (i32.of 0) (fn start))))
 
 (define same? {(slice u8) --> (slice u8) --> usize --> boolean}
@@ -420,7 +420,7 @@
 (define start {(handle state) --> boolean}
   VM ->
     (and (storage.ensure VM #storage.space.paths 1537)
-         (or (= (pre.get launch stage) 1)
+         (or (= (options.stage) 1)
              (and (read VM #state.semispace (bytes "SHEN_JIT_SEMISPACEc#0;") true)
                   (read VM #state.maximum (bytes "SHEN_JIT_MAX_HEAPc#0;") true)
                   (heap VM)))

@@ -14,11 +14,11 @@ SOURCE = """({platform} arena ffi)
 (c-export "test_next" next)
 (c-export "test_callback" callback)
 
-(pre.record state (n i32 2))
+(static state (n : i32 2))
 
 (define next {{usize --> usize}}
-  _ -> (do (pre.put state n (wrap+ (pre.get state n) 1))
-           (usize.from-u32 (u32.bits-i32 (pre.get state n)))))
+  _ -> (do (state.n-> (wrap+ (state.n) 1))
+           (usize.from-u32 (u32.bits-i32 (state.n)))))
 
 (define run {{(arena u8) --> i32}}
   A -> (if (> (arena.alloc A 64) 0) 42 1))

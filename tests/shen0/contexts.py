@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 from support import NATIVE, NEW, host, launch, run as execute
 
 RECORD = """(record pair-of (first : i32) (second : i32))
-(pre.record trace (n i32 0))
+(static trace (n : i32 0))
 (define mark {i32 --> i32}
-  N -> (pre.put trace n (wrap+ (wrap* (pre.get trace n) 10) N)))
+  N -> (trace.n-> (wrap+ (wrap* (trace.n) 10) N)))
 (define fold {i32 --> (i32 --> i32) --> i32}
   0 F -> 0
   N F -> (wrap+ (F N) (fold (wrap- N 1) F)))
@@ -19,7 +19,7 @@ RECORD = """(record pair-of (first : i32) (second : i32))
             A (fold (do (mark 1) (i32.of 2)) (add (do (mark 2) P)))
             _ (pair-of.first-> P 3)
             B (fold (i32.of 1) (add P))
-         (if (= (pre.get trace n) 12) (wrap+ A B) 0)))"""
+         (if (= (trace.n) 12) (wrap+ A B) 0)))"""
 
 BORROW = """
 (define use {(slice u8) --> ((slice u8) --> i32) --> i32}

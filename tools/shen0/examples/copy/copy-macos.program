@@ -1,4 +1,4 @@
-(pre.program app)
+(program app)
 (macos args file-in file-out chunks)
 (source app "copy-macos.shen0" copy)
 (source copy "copy.shen0")

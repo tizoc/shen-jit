@@ -1,8 +1,8 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (use shen0.expansion => macros)
-  (externals [layout words handle usize jump-table bit-and bit-or bit-xor constant cycle enum err hex into let-constant let-ok linux macos windows missing pre.discard
-              pre.failure pre.ok? pre.program pre.sequence-into pre.success put-byte shen.x.namespace shen0.machine skip source
+  (externals [layout words handle usize jump-table bit-and bit-or bit-xor constant cycle enum err hex into let-constant let-ok linux macos windows missing into.sequence
+              let.discard program put-byte result.error result.ok? result.value shen.x.namespace shen0.machine skip source
               stack-bytes wrap* wrap+])
   (export shared-build basename read-source read-input hex-value resolve-source source-profile word-field)
 
@@ -107,9 +107,9 @@
          Part (/. Op (join-syntax [[Op At] [R At]] At))
          Yes (if (= X (intern "_"))
                  Body
-                 (join-syntax [[let At] [X At] (Part pre.success) Body] (nth 2 V)))
-         No (join-syntax [[err At] (Part pre.failure)] (nth 2 V))
-         Test (join-syntax [[if At] (Part pre.ok?) Yes No] (nth 2 V))
+                 (join-syntax [[let At] [X At] (Part result.value) Body] (nth 2 V)))
+         No (join-syntax [[err At] (Part result.error)] (nth 2 V))
+         Test (join-syntax [[if At] (Part result.ok?) Yes No] (nth 2 V))
       (join-syntax [[let At] [R At] V Test] (nth 2 V))))
 
 \\ An ignored binding sequences its initializer without adding a name,
@@ -123,7 +123,7 @@
     where (or (variable? X) (= X (intern "_")))
   [let-ok [_ At] _ _] _ Site -> (error "~S: expected a variable in let-ok" (at-node Site At))
   [let [X At] V Body] Op Site ->
-    (join-syntax [[pre.discard At] V (nested Body Op Site)] (nth 2 V))
+    (join-syntax [[let.discard At] V (nested Body Op Site)] (nth 2 V))
     where (= X (intern "_"))
   [let [X At] V Body] Op Site ->
     (init-let Op [X At] V (nested Body Op Site) Site)
@@ -218,7 +218,7 @@
     (join-syntax [[into At] Out [F (syntax-child 2 Map)] [In (syntax-child 3 Map)]] Node)
   [[into At] Out [[F In] Call]] Node _ ->
     (let Target (join-syntax [[fn At] [F (syntax-child 1 Call)]] Call)
-      (join-syntax [[pre.sequence-into At] Out Target [In (syntax-child 2 Call)]] Node))
+      (join-syntax [[into.sequence At] Out Target [In (syntax-child 2 Call)]] Node))
     where (name? F)
   [[into _] | _] Node Site ->
     (error "~S: expected (into Output (map (fn callback) Input)) or (into Output (function Input))"
@@ -304,7 +304,7 @@
   Site Form -> [Site (hd (syntax-tree Form [] Site))])
 
 \\ --program reads a data manifest, never a hosted module.
-\\ (pre.program app)                         ordered source roots
+\\ (program app)                             ordered source roots
 \\ (linux input)                             optional program-wide header
 \\ (source app "app.shen0" parse print)       ordered dependencies
 \\ (source parse "lib/parse.shen0" bytes)
@@ -367,7 +367,7 @@
 \\ Source units cannot add services or change the manifest's header.
 (define fragment
   [Site [Tag | _]] -> (error "~S: ~A belongs in the program manifest" (site Site) Tag)
-    where (element? Tag [pre.program source linux macos windows])
+    where (element? Tag [program source linux macos windows])
   Pair -> Pair)
 
 (define read-unit
@@ -378,14 +378,14 @@
       (map (function fragment) Forms)))
 
 (define compose
-  Dir [[Site [pre.program | Roots]] | Rest] ->
+  Dir [[Site [program | Roots]] | Rest] ->
     (let _ (unit-names Roots Site)
          Header (program-header Rest)
          Rows (units (if (= Header []) Rest (tl Rest)) [] [])
          Order (reverse (order Roots Rows [] [] Site))
       (append Header (mapcan (/. M (read-unit Dir (assoc M Rows))) Order)))
     where (cons? Roots)
-  _ _ -> (error "expected (pre.program root ...) with at least one source root"))
+  _ _ -> (error "expected (program root ...) with at least one source root"))
 
 (define program-header
   [[Site [windows | Modules]] | _] -> [[Site [windows | Modules]]]

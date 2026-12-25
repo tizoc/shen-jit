@@ -66,9 +66,9 @@ def split_image(root, target):
     driver = ("macos.shen",) if mac else ("compile.shen", target)
     output = b"z" * 65000
     writes = " ".join(['(write-bytes 1 "' + output.decode() + '")'] * 8)
-    source = f"""(pre.array table i32 65536)
+    source = f"""(static-array table i32 65536)
 (define main {{i32 --> i32}} N ->
-  (do (pre.put table 65535 N) {writes} (pre.get table 65535)))"""
+  (do (table-> 65535 N) {writes} (table 65535)))"""
     src.write_text(source)
     host(NEW, *driver, src, dest)
     image = dest.read_bytes()
@@ -85,7 +85,7 @@ def split_image(root, target):
         exe = launch(root, "split-test", image)
         result = subprocess.run([exe], capture_output=True, timeout=10)
         assert (result.returncode, result.stdout, result.stderr) == (1, output * 8, b"")
-    src.write_text("(pre.array extra u8 1)\n" + source)
+    src.write_text("(static-array extra u8 1)\n" + source)
     host(NEW, *driver, src, dest, reject=b"static storage exceeds 256 KiB")
     assert dest.read_bytes() == image
 

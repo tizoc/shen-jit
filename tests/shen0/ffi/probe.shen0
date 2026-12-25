@@ -1,4 +1,4 @@
-(pre.record visits (count i32 40))
+(static visits (count : i32 40))
 
 (define increment {usize --> usize}
   X -> (wrap+ X 43))
@@ -6,7 +6,7 @@
 (define again {usize --> usize --> usize --> usize --> usize --> usize --> usize}
   F A B C D E ->
     (let Before (wrap+ A B C D E)
-         _ (pre.put visits count (wrap+ (pre.get visits count) 1))
+         _ (visits.count-> (wrap+ (visits.count) 1))
          Result (ffi.call F 1 A B C D E)
       (wrap+ Before Result)))
 
@@ -26,7 +26,7 @@
                                0 0 0 0)
                Total (ffi.call Run 11 22 33 44 55 (ffi.callback (fn again)))
             (if (and (repeat-call Equal (ffi.callback (fn increment)) 3)
-                     (= Same 1) (= Total 202) (= (pre.get visits count) 42)) 0 3)))))
+                     (= Same 1) (= Total 202) (= (visits.count) 42)) 0 3)))))
 
 (define handle-ok? {usize --> boolean}
   H -> (let Create (ffi.symbol H (bytes "createc#0;"))

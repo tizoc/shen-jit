@@ -86,7 +86,7 @@ A manifest, [`lines-linux.program`](../tools/shen0/examples/lines/lines-linux.pr
 files and declares the capabilities the program needs: reading in chunks and writing output:
 
 ```shen
-(pre.program app)
+(program app)
 (linux chunks file-out)
 (source app "lines-linux.shen0" lines)
 (source lines "lines.shen0")

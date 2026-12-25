@@ -1,4 +1,4 @@
-(pre.program app)
+(program app)
 (macos chunks file-out)
 (source app "lines-macos.shen0" lines)
 (source lines "lines.shen0")

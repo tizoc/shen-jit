@@ -1,7 +1,7 @@
 (shen.x.namespace shen0
   (use shen-jit)
   (externals [handle array byte-array fn-i32 i32 ref region usize literal pair result.t tagged wide])
-  (export name? index-of offset static-word? argument-slots physical push-slots slot-count)
+  (export name? index-of static-cell argument-slots physical push-slots slot-count)
 
 \\ Private calls keep the last scalar in a register. A pair occupies one
 \\ aligned slot. A tagged result takes a payload slot and a tag slot.
@@ -49,7 +49,8 @@
       (if (padded? Last) [[] | Names] Names)))
 
 \\ Static layout. Record fields precede the zero-filled arrays.
-\\ Each slot is [object field type byte-offset initializer-or-count].
+\\ Each slot is [getter setter type byte-offset initializer-or-count].
+\\ An array's getter is its own name.
 (define index-of
   X [X | _] -> 0
   X [_ | Rest] -> (+ 1 (index-of X Rest)))
@@ -68,13 +69,14 @@
 
 (define fields
   _ [] _ _ At Slots -> [At Slots]
-  Obj [[Key Type Init] | More] Fs Seen At Slots ->
+  Obj [[Key : Type Init] | More] Fs Seen At Slots ->
     (let Size (field-size Type Init Fs Obj Key)
          Offset (align At Size)
          Value (if (= Type fn-i32) Init (constant Type Init))
+         Get (member Obj Key)
       (fields Obj More Fs [Key | Seen] (+ Offset Size)
-              [[Obj Key Type Offset Value] | Slots]))
-    where (and (name? Key) (not (element? Key Seen)))
+              [[Get (setter Get) Type Offset Value] | Slots]))
+    where (and (valid-key? Obj Key) (not (element? Key Seen)))
   Obj _ _ _ _ _ -> (error "invalid or duplicate field in ~A" Obj))
 
 (define records
@@ -88,7 +90,7 @@
     (let Width (if (= T i32) 4 1)
          Offset (align At Width)
          Kind (if (= T i32) array byte-array)
-      (arrays Rest (+ Offset (* Width N)) [[Obj [] Kind Offset N] | Slots])))
+      (arrays Rest (+ Offset (* Width N)) [[Obj (setter Obj) Kind Offset N] | Slots])))
 
 (define storage-layout
   [File Slots] Arrays ->
@@ -97,17 +99,9 @@
           (error "static storage exceeds 256 KiB (~A bytes requested)" (hd Layout))
           [File | Layout])))
 
-(define static-word?
-  O K [[O K usize _ _] | _] -> true
-  O K [_ | Rest] -> (static-word? O K Rest)
-  _ _ _ -> false)
-
-(define offset
-  O Key Type [[O Key Type At _] | _] -> At
-  O I i32 [[O [] array At N] | _] ->
-    (if (and (shen-jit.fixnum? I) (<= 0 I) (< I N))
-        (+ At (* 4 I))
-        (error "invalid index ~S for ~A" I O))
-  O K T [_ | Rest] -> (offset O K T Rest)
-  O K i32 [] -> (error "no i32 or usize location ~S in ~S" K O)
-  O K T [] -> (error "no ~A location ~S in ~S" T K O)))
+\\ What a name does to static storage: [get-or-set type offset initializer-or-count].
+(define static-cell
+  F [[F _ | Cell] | _] -> [get | Cell]
+  F [[_ F | Cell] | _] -> [set | Cell]
+  F [_ | Rest] -> (static-cell F Rest)
+  _ [] -> []))
