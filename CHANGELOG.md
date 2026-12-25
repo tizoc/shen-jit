@@ -5,111 +5,64 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
-### Changed
-
-- Shen/0 declares structs with one form, `(record point (x : i32) (y : i32))`,
-  in place of `defstruct` followed by `(mutable point)`. Its type is
-  `(ref point)`. Fields can also be `u32`. Struct values of one or two
-  words, declared with `(value T)`, are gone, along with their labelled
-  constructors and patterns: pass the fields, or a reference.
-- Shen/0 records belong to their namespace, as layouts do. Export and import
-  one by name to use its type and accessors elsewhere.
-- Shen/0 static records can hold `usize` fields, as in
-  `(pre.record state (next usize 0))`.
-- A Shen/0 function that takes a known callback can take two values before
-  it. `vm.with-bytes`, `vm.with-words` and `vm.with-input` take the address
-  and the length, and `vm.address` replaces `vm.input-range`.
-- Shen/0 accepts `one-of` in `requires` and `ensures` for finite sets of
-  unsigned integers. A known subset can satisfy a wider contract.
-  Addition, subtraction and multiplication with a literal propagate
-  those sets, including wraparound at the declared width.
-- Shen/0 functions can guarantee an in-range index or a nonzero unsigned
-  result with `{ensures ...}`. A direct caller can use the bound result
-  without repeating the guard.
-- Direct Shen/0 helpers can declare `{requires ...}` for view bounds
-  and unsigned nonzero divisors. The compiler checks every call.
-- Shen/0 accepts unsigned division and remainder guarded against zero.
-  An index check on the wrong view now gets a specific diagnostic.
-- Shen/0 now declares borrowed results inside `define`. Label the
-  lending argument, for example `B : (slice u8)`, and put `{borrows B}`
-  after the signature. This replaces the separate positional declaration.
-  Several arguments can lend a result, or it can come from static storage.
-- Shen/0 mutable records and word layouts can hold typed handles to
-  word layouts. Accessors check the layout and use one word of storage.
-
-- Shen/0 executables can print a failing check with its file, line and byte column
-  with `--diagnose-traps`. Use `make DIAGNOSE_TRAPS=1` for the runtime.
-  Add `GUARD_PAGES=1` to catch accesses just past movable tables and
-  runtime-allocated large heap blocks. During GC stress on macOS and
-  Linux this also catches stale reads from the inactive survivor space
-  when the OS allows page protection.
-
-- Shen/0 checks template bodies against the declared types before
-  specialization. Arithmetic and equality on an unconstrained parameter
-  now fail even if every caller supplies integers. Declare the integer
-  type or pass the operation as a callback. Use `let _` to discard a
-  generic result that might report a failure.
-- The launcher and embedded runtime reserve less virtual address space.
-  Heap limits now size the collector’s reservation. Auxiliary tables grow
-  on demand in both the main VM and worker isolates.
-- Shen/0 now powers the default launcher and releases on all six targets.
-  Rebuild saved images with the new launcher. `make bootstrap-c` keeps the
-  C reference available in a checkout as `build/legacy/c-shen-jit`.
-- Source archives now use `make deps-seed` or an explicit `SHEN0_HOST`.
-  The C runtime, SLJIT and xxHash sources remain in the checkout under `legacy/`.
-- In Shen/0, `do` rejects a `boolean` or `result.t` before its last expression, as it can
-  report a failure. Bind it to `_` in a `let` to ignore it.
-- `=` on cyclic or oversized terms now raises the catchable error
-  `=: cyclic or oversized term` instead of terminating the process.
-- `define-native` refuses `shen-jit.apply` in code that uses raw registers
-  or loops, as it does any other call.
+The runtime, its collector and its code generators are now written in Shen/0, a
+statically checked subset of Shen for systems programming, and no longer in C.
+Shen programs, the command line, libraries and the C API work as before.
 
 ### Added
 
-- `let-ok` in Shen/0 binds the payloads of successful results and returns the first error.
-- Shen/0 executables and shared libraries name their functions, so that a debugger or a crash
-  report shows which one trapped. `--strip` leaves the names out.
-- Export integer functions from a closed Shen program with `make closed-library`.
-  The program can call C, and a process can load several such libraries.
-- Build native shared libraries from Shen/0 and embed Shen/JIT in a C host
-  with `make shared` and `include/shen_embed.h` on dynamic targets.
-- Shen/0 can emit shared libraries for Linux, macOS and Windows directly.
-  Declare C entry points with `c-export` and use `tools/shen0/shared.shen`.
-- A separate offline bootstrap kit builds Shen/JIT from source with Chez
-  Scheme. Both Scheme bootstrap paths can also emit the unsigned runtime
-  and closed runner for another supported target.
-- Build from a checkout without a C compiler using the pinned Shen/JIT
-  release. For independent recovery, `make deps-scheme` followed by
-  `make bootstrap-scheme` builds from Shen/Scheme and the composer sources.
+- [Shen/0](docs/shen0.md) itself, still experimental, can be used for other programs.
+  Its compiler, in `tools/shen0/` in the sources, runs on Shen/JIT and writes ARM64 and x86-64
+  executables and shared libraries for Linux, macOS and Windows, from any of them, without a C
+  compiler, assembler or linker.
+  - Programs are written with clauses, patterns and guards. Records, word layouts and byte
+    slices have checked types, and references and slices cannot outlive what they point into.
+  - Arithmetic stops the program on overflow and indexing stops it out of bounds, unless the
+    compiler proves that neither can happen. Functions can state what they need and what
+    they return with `{requires ...}` and `{ensures ...}`, which are checked at compile time.
+  - `into` runs a recursive definition over bytes as one loop into a buffer that the caller
+    provides, and `let-ok` passes on the first error of several steps.
+  - Executables and libraries name their functions, so that a debugger or a crash report shows
+    which one stopped. `--strip` leaves the names out, and `--diagnose-traps` prints the file,
+    line and column of the check that failed.
+  - `c-export` declares the entry points of a shared library.
+  - The examples count lines, copy a file, print a CRC-32 and describe a WAV file.
+- Shen/JIT can be embedded in a C or C++ program. `make shared` builds it as a shared library,
+  with its interface in `include/shen_embed.h`. See
+  [the guide](docs/ffi.md#embedding-shenjit-in-a-native-application).
+- `make closed-library` builds a shared library and a C header from a closed Shen program that
+  exports functions over integers. The program can call C, and a process can load several.
+- A release has a separate bootstrap kit, which builds Shen/JIT offline from its sources with
+  Chez Scheme. From a checkout, `make deps-scheme` and `make bootstrap-scheme` build it with
+  Shen/Scheme. Both can also make the runtime for another platform.
+
+### Changed
+
+- Rebuild saved images and executables with the new release.
+- Building Shen/JIT no longer needs a C compiler. It needs an earlier Shen/JIT, which
+  `make deps` fetches in a checkout and `make deps-seed` in a source archive. `SHEN0_HOST`
+  names another one. The C runtime stays in the repository under `legacy/`, but not in
+  source archives.
+- With `SHEN_JIT_MAX_HEAP` set, the process reserves address space for that limit: about 43 GiB
+  for 256 MB on macOS, where it reserved 234 GiB with any limit.
+- `=` on cyclic or oversized terms raises `=: cyclic or oversized term`, which a program can
+  catch. It ended the process.
+- `SHEN_JIT_PROFILE` no longer names the runtime's own functions one by one. It still names
+  Shen functions and those of C libraries.
+- `define-native` refuses `shen-jit.apply` in code that uses raw registers or loops, as it
+  does any other call.
 
 ### Fixed
 
-- When the host refuses a large initial `SHEN_JIT_SEMISPACE`, the
-  launcher retries with a smaller heap before giving up on the image.
-- Shen/0 points to the offending word-layout accessor when its receiver
-  or stored value has the wrong type.
-- A saved or built executable now follows the umask, as other new files do.
-  It was always readable and executable by everyone.
-- 256 or more curried applications or lambdas in a row now load. They were
-  refused as a call or function with more than 255 arguments.
 - A deep recursion no longer keeps values that its suspended calls never read
   again. Walking a string with `(@s X Xs)` patterns took memory quadratic in
   its length.
-- Saving an executable now reports an allocation failure while preparing
-  the entry point as out of memory and leaves the destination intact.
-- Startup, saving an executable and a closed build now stop if memory runs
-  out while they set a global. A saved executable could run the launcher
-  instead of its program.
-- A failed large or oversized allocation near `SHEN_JIT_MAX_HEAP` now reopens
-  the out-of-memory reserve so the runtime constructs the `out of memory`
-  exception instead of raising `[]`.
-- Calling a missing C function when no memory is left for the error's text
-  now raises `out of memory`. The program could end with an empty error.
-- Errors for a wrong number of arguments, for a library built for another
-  version of the C API, or that show an offending value no longer lose a
-  number or the value when memory runs out.
-- An isolate that ends with its heap full always prints a reason. It could
-  print only "isolate failed", or a stray "?" after the error.
+- 256 or more curried applications or lambdas in a row now load. They were
+  refused as a call or function with more than 255 arguments.
+- A saved or built executable follows the umask, as other new files do.
+  It was always readable and executable by everyone.
+- An error raised close to `SHEN_JIT_MAX_HEAP`, such as for a large allocation that fails,
+  always reaches its handler as an exception. The handler could receive `[]` instead.
 
 ## [0.21] - 2026-12-17
 
