@@ -11,8 +11,12 @@
 \\ Whether X is a symbol object. The kernel's portable symbol? also checks the
 \\ characters of the name (it rejects :=), and ports override it differently,
 \\ so the lowerer uses this exact test. In shen-jit it is a primitive, and
-\\ sealed, so this definition is refused there. Shen/Scheme's symbol? is exact.
-(trap-error (eval [define shen-jit.symbol? X -> [symbol? X]]) (/. E skip))
+\\ sealed, so this definition is refused there. Shen/Scheme's symbol? rejects
+\\ the comma, so this asks what else X could be.
+(trap-error (eval [define shen-jit.symbol?
+                    X -> [not [or [cons? X] [empty? X] [string? X] [number? X] [boolean? X]
+                                  [absvector? X]]]])
+            (/. E skip))
 
 (define shen-jit.host.files
   -> ["toplevel" "core" "sys" "dict" "sequent" "yacc" "reader" "prolog" "track" "load"

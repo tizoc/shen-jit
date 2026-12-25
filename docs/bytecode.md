@@ -782,6 +782,8 @@ shifts, `bswap32`, `clz` and `ctz`. The others call runtime helpers.
 - `(cons (const A) (cons ...))` computed into a slot that is not a parameter's
   computes its tail into that same slot, so a long chain with constant heads
   takes one slot.
+- `(intern "s")` of a literal string is the symbol, or the Boolean, that it names, as a constant, unless a variable
+  has that name. The kernel's parsers compare each token with `(intern ";")` and the like.
 - `(+ A B)`, `(- A B)` and `(* A B)` of two integer constants below 10^9 in magnitude
   are their result, as a constant.
 - A definition whose body (or a branch of it in tail position) is `(if C X

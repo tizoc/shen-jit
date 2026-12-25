@@ -81,7 +81,7 @@
   S [X | Xs] -> (do (pr "(" S) (shen-jit.stage0.write S X) (shen-jit.stage0.write-rest S Xs))
   S X -> (shen-jit.stage0.write-string S X) where (string? X)
   S X -> (pr (str X) S) where (or (number? X) (boolean? X))
-  S X -> (pr (shen-jit.stage0.symbol-name X) S) where (symbol? X)
+  S X -> (pr (shen-jit.stage0.symbol-name X) S) where (shen-jit.symbol? X)
   _ X -> (simple-error (make-string "stage 0: cannot print ~S" X)))
 
 (define shen-jit.stage0.write-rest

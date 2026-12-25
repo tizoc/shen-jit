@@ -917,3 +917,23 @@ by −0.3%, typed tests by −1.1% and HTTP response loading by −0.6%. Allocat
 fell in all eight probes, from 19,432 to 19,237 bytes for a plain compile.
 The 3,017 typed definitions captured from libraries and programs gave the
 same bytecode. Both bootstrap hosts agreed.
+
+## Literal `intern` as a constant (2026-12-24, Apple M3 Max)
+
+The kernel's parsers write separators as `(intern ";")`, `(intern ":")` and so
+on, and evaluate them for each token or form they look at. Of 833,000 calls
+into the runtime that the kernel suite made, 206,000 were these. Of 194,000 in
+a load of `datalog`, they were 117,000. The name always gives the same symbol,
+so the lowerer now makes it a constant, unless a variable has that name, which
+`check.shen` refuses as a constant.
+
+Stage 0 has to print such symbols, and Shen's `symbol?` rejects `:=`, so it
+asks `shen-jit.symbol?`. Shen/Scheme's own `symbol?` rejects the comma, which
+only `make check-bootstrap-independent` found. Its stand-in for
+`shen-jit.symbol?` now asks what else a value could be.
+
+Against 0.21, before and after: kernel suite 1.04 and 1.00, `datalog` 1.11 and
+1.08, `http` 1.06 and 1.03, `smt` 1.07 and 1.04. Startup does not change.
+
+Another 501,000 of the suite's calls were `integer?` of a float, from the one
+test that `(prime*? 1000003)` makes. Left alone, as only that test does it.
