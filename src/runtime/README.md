@@ -30,6 +30,11 @@ that still fit in the allocation. It also misses underruns and accesses
 that skip over the guard. Small objects in the copying heap, fixed
 reservations and blocks supplied by foreign code are unchanged.
 
+When invoking `tools/shen0/runtime.shen` directly, the builder and runner
+accept `--diagnose-traps`, `--guard-pages`, `--static` (Linux only) and
+`--runner` once each in any order after `--unsafe --smt` and before the
+target, image ID file and output path.
+
 For independent recovery run `make deps-scheme` and `make bootstrap-scheme`.
 After fetching both sets of dependencies, `make check-bootstrap-independent`
 compares five generations built from source. In a source archive use `make deps-seed` to fetch the compiler host.

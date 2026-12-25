@@ -103,12 +103,15 @@
   Row -> Row)
 
 (define compile-runtime
-  Role Static Target IdFile Out Options ->
-    (if (and Static (not (element? Target ["linux-arm64" "linux-x86-64"])))
-        (error "static runtime requires Linux")
-        (let Forms (assemble Role Static Target IdFile)
-             Source (if (element? "--guard-pages" Options) (map (function guarded) Forms) Forms)
-          (core.write-image Out (build Target Source ["--unsafe" "--smt" "--strip" | Options])))))
+  Target IdFile Out Options ->
+    (let Static (element? "--static" Options)
+         Role (if (element? "--runner" Options) runner builder)
+         Flags (if (element? "--diagnose-traps" Options) ["--diagnose-traps"] [])
+      (if (and Static (not (element? Target ["linux-arm64" "linux-x86-64"])))
+          (error "static runtime requires Linux")
+          (let Forms (assemble Role Static Target IdFile)
+               Source (if (element? "--guard-pages" Options) (map (function guarded) Forms) Forms)
+            (core.write-image Out (build Target Source ["--unsafe" "--smt" "--strip" | Flags]))))))
 
 \\ save-closed appends an image with its byte count in the last 16 bytes.
 (define snapshot
@@ -158,13 +161,13 @@
   Target _ -> (error "unsupported runtime target ~A" Target))
 
 (define runtime-options
-  Options ["--guard-pages" | Args] -> (runtime-options ["--guard-pages" | Options] Args)
-    where (not (element? "--guard-pages" Options))
-  Options ["--static" "--runner" T I O] -> (compile-runtime runner true T I O Options)
-  Options ["--static" T I O] -> (compile-runtime builder true T I O Options)
-  Options ["--runner" T I O] -> (compile-runtime runner false T I O Options)
-  Options [T I O] -> (compile-runtime builder false T I O Options)
-  _ _ -> (error "expected [--static] [--runner] TARGET ID-FILE OUTPUT"))
+  Options [Flag | Args] ->
+    (if (element? Flag Options)
+        (error "duplicate runtime option ~A" Flag)
+        (runtime-options [Flag | Options] Args))
+    where (element? Flag ["--guard-pages" "--diagnose-traps" "--static" "--runner"])
+  Options [T I O] -> (compile-runtime T I O Options)
+  _ _ -> (error "expected runtime options followed by TARGET ID-FILE OUTPUT"))
 
 (define command
   ["--unsafe" "--smt" "--closed-library" T Id Image Wrappers Out] ->
@@ -172,7 +175,6 @@
              (snapshot Image) Out)
   ["--unsafe" "--smt" "--library" T Id Image Out] ->
     (library T (assemble embed false T Id) (shen-jit.read-file Image false) Out)
-  ["--unsafe" "--smt" "--diagnose-traps" | Args] -> (runtime-options ["--diagnose-traps"] Args)
   ["--unsafe" "--smt" | Args] -> (runtime-options [] Args)
   ["--check-values" Target Role Id] ->
     (do (module.load "tools/check-values.shenmod")
