@@ -1067,3 +1067,45 @@ the bundled image. Medians of 80 runs with the clock read between steps, in µs:
 Startup takes 1.50 ms of user time against 1.86 before and 1.42 in 0.21, and
 3.06 ms of wall time against 3.41 and 2.81 (150 runs). Images from outside are
 checked as before.
+
+## Taking and interning names in the reader (2026-12-24, Apple M3 Max)
+
+Samples of a `datalog` load put compiled code, equality and compiling level
+with 0.21. What is left is in calls to the runtime, timed one by one:
+
+| | 0.21 | Before | After | Calls in the load |
+| --- | ---: | ---: | ---: | ---: |
+| `intern` of a private name | 20 ns | 50 ns | 51 ns | 47,209 of any name |
+| `bytes->string`, 16 bytes | 9.5 ns | 37 ns | 15 ns | 33,322 |
+| Installing a small function | 0.74 µs | 1.4 µs | 1.4 µs | 983 of any size |
+
+- The reader takes each name from its source with `bytes->string`, which went
+  through some 17 small functions. A piece of up to 255 bytes of a string or a
+  byte object is now copied by words in one of them. Going through the general
+  checks and allocator instead took 26 ns.
+- Compiled code looks for a name in a small table of symbols before it calls
+  `intern`, but only isolates filled it, so elsewhere it always missed. Now
+  every VM keeps the published symbols that it interns there.
+
+Wall time against 0.21, medians of 26 alternating loads, before the changes to
+the image above, with them, and with both:
+
+| | Before | Image | Both |
+| --- | ---: | ---: | ---: |
+| `datalog` | 1.046 | 1.041 | 1.026 |
+| `http` | 1.027 | 1.023 | 1.018 |
+| `smt` | 1.019 | 1.020 | 1.005 |
+
+Tried, and left out:
+
+- Keeping private symbols in the table too, emptied when a collection sweeps
+  them: 0.1 to 0.5 ms less in a load, but 70 ns against 50 for `intern` over
+  2,000 names in turn.
+- Finding the next instruction without a branch in `decode.next`, the busiest
+  runtime function of the load, and larger budgets for inlining helpers with
+  many callers in the Shen/0 compiler: no consistent gain.
+- Not unmapping memory at exit: 0.95 ms less CPU in a load, 0.2 ms of wall
+  time.
+
+Installing a function reads its code in several passes, which could be fewer.
+That was not tried.

@@ -1,6 +1,6 @@
 (namespace primitives
   (export arg bool fix-result function inlined? is? numeric primitive supports?)
-  (import api bindings data dict foreign heap install interrupt (inventory prim) io isolates
+  (import api binary bindings data dict foreign heap install interrupt (inventory prim) io isolates
           jit message numbers objects paths pointer runtime save scalar (storage state space)
           trace track (value vm type tag) words worker))
 
@@ -119,11 +119,12 @@
                     (message.message VM (bytes "tl: ") A (bytes " is not a pair"))))
         where (one-of Op #prim.hd #prim.tl)
       #prim.consp -> (bool (= (value.tag A) #tag.pair))
+      #prim.bytes-string -> (binary.piece VM A B (arg VM 2))
       Op -> (data.invoke VM Op A B)
         where (or (in-range Op #prim.cn #prim.string-n)
                   (in-range Op #prim.absvector #prim.set-address)
-                  (in-range Op #prim.bytes #prim.copy-bytes)
-                  (one-of Op #prim.hash #prim.filled-vector #prim.taggedp #prim.vectorp
+                  (in-range Op #prim.bytes #prim.string-bytes)
+                  (one-of Op #prim.copy-bytes #prim.hash #prim.filled-vector #prim.taggedp #prim.vectorp
                           #prim.absvector3 #prim.append #prim.struct-ref #prim.xxh64 #prim.field))
       #prim.intern -> (objects.intern VM A)
       Op -> (bindings.global-op VM Op A B) where (one-of Op #prim.set #prim.value)
