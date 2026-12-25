@@ -297,6 +297,8 @@
     (let P (actor.make Address)
          B (state.make (actor.builder P))
          _ (open P)
+         _ (when (= (actor.ended P) 0)
+             (closed.error (bytes "shen-jit: an isolate cannot start: out of memoryc#10;")))
          _ (isolates.lock B)
          G (group.make (isolates.group-of B))
       (do (when (= (actor.ended P) 0) (end B P))

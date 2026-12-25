@@ -78,7 +78,9 @@ does with its connections, or one isolate handed to other code to keep; elsewher
 An isolate ends when its function returns, or raises an error that nothing catches, which is printed to stderr.
 `(isolate.monitor I)` returns a receive endpoint that gets `[down I Reason]` when `I` ends, or at once if it has, and
 is then closed, so that a second receive raises "channel closed", the reason being `normal`, the error's message,
-`killed`, or `ended` for one that could not start or ended long enough ago that its record was used again.
+`killed`, or `ended` for one that could not start or ended long enough ago that its record was used again. One that could
+not start also says so on standard error. Under a limit on address space (`ulimit -v`), set `SHEN_JIT_MAX_HEAP`, so that
+each reserves less.
 
 `(isolate.kill I)` raises "killed" at `I`'s next channel operation, waking it if it waits on a channel, so that its
 handlers can clean up; an isolate busy elsewhere goes on until then, or until it calls `(isolate.check-kill)`, as
