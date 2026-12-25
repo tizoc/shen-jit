@@ -1,5 +1,5 @@
 (namespace launch
-  (export settings failed image-heap-limit line run-main stderr storage-run)
+  (export settings failed image-heap-limit line run-main save-image stderr storage-run)
   (import api data entries outgoing foreign image interrupt (io stdio) isolates message
           objects paths pointer primitives profile runtime save settings stage stats
           (storage state space) trace (value vm type)))
@@ -75,7 +75,7 @@
                      _ (when (= (isolates.group-of VM) 0) (stats.roots VM))
                   (cases (= Result #vm.cleared) (failed VM)
                          (and (not Program) (> (pre.get launch save) 0))
-                           (if-builder (if (save.restore VM) (save.image VM (pre.get launch save)) 1) 1)
+                           (if-builder (if (save.restore VM) (save-image VM (pre.get launch save)) 1) 1)
                          true 0))
                 (unable 0)))
           (unable 0))))
@@ -270,6 +270,16 @@
 
 (define refuse-path {(span u8) --> i32}
   B -> (refuse (read-only B)))
+
+(define unwritable {(slice u8) --> i32}
+  B -> (do (stderr (bytes "shen-jit: cannot write "))
+           (line B 0 (wrap- (length B) 1))
+           (stderr (bytes "c#10;"))
+           1))
+
+\\ Argument I names the file.
+(define save-image {(handle state) --> i32 --> i32}
+  VM I -> (if (= (save.image VM I) 0) 0 (io.with-arg I (fn unwritable))))
 
 (define refuse-self {i32 --> i32}
   _ -> (io.with-arg (i32.of 0) (fn refuse)))

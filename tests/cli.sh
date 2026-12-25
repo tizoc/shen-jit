@@ -1404,6 +1404,10 @@ check save-exe-undefined "$dir/bad.out" "nosuch is not a function of no argument
 check save-exe-arity "$dir/bad.out" "two.f is not a function of no arguments"
 check save-exe-unwritable "$dir/bad.out" 'save-executable: cannot write "none/x"'
 check save-exe-goes-on "$dir/bad.out" "still here"
+(cd "$dir" && "$SHEN" --save none/x.img eval -q -e 1) > "$dir/bad.out" 2>&1
+echo "status $?" >> "$dir/bad.out"
+check save-image-unwritable "$dir/bad.out" "shen-jit: cannot write none/x.img"
+check save-image-unwritable-status "$dir/bad.out" "status 1"
 # Failure after the launch state has changed ends the process. An existing
 # directory cannot be replaced by the new executable.
 mkdir "$dir/existing"
