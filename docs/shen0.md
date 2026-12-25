@@ -205,6 +205,17 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
   in main: a stack view cannot leave its lexical scope
   ```
 
+  A function can return a view of one of its inputs. Name the possible
+  sources in its signature and list them in `{borrows ...}`. The result
+  stays within the shorter lifetime. Check its length before indexing it.
+
+  ```shen
+  (define pick
+    {Left : (slice u8) --> Right : (slice u8) --> boolean --> (slice u8)}
+    {borrows Left Right}
+    A B Flag -> (if Flag A B))
+  ```
+
 - **Checked arithmetic and proved indexing.** `+`, `-` and `*` trap on integer overflow instead of
   wrapping silently, with traps elided automatically when flow facts or bounds prove them safe
   (such as `(+ I 1)` under `I < (length Bytes)` or `(- (length Bytes) I)` under

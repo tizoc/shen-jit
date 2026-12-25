@@ -7,6 +7,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Shen/0 now declares borrowed results inside `define`. Label the
+  lending argument, for example `B : (slice u8)`, and put `{borrows B}`
+  after the signature. This replaces the separate positional declaration.
+  Several arguments can lend a result, or it can come from static storage.
 - Shen/0 mutable records and word layouts can hold typed handles to
   word layouts. Accessors check the layout and use one word of storage.
 

@@ -45,8 +45,7 @@ LOOP = """(define next {i32 --> (result.t (i32 * i32))}
 # Written keeps the loan of Out, so it can index a view of itself and
 # leave a function that lends Out.
 INTO = """(define bump {u8 --> u8} X -> (wrap+ X 1))
-(returns-from twice 1)
-(define twice {(span u8) --> (span u8) --> (slice u8) --> (result.t (i32 * (span u8)))}
+(define twice {Out : (span u8) --> (span u8) --> (slice u8) --> (result.t (i32 * (span u8)))} {borrows Out}
   Out Work In -> (let-ok Half (into Work (map (fn bump) In))
                          Written (into Out (map (fn bump) Half))
                    (ok Written)))
@@ -149,8 +148,7 @@ ESCAPES = [
 
 ESCAPE = """(define bump {u8 --> u8} X -> (wrap+ X 1))
 (define count {(slice u8) --> (result.t (i32 * usize))} In -> (ok (length In)))
-(returns-from leak 1)
-(define leak {(span u8) --> (slice u8) --> (result.t (i32 * (span u8)))}
+(define leak {B : (span u8) --> (slice u8) --> (result.t (i32 * (span u8)))} {borrows B}
   B In -> %s)
 (define main {i32 --> i32} N -> N)"""
 
@@ -203,7 +201,7 @@ def run():
             reject(ESCAPE % body, b"a stack view cannot leave its lexical scope")
         # The loan of a let-ok body must be the one its function lends.
         reject((ESCAPE % "(let-ok W (into C (map (fn bump) In)) (ok W))")
-               .replace("leak {(span u8)", "leak {(span u8) --> (span u8)").replace("  B In ->", "  B C In ->"),
+               .replace("leak {B : (span u8)", "leak {B : (span u8) --> (span u8)").replace("  B In ->", "  B C In ->"),
                b"cannot prove result borrows argument 1")
 
 

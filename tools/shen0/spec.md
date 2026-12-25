@@ -742,23 +742,46 @@ not freeze other aliases.
   four-byte read. Both comparisons matter because subtraction wraps.
   The operation creates no new view. Ordinary `at` still requires a
   proof for its index.
-- Place `(returns-from f 1)` immediately before the definition of f in
-  the same file to tie its borrowed return to its first argument.
-  Argument numbering starts at one. Check all return paths. A whole
-  view and a borrowed prefix have different range guarantees.
+- A function returning a view or an initialized prefix declares its
+  origins in a `{borrows ...}` block between the type and the clauses.
+  Write `Name :` before a parameter type to name it. Labels are distinct
+  variables local to the signature and its contracts. They do not bind
+  clause variables. The result can also have a label, but cannot lend
+  storage to itself. Unlabelled signatures still work.
+
+```shen
+(define pick
+  {Left : (slice u8) --> Right : (slice u8) --> boolean --> (slice u8)}
+  {borrows Left Right}
+  A B Flag -> (if Flag A B))
+
+(define empty {i32 --> (slice u8)} {borrows static}
+  _ -> (bytes ""))
+```
+
+Each named input must be able to supply the result. A span may lend
+a slice of the same element type. A slice cannot lend a span. Name each
+origin once. Use `static` alone for byte literals and static arrays.
+The checker verifies every return path, including those of unused functions.
+A whole view preserves its input range. An initialized prefix can be
+shorter and needs its own length check.
+
+The result of `pick` must stay within both input lifetimes. Bind it to
+a local and guard its own length before indexing it. A guard on just
+one input is insufficient unless both inputs have the same proved range.
 
 An arena loan may also delegate to an earlier checked definition.
 For example, given a value record document with a usize source field,
 
 ```shen
-(returns-from contents 1)
-(define contents {(arena u8) --> document --> (slice u8)}
+(define contents {A : (arena u8) --> document --> (slice u8)}
+  {borrows A}
   A Doc -> (buffer.sealed A (document.source Doc)))
 ```
 
 The body must directly return a call passing the unchanged arena first.
 Each link takes two arguments, returns a byte slice and declares
-`returns-from` argument 1. Requiring an earlier definition rules out
+the first argument as its only origin. Requiring an earlier definition rules out
 circular proofs. The chain must end at the checked sealed buffer lookup.
 Only the arena lifetime carries through. The handle proves neither
 storage identity nor range.

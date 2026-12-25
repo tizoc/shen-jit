@@ -277,8 +277,7 @@ def errors(root, target):
     reason = build(root, target, src, reject=b"type error in main")
     assert bytes(src) in reason
     host(NEW, "analyze.shen", target, src, reject=b"type error in main")
-    src.write_text("""(returns-from select 2)
-(define select {(slice u8) --> (slice u8) --> (slice u8)}
+    src.write_text("""(define select {(slice u8) --> B : (slice u8) --> (slice u8)} {borrows B}
   A B -> A)
 (define main {i32 --> i32} _ -> 0)""")
     build(root, target, src, reject=b"cannot prove result borrows argument 2")

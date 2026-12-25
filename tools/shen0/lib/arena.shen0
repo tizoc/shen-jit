@@ -271,8 +271,7 @@
   A H -> (let D (sys.expect A H 2)
            (if (= D 0) -1 (sys.save D 4))))
 
-(returns-from buffer.sealed 1)
-(define buffer.sealed {(arena u8) --> usize --> (slice u8)}
+(define buffer.sealed {A : (arena u8) --> usize --> (slice u8)} {borrows A}
   A H -> (let D (sys.expect A H 4)
            (if (= D 0) (bytes "") (read-only (sys.span (sys.payload D) (sys.len D))))))
 
