@@ -313,8 +313,12 @@ caller-owned table cast to `uintptr_t`. Check for `SHEN_OK` before use.
    are borrowed for the call. On `SHEN_ERROR`, inspect `shen_exception` or
    `shen_exception_message` before another call. Guest exit requests and
    attempts to save executables or spawn isolates raise exceptions.
+   So `(shen.repl)` returns `SHEN_ERROR` at the end of input, but an exit
+   typed in it only shows its error.
 3. Follow the rooting rules in `shen.h`. A local value can move at the
-   next allocation. Keep a persistent root for values that must survive
+   next allocation. `SHEN_JIT_GC_STRESS` applies to an embedded runtime
+   too, and a value that is not a count makes `shen_open` return
+   `SHEN_INVALID`. Keep a persistent root for values that must survive
    `shen_leave(&api, vm)`. Leaving clears temporary roots and the exception.
    Definitions and globals persist until close.
 4. Delete persistent roots, leave, then call `shen_close(&api, rt)`.

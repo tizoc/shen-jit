@@ -9,6 +9,10 @@
 #ifdef __linux__
 #include <sys/resource.h>
 #endif
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 static void handler(int sig) { (void)sig; }
 
@@ -58,6 +62,50 @@ static void nested_on_thread(size_t stack, size_t used)
     assert(!pthread_create(&id, &attr, thread, (void *)used));
     assert(!pthread_join(id, NULL) && !pthread_attr_destroy(&attr));
 }
+
+#ifndef _WIN32
+/* The environment's GC stress applies here too, and finds a value held
+   across an allocation without a root. */
+static void stressed(void)
+{
+    shen_runtime *rt;
+    int status;
+    pid_t child = fork();
+    assert(child >= 0);
+    if (!child) {
+        assert(freopen("/dev/null", "w", stderr));
+        setenv("SHEN_JIT_GC_STRESS", "none", 1);
+        if (shen_open(&api, NULL, &rt) != SHEN_INVALID) _exit(1);
+        setenv("SHEN_JIT_GC_STRESS", "1", 1);
+        if (shen_open(&api, NULL, &rt) != SHEN_OK) _exit(2);
+        shen_vm *vm = shen_enter(&api, rt);
+        shen_value stale = shen_make_string(vm, "abc", 3);
+        shen_make_string(vm, "def", 3);
+        shen_cons(vm, stale, SHEN_NIL);
+        _exit(3);
+    }
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 70);
+}
+
+/* The REPL returns to the host at the end of input. */
+static void repl(void)
+{
+    shen_runtime *rt;
+    assert(freopen("/dev/null", "r", stdin));
+    assert(shen_open(&api, NULL, &rt) == SHEN_OK);
+    shen_vm *vm = shen_enter(&api, rt);
+    for (int i = 0; i < 2; i++) {
+        assert(shen_eval(&api, vm, "(shen.repl)") == SHEN_ERROR);
+        size_t n;
+        const char *p = shen_string_bytes(vm, shen_exception_message(vm), &n);
+        assert(n == 7 && !memcmp(p, "exit: 0", n));
+    }
+    assert(shen_eval(&api, vm, "(+ 40 2)") == shen_make_fixnum(42));
+    shen_leave(&api, vm);
+    assert(shen_close(&api, rt) == SHEN_OK);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -184,5 +232,9 @@ int main(int argc, char **argv)
     printf("open, eval and close %.2f ms\n", (clock() - start) * 1000.0 / (11 * CLOCKS_PER_SEC));
     assert(signal(SIGINT, SIG_DFL) == handler);
     free(image);
+#ifndef _WIN32
+    stressed();
+    repl();
+#endif
     return 0;
 }

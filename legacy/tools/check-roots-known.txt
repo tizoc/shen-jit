@@ -15,6 +15,7 @@ flag program.c program_install proc: a promoted procedure, in the program space
 flag track.h jit_track name: stop_tracking allocates only for an installed procedure whose name is published
 flag track.h jit_track code: read from the original procedure in program space, checked before allocating the wrapper roots
 flag curl.c stream_event args: an array, both of whose elements are rooted; the left side writes an element
+flag embed.c stressed stale: the child deliberately passes an unrooted string after collection and must exit with status 70
 flag ffi_lib.c allocated_past before: stale on purpose, for the tests that the runtime catches a value from before a collection
 
 skip ffi.c call_double: read by hand; calls C with raw words and doubles, no Shen value

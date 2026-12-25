@@ -36,12 +36,13 @@ builder raises there with shen-jit.unprepared, which a closed program is refused
 
 "At end of input the REPL ends the process. The kernel's REPL would report an
 empty stream at every prompt, forever. Only the REPL's own read exits; a read
-in user code still raises the error."
+in user code still raises the error. In an embedded runtime exit raises, and
+the mark tells the REPL's handler to pass that on to the host."
 
 (defun shen-jit.repl-read (Stream)
   (let Byte (shen.my-read-byte Stream)
     (if (= Byte -1)
-        (do (nl 1) (shen-jit.exit 0))
+        (do (nl 1) (do (set shen-jit.*input-mark* ()) (shen-jit.exit 0)))
         (shen.read-loop Stream Byte () (lambda X (shen.return? X))))))
 
 "fn makes its curried closure the first time it is asked for a name, and keeps

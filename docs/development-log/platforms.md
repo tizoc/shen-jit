@@ -1157,3 +1157,14 @@ before trying to encode them.
 Allow equal file sizes in the packers and readers. Keep the bound on
 the runner, require the records to be smaller than the runner and
 verify the reconstructed bytes against the checksum.
+
+## The REPL and GC stress in an embedded runtime (2026-12-25)
+
+`(shen.repl)` never returned at the end of input: exit raises there, and
+the REPL's own handler caught it and asked again. Mark the REPL's own
+exit in the global it already sets for each input, and raise from the
+handler, which runs outside the trap.
+
+`SHEN_JIT_GC_STRESS` was read by the launcher alone, so the check that
+`shen.h` recommends found nothing in a host. Read only that variable when
+opening. The heap settings stay the host's, as it chose the reservation.
