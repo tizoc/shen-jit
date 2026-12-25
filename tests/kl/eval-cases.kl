@@ -896,6 +896,13 @@ has them."
 (value false (= (shen-jit.string->bytes "abc") (shen-jit.string->bytes "abd")))
 (value false (= (shen-jit.string->bytes "abc") (shen-jit.string->bytes "abcd")))
 (value false (= (shen-jit.string->bytes "abc") "abc"))
+"Unsigned hash reduction, including a high-bit hash and a zero remainder."
+(value 106604 (shen-jit.hash 1 1000000))
+(value 339302739773382436 (shen-jit.hash -1 2305843009213693951))
+(value 1 (shen-jit.hash 42 1))
+(error (shen-jit.hash 42 0))
+(error (shen-jit.hash 42 -1))
+(error (shen-jit.hash 42 "1"))
 (value true (= (shen-jit.hash (shen-jit.string->bytes "abc") 1000) (shen-jit.hash (shen-jit.string->bytes "abc") 1000)))
 
 "Bit operations, on operands that are not constants too."

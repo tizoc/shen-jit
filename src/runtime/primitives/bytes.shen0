@@ -342,8 +342,6 @@
                (message.message VM (bytes "shen-jit.xxh64: ") Count (bytes " is not a valid count"))
              (and (value.fix? Width) (range? From Start N)
                   (or (= N 0)
-                      (<= K (usize.bits-i64
-                              (i64.checked-quot (i64.bits-usize (wrap- (pointer.size From) I))
-                                                (i64.bits-usize N))))))
+                      (<= K (quot (wrap- (pointer.size From) I) N))))
                (keys To (wrap+ (pointer.base From) I) N 0 K)
              true (message.message VM (bytes "shen-jit.xxh64: ") Start (bytes " is not a valid range")))))
