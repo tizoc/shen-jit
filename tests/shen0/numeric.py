@@ -91,6 +91,7 @@ def checked(root):
         "(do (sub-i8 (i8.of -100) 29) 0)",
         "(do (mul-i8 (i8.of 16) 8) 0)",
         "(do (add-u8 (u8.of 200) 56) 0)",
+        "(do (checked-step 255) 0)",
         "(do (sub-u8 (u8.of 0) 1) 0)",
         "(do (mul-u8 (u8.of 16) 16) 0)",
         "(do (add-i16 (i16.of 32767) 1) 0)",
@@ -123,6 +124,9 @@ def checked(root):
 (define sub-i8 {{i8 --> i8 --> i8}} A B -> (- A B))
 (define mul-i8 {{i8 --> i8 --> i8}} A B -> (* A B))
 (define add-u8 {{u8 --> u8 --> u8}} A B -> (+ A B))
+(define checked-step {{X : u8 --> R : u8}}
+  {{requires (one-of X 1 255)}} {{ensures (one-of R 2 0)}}
+  X -> (+ X 1))
 (define sub-u8 {{u8 --> u8 --> u8}} A B -> (- A B))
 (define mul-u8 {{u8 --> u8 --> u8}} A B -> (* A B))
 (define add-i16 {{i16 --> i16 --> i16}} A B -> (+ A B))

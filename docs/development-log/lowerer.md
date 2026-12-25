@@ -1258,3 +1258,21 @@ The saved-image width selector promises four or eight bytes. Its
 callers still validate the input file. On an Apple M3 Max with macOS,
 all 20 runtime images matched the build with field-width contracts
 alone, using the same source ID and payload.
+
+## Derive finite sets through literal arithmetic (2026-12-25)
+
+The image reader computed the stride of a symbol record from its
+offset width but chose between two literal divisions for the length
+check. Use the stride for both. The checker can now derive 20 or 24
+from the width of 4 or 8 plus 16. Map a single finite set through a
+literal addition, subtraction or multiplication. Reuse the lowerer's
+integer evaluator so narrow wraparound and wide products agree.
+A checked operation still traps on overflow. The proof may include
+extra values for those paths.
+
+On an Apple M3 Max with macOS, compared with the runtime after applying
+the alignment, encoding and image-width contracts, the checker alone
+preserved all 20 images with a shared source ID and payload. Using the
+computed stride reduced stripped builder code by 24 bytes on macOS and
+Linux ARM64 and 26 bytes on Linux and Windows x86-64. These differences
+were entirely in the image section reader. File sizes stayed fixed.

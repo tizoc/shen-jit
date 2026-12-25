@@ -62,7 +62,7 @@
          Globals (read-le64 B (wrap+ P 88))
          Left (wrap- (saved.end S) (wrap+ P 120))
       (and (= (bit-and Words 3) 0)
-           (<= Count (if (= Width 8) (quot Left 24) (quot Left 20)))
+           (<= Count (quot Left Stride))
            (<= Program (shr Left 3))
            (<= Heap (shr Left 3))
            (<= (read-le64 B (wrap+ P 96)) Count)

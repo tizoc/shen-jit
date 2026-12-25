@@ -252,12 +252,56 @@ def finite_sets(root):
     check(root, wide.replace("-> 4294967297)", "-> 1)") + MAIN, b"cannot prove ensures")
 
 
+def finite_arithmetic(root):
+    code = """(define width {boolean --> W : usize}
+  {ensures (one-of W 4 8)} Small -> (if Small 4 8))
+(define records {usize --> S : usize --> usize}
+  {requires (one-of S 20 24)} Bytes Stride -> (quot Bytes Stride))
+(define count {boolean --> usize}
+  Small -> (let W (width Small) S (wrap+ W 16) (records 840 S)))
+(define main {i32 --> i32} N ->
+  (if (= (count false) 35) (i32.truncate-usize (count true)) 0))"""
+    check(root, code)
+    check(root, code.replace("(records 840 S)", "(quot 840 S)"))
+    check(root, code.replace("(records 840 S)", "(records 840 (+ 16 W))"))
+    check(root, code.replace("20 24", "20 25"), b"cannot prove records")
+    check(root, code.replace("(wrap+ W 16)", "(wrap- 8 W)").replace("(records 840 S)", "(quot 840 S)"),
+          b"unproved divisor")
+    check(root, code.replace("(width Small) S", "(width Small) W (usize.of 3) S"), b"cannot prove records")
+
+    # Both operand orders, exact machine wrap and aliasing through nested expressions.
+    for t, values, expression, results in [
+            ("u8", "1 255", "(wrap+ X 1)", "2 0"),
+            ("u16", "1 2", "(wrap- 1 X)", "0 65535"),
+            ("u32", "1 2147483649", "(wrap* X 2)", "2"),
+            ("u64", "4294967296 2", "(wrap* 4294967296 X)", "0 8589934592"),
+            ("usize", "4 8", "(+ (* X 2) 4)", "12 20"),
+            ("usize", "4 8", "(let Y X Z (- 24 Y) (wrap+ 1 Z))", "17 21")]:
+        fn = f"""(define derive {{X : {t} --> R : {t}}}
+  {{requires (one-of X {values})}} {{ensures (one-of R {results})}}
+  X -> {expression})"""
+        check(root, fn + MAIN)
+        check(root, fn.replace(f"one-of R {results}", "one-of R 42") + MAIN, b"cannot prove ensures")
+
+    # A field read or a second variable supplies no literal operand.
+    check(root, """(defstruct box (n : usize))
+(mutable box)
+(define stale {(ref box) --> R : usize}
+  {ensures (one-of R 20 24)}
+  B -> (if (= (box.n B) 4) (do (box.n-> B 3) (wrap+ (box.n B) 16)) 24))""" + MAIN,
+          b"cannot prove ensures")
+    check(root, """(define two {X : usize --> Y : usize --> R : usize}
+  {requires (one-of X 1 2) (one-of Y 3 4)} {ensures (one-of R 4 5 6)}
+  X Y -> (wrap+ X Y))""" + MAIN, b"cannot prove ensures")
+
+
 def run():
     with TemporaryDirectory() as tmp:
         calls(Path(tmp))
         declarations(Path(tmp))
         returns(Path(tmp))
         finite_sets(Path(tmp))
+        finite_arithmetic(Path(tmp))
 
 
 if __name__ == "__main__":

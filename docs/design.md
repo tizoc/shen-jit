@@ -41,8 +41,10 @@ lifetime and range facts at calls. For direct calls it proves declared
 index bounds, nonzero divisors and finite sets of permitted unsigned
 values on the arguments before allowing the callee to assume them.
 It checks declared guarantees at each normal return and records them
-for the local bound to a direct call. It leaves the host's inference
-state alone.
+for the local bound to a direct call. The checker and lowerer share
+the evaluator for integer literals. It lets the checker propagate a
+finite set through arithmetic with a literal at the declared width.
+The checker leaves the host's inference state alone.
 Mutable records and word layouts can store handles. Their accessors
 check the layout identity before lowering the handle to one machine word.
 With `--diagnose-traps`, the compiler records source ranges during checking

@@ -1,7 +1,7 @@
 (shen.x.namespace shen0.lower
   (use shen0.inline => inline)
   (import shen0.allocate allocate discard-slots)
-  (import shen0 function-site inherit-site trap-site code.message code.message-> code.failures call-info code.layout assumptions put? put-type bits field-width fits? certified? edges emit integers kernel-args
+  (import shen0 function-site inherit-site trap-site code.message code.message-> code.failures compute unwrap-op call-info code.layout assumptions put? put-type bits field-width fits? certified? edges emit integers kernel-args
                 argument-slots physical position push-slots scalar? signed? slot-count
                 code.targets code.targets-> code.literals code.literals-> code.layout->
                 code.writable code.writable->
@@ -10,7 +10,6 @@
                 code.fast code.fast-> code.leaves code.leaves->)
   (use shen-jit)
   (externals (external shen0.instructions))
-  (externals [wof wfixnum w+ w- w* wand wor wxor wshl wshr wsar wrotl wrotr])
   (externals [target-first dispatch ref u8 address array-view atomic back branch bytes bulk clone done first fixed fn-i32
               i32 i64 install into-capacity linux local machine main mixed none
               put-byte save-word seq shadow size sys sys.boot
@@ -546,42 +545,6 @@
         (lower C Body (push-slots T X Stack) Tail [[shadow X T Value] | Path])
         (discard-slots C (slot-count T))))
 
-\\ Fold total integer operations after checking. Use the host's
-\\ wrapping words, since a fixnum cannot hold every intermediate.
-\\ The machine represents signed narrow literals sign-extended to 32.
-(define word-of
-  N -> (shen-jit.word-op wof N 0))
-
-(define word-value
-  T [literal N] -> (word-of (if (and (signed? T) (>= N 2147483648)) (- N 4294967296) N))
-  T [wide 0 L] -> (word-of L)
-  T [wide H L] -> (shen-jit.word-op wor (shen-jit.word-op wshl (word-of H) 32) (word-of L)))
-
-(define word-part
-  W -> (shen-jit.word-op wfixnum (shen-jit.word-op wand W (word-of 4294967295)) 0))
-
-(define folded
-  T W -> [wide (word-part (shen-jit.word-op wshr W 32)) (word-part W)] where (= (bits T) 64)
-  T W ->
-    (let Limit (shen-jit.shift-left 1 (bits T))
-         N (shen-jit.bit-and (word-part W) (- Limit 1))
-      [literal (if (and (signed? T) (>= (+ N N) Limit)) (+ N (- 4294967296 Limit)) N)]))
-
-(define compute
-  T Op A [literal N] ->
-    (let Shift (cases (= Op shl) wshl (or (= Op sar) (signed? T)) wsar true wshr)
-      (folded T (shen-jit.word-op Shift (word-value T A) N)))
-    where (element? Op [shl shr sar])
-  T Op A [literal N] ->
-    (folded T (shen-jit.word-op (if (= Op rotr) wrotr wrotl) (word-value T A) N))
-    where (and (= (bits T) 64) (element? Op [rotr rotl]))
-  T Op A B ->
-    (let F (cases (= Op add) w+ (= Op sub) w- (= Op mul) w*
-                  (= Op band) wand (= Op bor) wor true wxor)
-      (folded T (shen-jit.word-op F (word-value T A) (word-value T B))))
-    where (element? Op [add sub mul band bor bxor])
-  T Op A B -> [binary T Op A B])
-
 (define fold-operand
   E -> (inherit-site E (fold-binary E)) where (= (hd E) binary)
   X -> X)
@@ -598,11 +561,6 @@
     [binary usize add X (compute usize add [wide H L] [wide I J])]
   usize add [wide H L] B -> [binary usize add B [wide H L]]
   T Op A B -> [binary T Op A B])
-
-(define unwrap-op
-  checked-add -> add
-  checked-sub -> sub
-  checked-mul -> mul)
 
 (define lit-value
   T N -> (if (and (signed? T) (>= N 2147483648)) (- N 4294967296) N))

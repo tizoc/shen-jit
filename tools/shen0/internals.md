@@ -102,6 +102,16 @@ machine goals to this function. Only trusted compiler code can supply
 a provider. The [host tests](../../tests/shen0/runtime/host.shen)
 check that a failing provider leaves the next compilation unaffected.
 
+For unsigned sums, differences and products with a literal on one side,
+`finite-values` maps the other operand's known set through the integer
+evaluator in [integer.shen](compiler/integer.shen). The lowerer uses
+the same evaluator to fold constants. Each step produces at most one
+value per alternative. Unknown expressions add no fact. The checker
+records a derived set on a binding or supplies it for one proof query
+at an argument or return. The wrapping result includes every possible
+normal result of the checked operation. This reasoning leaves overflow
+checks in place.
+
 The header reader resolves both kinds of predicate to a subject position,
 a property and the original spelling for diagnostics. The result position
 follows the one-based parameter positions. The body

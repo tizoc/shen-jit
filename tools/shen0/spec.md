@@ -856,10 +856,28 @@ supply a helper that also accepts 1 and 8.
 ```
 
 A literal, a local tested equal to a literal, or a known subset proves
-membership. The checker uses one known set at a time. It does not
-intersect sets or infer membership from arithmetic. A set excluding
-zero also proves that division and remainder are safe from a zero
-divisor. The contract emits no membership test.
+membership. A set excluding zero also proves that the value is safe
+as an unsigned divisor. The contract emits no membership test.
+
+An unsigned expression can carry a finite set through `+`, `-`, `*`,
+`wrap+`, `wrap-` or `wrap*` with a literal on either side. For example,
+the image format stores a four- or eight-byte name reference followed by 16
+bytes of metadata per symbol.
+
+```shen
+(define symbol-count {usize --> Width : usize --> usize}
+  {requires (one-of Width 4 8)}
+  Bytes W -> (let Stride (wrap+ W 16) (quot Bytes Stride)))
+```
+
+The possible strides are 20 and 24. The same facts can discharge
+`requires` or `ensures` predicates. Bind a call result before doing
+arithmetic on its guarantee. Each arithmetic step needs a literal
+operand. The checker neither combines two variable sets nor intersects
+multiple facts. It computes at the operand width, so `(wrap+ X 1)`
+on a `u8` in `{1, 255}` can yield zero. Checked arithmetic still traps
+on overflow. Its proof conservatively includes the wrapped outcomes
+even for inputs that would trap.
 
 An arena loan may also delegate to an earlier checked definition.
 For example, given a value record document with a usize source field,

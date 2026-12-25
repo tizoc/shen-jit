@@ -256,7 +256,9 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
   Bind its result to pass it to a function with
   `{requires (one-of N 1 2 4 8)}`. Both possible results are allowed.
   The receiving function can divide by `N` without an extra guard
-  because its set excludes zero.
+  because its set excludes zero. Addition, subtraction and multiplication
+  by a literal also carry this information. If a width is 4 or 8,
+  `(wrap+ Width 16)` is 20 or 24 and can serve as a divisor.
 - **Proof-checked SMT elimination.** Passing `--smt` asks Shen/JIT's own SMT solver
   ([Integer formulas](smt.md)) to prove additional bounds and overflow checks during lowering. For
   example, under `--smt` both overflow checks in `offset` below are proved unreachable and dropped:

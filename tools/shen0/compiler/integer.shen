@@ -1,10 +1,11 @@
 (shen.x.namespace shen0
   (use shen-jit)
-  (externals [checked-add checked-sub checked-mul checked-quot checked-rem float.bits-usize usize.bits-float float.from-i64
+  (externals [wof wfixnum w+ w- w* wand wor wxor wshl wshr wsar wrotl wrotr])
+  (externals [binary wide checked-add checked-sub checked-mul checked-quot checked-rem float.bits-usize usize.bits-float float.from-i64
               i64.checked-quot i64.checked-rem add band bit-and bit-not bit-or bit-xor bor bxor convert eq float ge gt halves i16
               i32 i64 i8 invert le literal lt mul of of-halves quot rem rotl rotr sar shl shr sle
               slt sub u16 u32 u64 u8 u< u<= u> u>= usize wide word.t wrap* wrap+ wrap-])
-  (export integers bits fits? signed?)
+  (export integers bits fits? signed? compute unwrap-op)
 
 \\ Nominal types remain distinct even when their machine operations coincide.
 (define integers
@@ -35,6 +36,47 @@
            (if (= (bits T) 64)
                [wide (shen-jit.bit-and (shen-jit.shift-right N 32) 4294967295) Lo]
                [literal Lo])))
+
+\\ Fold total integer operations for proofs and lowering. Use the host's
+\\ wrapping words, since a fixnum cannot hold every intermediate.
+\\ The machine represents signed narrow literals sign-extended to 32.
+(define word-of
+  N -> (shen-jit.word-op wof N 0))
+
+(define word-value
+  T [literal N] -> (word-of (if (and (signed? T) (>= N 2147483648)) (- N 4294967296) N))
+  T [wide 0 L] -> (word-of L)
+  T [wide H L] -> (shen-jit.word-op wor (shen-jit.word-op wshl (word-of H) 32) (word-of L)))
+
+(define word-part
+  W -> (shen-jit.word-op wfixnum (shen-jit.word-op wand W (word-of 4294967295)) 0))
+
+(define folded
+  T W -> [wide (word-part (shen-jit.word-op wshr W 32)) (word-part W)] where (= (bits T) 64)
+  T W ->
+    (let Limit (shen-jit.shift-left 1 (bits T))
+         N (shen-jit.bit-and (word-part W) (- Limit 1))
+      [literal (if (and (signed? T) (>= (+ N N) Limit)) (+ N (- 4294967296 Limit)) N)]))
+
+(define compute
+  T Op A [literal N] ->
+    (let Shift (cases (= Op shl) wshl (or (= Op sar) (signed? T)) wsar true wshr)
+      (folded T (shen-jit.word-op Shift (word-value T A) N)))
+    where (element? Op [shl shr sar])
+  T Op A [literal N] ->
+    (folded T (shen-jit.word-op (if (= Op rotr) wrotr wrotl) (word-value T A) N))
+    where (and (= (bits T) 64) (element? Op [rotr rotl]))
+  T Op A B ->
+    (let F (cases (= Op add) w+ (= Op sub) w- (= Op mul) w*
+                  (= Op band) wand (= Op bor) wor true wxor)
+      (folded T (shen-jit.word-op F (word-value T A) (word-value T B))))
+    where (element? Op [add sub mul band bor bxor])
+  T Op A B -> [binary T Op A B])
+
+(define unwrap-op
+  checked-add -> add
+  checked-sub -> sub
+  checked-mul -> mul)
 
 \\ [name operation input-type second-input-or-empty result-type].
 (define op-name
