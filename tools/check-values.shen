@@ -113,6 +113,7 @@
   _ -> skip)
 
 (define signature
+  [_ Colon | Rest] -> (signature Rest) where (= (str Colon) ":")
   [T Next | Rest] -> (if (= (str Next) "-->") [T | (signature Rest)] [T]))
 
 (define record
