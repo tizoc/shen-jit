@@ -1024,3 +1024,18 @@ as C's.
 Matching strings with `@s` stays at 1.06. Its test for an empty string becomes
 a boolean that is then tested, in both runtimes, since the lowerer does not
 thread a jump through a constant. That was left, as only these patterns do it.
+
+## Dividing fixnums (2026-12-24, Apple M3 Max)
+
+The kernel suite took 173 ms against 0.21's 151, and compiled Shen in it took
+the same time in both. The largest part of the rest was one test:
+`(prime*? 1000003)` divides half a million times, always two fixnums. Both
+runtimes left that case to the primitive, but the call took 19 ns here and 6
+in 0.21. Where neither operand is negative nor the divisor zero, compiled code
+now tries an integer division, whose quotient is the result if nothing
+remains, and otherwise divides as floats in the code already there. A division
+takes 2 to 3 ns and the suite 164 ms, 1.09 times 0.21's.
+
+In samples, what is left of the suite's difference is 3 ms in compiling, 3 in
+installing code, and the rest mostly in primitives called through the
+dispatcher and in looking symbols up.

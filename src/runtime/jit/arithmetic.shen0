@@ -144,9 +144,25 @@
         (emit.offset E #r.r0 #r.hp #tag.object)
         (emit.mov E #r.hp #r.r2)))
 
+\\ Divide two fixnums, neither negative. An exact quotient is a fixnum.
+\\ Otherwise go on, with both unchanged, to divide them as floats.
+(define quotient {(handle build) --> usize --> usize --> usize}
+  E Back Dispatch ->
+    (let _ (emit.bind E (encoder.op E #machine.bits-set #r.r2 (shl (usize.of 1) 63) 0) Dispatch)
+         _ (emit.bind E (emit.eq-imm E #r.r1 0) Dispatch)
+         _ (emit.mov E #r.r3 #r.r0)
+         _ (emit.mov E #r.r4 #r.r1)
+         _ (encoder.op E #machine.div-mod 0 0 0)
+         Inexact (emit.ne-imm E #r.r1 0)
+         _ (emit.shift-left E #r.r0 #r.r0 2)
+         _ (emit.bind E (emit.branch E) Back)
+         _ (lower.here E Inexact)
+         _ (emit.mov E #r.r0 #r.r3)
+      (emit.mov E #r.r1 #r.r4)))
+
 \\ A fused comparison resumes at either successor without storing
-\\ a Boolean. Two fixnums reach this block on overflow or division
-\\ and still require the dispatcher's exact integer semantics.
+\\ a Boolean. Two fixnums reach this block on overflow or division.
+\\ Overflow still requires the dispatcher's exact integer semantics.
 (define mixed {(handle build) --> usize --> usize --> usize --> usize}
   E Id Back Target ->
     (let Compare (>= Id #prim.lt)
@@ -155,8 +171,11 @@
          Miss (emit.branch E)
       (do (lower.here E Try)
           (if Compare (usize.of 0)
-              (do (emit.or-bits E #r.r2 #r.r0 #r.r1)
-                  (emit.bind E (encoder.op E #machine.bits-clear #r.r2 3 0) Dispatch)))
+              (let _ (emit.or-bits E #r.r2 #r.r0 #r.r1)
+                (if (= Id #prim.div)
+                    (let Other (encoder.op E #machine.bits-set #r.r2 3 0)
+                      (do (quotient E Back Dispatch) (lower.here E Other)))
+                    (emit.bind E (encoder.op E #machine.bits-clear #r.r2 3 0) Dispatch))))
           (number E #r.r0 #f0 Compare Dispatch)
           (number E #r.r1 #f1 Compare Dispatch)
           (if Compare
