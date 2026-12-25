@@ -996,6 +996,16 @@ check symbols-grown-in-full-heap "$dir/table.out" "kept beside a grown table: [7
 # With little address space it reserves less for the heap, and still runs.
 (ulimit -v 2000000 2> /dev/null; "$SHEN" eval -e '(+ 1 2)') > "$dir/limited.out" 2>&1
 check limited-address-space "$dir/limited.out" "3"
+# An isolate can find none left where the limit holds, and then says so.
+(ulimit -v 2000000 2> /dev/null; "$SHEN" eval \
+    -e '(define limited.one X -> X)' \
+    -e '(output "isolate ~A~%" (hd (tl (tl (channel.receive (isolate.monitor (isolate.spawn limited.one 0)))))))') \
+    > "$dir/limited.out" 2>&1
+if grep -qx 'isolate ended' "$dir/limited.out"; then
+    check limited-isolate "$dir/limited.out" "shen-jit: an isolate cannot start: out of memory"
+else
+    check limited-isolate "$dir/limited.out" "isolate normal"
+fi
 
 # Code nests as deep as the native stack allows, and more arguments than a
 # call can have are applied in turn.
