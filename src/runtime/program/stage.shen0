@@ -159,7 +159,7 @@
            (let R (storage.base VM #space.roots)
                 Slot (heap.after R 2)
                 _ (vm.store R 1 Form)
-                Code (install.build VM (install.nth Form 2) 0 0)
+                Code (install.build VM (install.nth Form 2) 0)
                 _ (vm.store Slot 0 Code)
                 F (if (= Code #vm.cleared) Code (install.closure VM Slot))
                 _ (vm.store Slot 0 F)

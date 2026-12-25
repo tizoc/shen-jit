@@ -266,7 +266,7 @@
 \\ Make the exception only after all temporary slots are released.
 (enum rejection
   build malformed arity instruction unknown count primitive
-  capture closure entry entry-frame arguments window operand flow constant memory)
+  capture closure entry entry-frame arguments window operand flow constant depth memory)
 
 (define report {(handle state) --> fixed --> usize}
   VM Name ->
@@ -288,6 +288,7 @@
       #rejection.constant ->
         (message.message VM (bytes "") Name
                          (bytes ": code may hold only symbols, numbers, strings, booleans and lists of them"))
+      #rejection.depth -> (runtime.error VM (bytes "stack overflow"))
       #rejection.memory -> (runtime.error VM (bytes "out of memory"))
       _ -> (runtime.error VM (bytes "cannot build code object"))))
 
@@ -642,8 +643,8 @@
               (vm.store Slot 0 (shl (bit-or Any (shl (heap.minimum N (shr Old 1)) 1)) 2))))
           (uses L (tail List)))))
 
-(define children {(ref loader) --> usize --> usize --> boolean}
-  L I Depth ->
+(define children {(ref loader) --> usize --> boolean}
+  L I ->
     (if (= I (loader.children L)) true
         (let VM (state.make (loader.vm L))
              Roots (loader.roots L)
@@ -653,15 +654,15 @@
              Any (bit-and Uses 1)
              Child (vm.load (value.ptr List) 0)
              _ (vm.store Roots 1 (vm.load (value.ptr List) 1))
-             Code (build VM Child (if (= Any 0) 0 (shr Uses 1)) (wrap+ Depth 1))
+             Code (build VM Child (if (= Any 0) 0 (shr Uses 1)))
           (and (not (= Code #vm.cleared))
                (do (vm.store Slot 0 Code)
                    (when (= Any 0) (vm.store Slot 0 (closure VM Slot)))
                    (not (= (vm.load Slot 0) #vm.cleared)))
-               (children L (wrap+ I 1) Depth)))))
+               (children L (wrap+ I 1))))))
 
-(define construct {(ref loader) --> usize --> value}
-  L Depth ->
+(define construct {(ref loader) --> value}
+  L ->
     (let VM (loader.vm L)
          Form (vm.load (loader.roots L) 0)
          N (get-length Form 0)
@@ -683,7 +684,7 @@
                _ (loader.children-> L Children)
                _ (vm.store (loader.roots L) 1 Codes)
                Ready (and (or (= Children 0) (reserve L))
-                          (children L 0 Depth)
+                          (children L 0)
                           (encode L (nth (vm.load (loader.roots L) 0) 5))
                           (or (flow L) (reject L #rejection.flow)))
                Result (if Ready (code L) #vm.cleared)
@@ -694,13 +695,18 @@
                                #rejection.arity #rejection.malformed))
             #vm.cleared))))
 
-(define build {(handle state) --> value --> usize --> usize --> value}
-  VM Form Captures Depth -> (rebuild VM Form Captures Depth 0))
+(define build {(handle state) --> value --> usize --> value}
+  VM Form Captures -> (rebuild VM Form Captures 0))
 
-(define rebuild {(handle state) --> value --> usize --> usize --> fixed --> value}
-  VM Form Captures Depth Previous ->
+\\ Nested code recurses on the native stack.
+(define rebuild {(handle state) --> value --> usize --> fixed --> value}
+  VM Form Captures Previous ->
     (let I (storage.used VM #space.roots)
-      (if (and (< Depth 256) (storage.roots VM #space.roots (wrap+ I 2)))
+      (cases
+        (< (vm.stack-position 0) (state.c-limit VM))
+          (do (state.rejection-> VM #rejection.depth) #vm.cleared)
+        (not (storage.roots VM #space.roots (wrap+ I 2))) #vm.cleared
+        true
           (let L (stack-record loader)
                Roots (storage.address VM #space.roots I)
                _ (loader.vm-> L (state.base VM))
@@ -708,9 +714,8 @@
                _ (loader.previous-> L Previous)
                _ (loader.captures-> L Captures)
                _ (vm.store Roots 0 Form)
-               Result (construct L Depth)
-            (do (storage.publish VM #space.roots I) Result))
-          #vm.cleared)))
+               Result (construct L)
+            (do (storage.publish VM #space.roots I) Result)))))
 
 (define promote-root {(handle state) --> fixed --> boolean}
   VM Old ->
@@ -781,7 +786,7 @@
           (let Slot (storage.address VM #space.roots I)
                _ (state.rejection-> VM #rejection.build)
                Old (previous VM Name)
-               Code (rebuild VM Form 0 0 Old)
+               Code (rebuild VM Form 0 Old)
                Shared (and (> Old 0) (not (= Code #vm.cleared))
                            (= (value.code.bytecode (value.code.make (value.ptr Code)))
                               (value.code.bytecode (value.code.make (value.ptr Old)))))

@@ -997,6 +997,29 @@ check symbols-grown-in-full-heap "$dir/table.out" "kept beside a grown table: [7
 (ulimit -v 2000000 2> /dev/null; "$SHEN" eval -e '(+ 1 2)') > "$dir/limited.out" 2>&1
 check limited-address-space "$dir/limited.out" "3"
 
+# Code nests as deep as the native stack allows, and more arguments than a
+# call can have are applied in turn.
+cat > "$dir/nested.shen" <<'EOF'
+(define freezes 0 -> 0 N -> [freeze (freezes (- N 1))])
+(define thaws X 0 -> X X N -> (thaws (thaw X) (- N 1)))
+(define names 0 -> [] N -> [(gensym x) | (names (- N 1))])
+(define lambdas [] X -> X [X | Xs] Y -> [lambda X (lambdas Xs Y)])
+(define applied F [] -> F F [X | Xs] -> (applied [F X] Xs))
+(define total [X] -> X [X | Xs] -> [+ X (total Xs)])
+(define curried
+  N -> (let Xs (names N)
+            Ns (map (/. X 1) Xs)
+         (eval-kl [let f (lambdas Xs (total Xs)) [cons (applied f Ns) [cons [+ 1 (applied f Ns)] []]]])))
+(define tried F -> (trap-error (thaw F) (/. E (error-to-string E))))
+(output "freezes: ~A~%" (map (/. N (tried (freeze (thaws (eval-kl (freezes N)) N)))) [255 256 2000]))
+(output "too deep: ~A~%" (tried (freeze (eval-kl (freezes 100000)))))
+(output "curried: ~A~%" (map (/. N (tried (freeze (curried N)))) [255 256 257 600]))
+EOF
+SHEN_JIT_GC_STRESS= "$SHEN" script "$dir/nested.shen" > "$dir/nested.out" 2>&1
+check nested-code "$dir/nested.out" "freezes: [0 0 0]"
+check nested-code-too-deep "$dir/nested.out" "too deep: stack overflow"
+check nested-code-curried "$dir/nested.out" "curried: [[255 256] [256 257] [257 258] [600 601]]"
+
 # Runtime tracking works on open definitions and is refused on sealed
 # ones; shen-jit.code shows a function's bytecode; SHEN_JIT_STATS ends
 # with the live heap by type.
