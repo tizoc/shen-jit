@@ -382,6 +382,8 @@ local interval spans a back edge. Replay also drops adjacent moves
 when a definition already has its operand in the right register, and
 can load directly into the left operand register. Adjacent reads
 can feed a word operation, field access or comparison directly.
+A word store fused with the load of its value leaves no result, so
+only a setter whose result is discarded can become one.
 A masked comparison with zero can test the bits in place. Fold
 constant arithmetic at the operand width before selecting immediates. Branches use instruction numbers until
 replay maps them to byte offsets. A conditional jump can follow a
