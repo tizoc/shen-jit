@@ -186,7 +186,7 @@ test-san: $(SAN_OBJ) $(BUILD)/bench/programs.sbc $(BUILD)/kl/ops.sbc $(BUILD)/st
 	ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 SHEN_JIT_IMAGE=$(abspath $(REF)/shen-jit-san.img) \
 	  $(REF)/shen-jit-san eval -l tests/typed.shen | $(FFI_RESULT)
 	ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 SHEN_JIT_IMAGE=$(abspath $(REF)/shen-jit-san.img) \
-	  sh tests/closed.sh $(abspath $(REF)/shen-jit-san$(EXE)) $(abspath $(FFI_TEST_LIB))
+	  sh tests/closed.sh $(abspath $(REF)/shen-jit-san$(EXE)) $(abspath $(FFI_TEST_LIB)) legacy
 	ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 SHEN_JIT_IMAGE=$(abspath $(REF)/shen-jit-san.img) \
 	  CC="$(CC)" CFLAGS="$(SAN_FLAGS)" sh tests/curl.sh $(REF)/shen-jit-san$(EXE)
 	ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 SHEN_JIT_IMAGE=$(abspath $(REF)/shen-jit-san.img) \

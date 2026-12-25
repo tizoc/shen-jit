@@ -1,6 +1,6 @@
 #!/bin/sh
 # Closed executables (docs/modules.md): what they hold and print, against the sealed executable of the
-# same module, and what is refused. Usage: tests/closed.sh path/to/shen-jit [path/to/ffi_test]
+# same module, and what is refused. Usage: tests/closed.sh path/to/shen-jit [path/to/ffi_test] [legacy]
 SHEN=$1
 ffi=$2
 dir=$(mktemp -d)
@@ -329,16 +329,21 @@ printf '(define main -> (let L (thaw (wide 1)) (output "~A ~A~%%" (length L) (nt
 parts='(sources tc- "wide.shen")'
 runs wide '257 257' main
 parts=
-# A function too large to analyse is refused with a reason.
+# Shen/0 bounds its label table at 2^24 words. The C reference has
+# no such limit, so check the result of the same function there.
 cat > "$dir/labels.shen" <<'EOF'
 (define labels.tests
   0 -> [[return 2]]
   N -> [[jump-if-false 2 N] [label N] | (labels.tests (- N 1))])
 (shen-jit.install [defun many [code many 1 17000 [] (labels.tests 1000) []]])
-(define main -> (output "~A~%" (many 7)))
+(define main -> (output "~A~%" (many true)))
 EOF
 parts='(sources tc- "labels.shen")'
-refused too-large 'requires a smaller function than this one' main
+if [ "${3:-}" = legacy ]; then
+    runs too-large true main
+else
+    refused too-large 'requires a smaller function than this one' main
+fi
 parts=
 
 # A program's own definition of what closed programs replace.
