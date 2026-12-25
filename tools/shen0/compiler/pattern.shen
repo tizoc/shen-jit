@@ -228,8 +228,8 @@
   _ [Arrow _] _ -> (= Arrow (intern "->"))
   _ _ _ -> false)
 
-\\ Retain the original definition in the collector. The checker and native
-\\ pass share this expansion without installing a hosted defstruct.
+\\ Retain the original definition in the collector. Abstract and concrete
+\\ checks share this expansion without installing a hosted defstruct.
 (define normal
   [--> i32] Form Vs Trace -> (if (= Vs []) Form (expand Form Vs Trace))
   Sig [define F { | Rest] Vs Trace ->

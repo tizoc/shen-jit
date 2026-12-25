@@ -71,7 +71,7 @@
   Args [] -> [(map (function hd) Args) []])
 
 \\ A bracket literal arrives as a cons spine. Consume it here, before
-\\ host typechecking, leaving ordinary checked stores in source order.
+\\ typechecking, leaving ordinary checked stores in source order.
 (define syntax-child
   _ [] -> []
   I Node -> (nth (+ 2 I) Node))

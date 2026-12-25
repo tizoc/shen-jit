@@ -262,7 +262,7 @@ def permissions(root, target):
     host(NEW, driver, *args, src, dest, reject=b"requires --unsafe")
     host(NEW, "analyze.shen", target, src, reject=b"requires --unsafe")
     src.write_text(f"({system} ffi)\n(define f {{usize --> usize}} P -> (vm.load P 0))\n" + main)
-    host(NEW, driver, "--unsafe", *args, src, dest, reject=b"Shen type error in f")
+    host(NEW, driver, "--unsafe", *args, src, dest, reject=b"type error in f")
     if not mac:
         src.write_text("(linux vm-memory workers)\n"
                        "(define worker {i32 --> i32} _ -> (vm.store 0 0 0))\n" + main)

@@ -18,10 +18,15 @@ The [specification](spec.md) defines the guest language.
    Choose takes the last clause, `prepare-plain`, shared with macOS.
    The Linux service clause also checks service
    permissions and records which definitions the compiler injected.
-3. [typed.shen](compiler/typed.shen) checks signatures with Shen.
-   Each definition gets the host's inference limit. The pass restores
-   the caller's inference count on success and on error.
-   [check.shen](compiler/check.shen) checks calls and builds the tree
+3. [typed.shen](compiler/typed.shen) uses `shen.typetable` to read signatures,
+   checks arities and reserves names. [special.shen](compiler/special.shen)
+   validates each template, including unused service declarations.
+   It treats declaration variables as rigid and the callback as a formal
+   function with the declared signature. A fresh registry keeps this
+   walk from consuming specialization keys. Each concrete call matches
+   a fresh substitution and reserves its key before checking a new body.
+   Both walks use `infer` and `need` in [check.shen](compiler/check.shen).
+   The same traversal checks ordinary bodies before pruning and builds the tree
    that [lower.shen](compiler/lower.shen) consumes. Start at
    `emit-program`, then follow `lower-functions` to
    [inline.expand](compiler/inline.shen). It expands the only call to
@@ -42,6 +47,15 @@ The checker uses two records in [borrow.shen](compiler/borrow.shen).
 A `program` shares declarations and the specialization registry across
 functions. A `checker` pairs that program with the definitions visible
 to one body and its trace for borrow checking.
+
+`check-bodies-with` takes a trusted proof function per compilation.
+It receives a goal and the current lexical environment and returns a
+boolean. The checker owns the identities, branch facts, loans and error
+locations. The default `direct-proof?` handles `[at Key Range]` and
+`[add Key]`. A library provider can close over its rules and delegate
+machine goals to this function. Only trusted compiler code can supply
+a provider. The [host tests](../../tests/shen0/runtime/host.shen)
+check that a failing provider leaves the next compilation unaffected.
 
 ## From choose to ARM64
 
@@ -522,10 +536,8 @@ Here is where each decision belongs.
 
 1. [Composition](compiler/compose.shen) orders the units, retains the
    reader locations and expands supported syntax. [Collection](compiler/typed.shen)
-   checks the declared arity. The names in `*builtins*` are reserved
-   and their signatures enter Shen's temporary type table. This checks
-   that the store accepts a writable word span and returns one.
-2. [Native checking](compiler/check.shen) independently uses `put-type`
+   checks the declared arity and reserves the names in `*builtins*`.
+2. [Expression checking](compiler/check.shen) uses `put-type`
    to require a `(span usize)` destination and a `usize` value. The
    checked store retains the operation and its three operands.
 3. [Borrow checking](compiler/borrow.shen) uses the true branch to pair
@@ -541,6 +553,6 @@ Here is where each decision belongs.
    that instruction and return the destination descriptor.
 
 For a new store that preserves the whole destination, extend the
-native classification in one place. Review the hosted signature,
-instruction selection and encoding separately. An operation that
+classification in `put-type`. Review name reservation, instruction
+selection and encoding separately. An operation that
 returns a different range needs its own borrow and proof rules.

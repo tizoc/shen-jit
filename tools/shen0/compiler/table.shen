@@ -73,11 +73,4 @@
   [] -> [])
 
 (define table-form
-  [F { T --> U } | Body] -> [define F { T --> U } | (table-tests Body)])
-
-\\ The host checks exactly the same let and branches. Only the native
-\\ pass needs the groups of keys beside them.
-(define host-tables
-  [jump-table _ _ Body] -> (host-tables Body)
-  E -> (map (function host-tables) E) where (cons? E)
-  E -> E))
+  [F { T --> U } | Body] -> [define F { T --> U } | (table-tests Body)]))

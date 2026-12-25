@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Shen/0 checks template bodies against the declared types before
+  specialization. Arithmetic and equality on an unconstrained parameter
+  now fail even if every caller supplies integers. Declare the integer
+  type or pass the operation as a callback. Use `let _` to discard a
+  generic result that might report a failure.
 - The launcher and embedded runtime reserve less virtual address space.
   Heap limits now size the collector’s reservation. Auxiliary tables grow
   on demand in both the main VM and worker isolates.

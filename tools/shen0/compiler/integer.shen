@@ -37,7 +37,6 @@
                [literal Lo])))
 
 \\ [name operation input-type second-input-or-empty result-type].
-\\ Keep the signatures used by Shen and the native checker together.
 (define op-name
   T Name -> (intern (cn (if (= T word.t) "word" (str T)) (cn "." (str Name)))))
 
@@ -89,19 +88,6 @@
            [i64.checked-rem checked-rem i64 i64 i64]]
           (mapcan (function operations) (integers))))
 
-(define signature
-  [F _ A [] R] -> [F [A --> R]]
-  [F _ A B R] -> [F [A --> [B --> R]]])
-
-\\ Only install the primitives named in this file.
-(define used
-  [] Acc -> Acc
-  [[F | Args] | Rest] Acc ->
-    (let Op (assoc F (value *ops*))
-         Next (if (or (= Op []) (element? Op Acc)) Acc [Op | Acc])
-      (used Rest (used Args Next)))
-  [_ | Rest] Acc -> (used Rest Acc))
-
 \\ Short spellings use the same nominal operations as explicit calls.
 \\ Conversions remain explicitly qualified.
 (define relations
@@ -118,14 +104,4 @@
 
 (define operator?
   F -> (or (element? F (relations)) (element? F (arithmetic))
-           (element? F (shifts)) (element? F (word-only))))
-
-(define word-signature
-  F -> (let Op (assoc (op-name word.t F) (value *ops*))
-         [F | (tl (signature Op))]))
-
-(define operator-signatures
-  -> (append (mapcan (/. F [F [(protect A) --> [(protect A) --> boolean]]]) (relations))
-       (append (mapcan (/. F [F [(protect A) --> [(protect A) --> (protect A)]]]) (arithmetic))
-         (append (mapcan (/. F [F [(protect A) --> [i32 --> (protect A)]]]) (shifts))
-                 (mapcan (function word-signature) (word-only)))))))
+           (element? F (shifts)) (element? F (word-only)))))

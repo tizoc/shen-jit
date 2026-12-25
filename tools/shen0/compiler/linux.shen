@@ -82,9 +82,6 @@
    [sys.mprotect [usize --> [usize --> [usize --> i64]]] 226 10]
    [sys.munmap [usize --> [usize --> i64]] 215 11]])
 
-(define sys-sig
-  [F Sig | _] -> [F Sig])
-
 \\ A C entry has no closure environment or hidden aggregate slots.
 (define c-signature?
   usize 0 -> true
@@ -92,6 +89,12 @@
   _ _ -> false)
 
 (define service
+  [sys.install _] [F] Env Ctx -> [i32 [install formal]]
+    where (and (program.abstract (checker.program Ctx))
+               (= (known-function F Env) [formal i32 i32]))
+  [ffi.callback _] [F] Env Ctx -> [usize [address formal 1]]
+    where (and (program.abstract (checker.program Ctx))
+               (= (known-function F Env) [formal usize usize]))
   [ffi.callback _] [Arg] Env Ctx ->
     (let F (known-function Arg Env)
          D (assoc F (checker.definitions Ctx))
@@ -139,7 +142,8 @@
     [i32 [seq [write-field [0 u8] (need usize A Env Ctx) (need usize X Env Ctx)] [literal 0]]]
   [sys.save _] [A X] Env Ctx ->
     [i32 [save-word (need usize A Env Ctx) (need usize X Env Ctx)]]
-  [Op Sig] [A] Env Ctx -> [(result Sig) [machine Op (need usize A Env Ctx)]]
+  [Op [usize --> R]] [A] Env Ctx -> [R [machine Op (need usize A Env Ctx)]]
+    where (scalar? R)
   [_ Sig Arm X86] Args Env Ctx ->
     [(result Sig) [kernel Arm X86 (arguments Sig Args Env Ctx)]]
   _ _ _ _ -> (error "invalid Linux primitive arguments"))

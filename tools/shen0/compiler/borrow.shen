@@ -5,7 +5,7 @@
               forward ge gt i32 image into le literal local lt pair pool put-byte put-i32 put-usize
               read-only result.t scratch separate seq size skip sle slice slt span static sys
               sys.expect sys.len sys.payload sys.span tagged u8 usize variant whole wide])
-  (export assumptions put? put-type)
+  (export direct-proof? assumptions put? put-type)
 
 (defstruct instances
   (mutable keys)
@@ -15,12 +15,12 @@
 
 \\ Program data and the registry live for one compilation. Each function
 \\ and callback instance gets its own trace, including recursive instances.
-(defstruct program definitions slots callbacks values registry)
+(defstruct program definitions slots callbacks values registry abstract proofs)
 (defstruct checker program definitions trace)
 
-(define program-context
-  Definitions Slots Callbacks Values ->
-    (:program definitions <- Definitions
+(define checking-program
+  Definitions Slots Callbacks Values Abstract Proofs ->
+    (:program abstract <- Abstract proofs <- Proofs definitions <- Definitions
               slots <- Slots
               callbacks <- Callbacks
               values <- Values
@@ -32,9 +32,13 @@
 
 \\ A view has the private two-word representation [base, element count].
 \\ Plain view returns are whole. A tagged success can be a prefix.
-(define data-view?
-  [Kind T] -> (and (element? Kind [slice span]) (element? T [u8 i32 usize]))
+\\ A template can bind a view before its element type is concrete.
+(define view-shape?
+  [K _] -> (element? K [slice span])
   _ -> false)
+
+(define data-view?
+  T -> (and (view-shape? T) (element? (nth 2 T) [u8 i32 usize])))
 
 (define view?
   T -> (or (data-view? T) (element? T [[pool u8] [arena u8]])))
@@ -124,7 +128,7 @@
     [(if (= A B) A []) (shorter L M) (if (= R S) R [])])
 
 \\ A checked put returns its destination with both identity and extent
-\\ intact. Keep the element type independent of the hosted signatures.
+\\ intact.
 (define put-type
   put-byte -> u8
   put-i32 -> i32
@@ -214,7 +218,7 @@
 
 (define binding
   X T E Env Ds ->
-    [X T (bind-loan (loan E Env Ds) (length Env))] where (carries-loan? T)
+    [X T (bind-loan (loan E Env Ds) (length Env))] where (or (view-shape? T) (carries-loan? T))
   X T E Env _ ->
     (let K (identity E Env)
       [X T (if (= K []) (length Env) K)]))
@@ -252,12 +256,22 @@
   [wide 0 I] [fixed _ N] -> (< I N)
   _ _ -> false)
 
+\\ The query sees only stable identities and scoped hypotheses. The
+\\ compiler owns their derivation. A replacement must be trusted.
+(define direct-proof?
+  [at Key Range] Env -> (or (fixed-index? Key Range) (element? [[] Key Range] Env))
+  [add Key] Env -> (room? Key Env)
+  _ _ -> false)
+
+(define proved?
+  Goal Env Ctx -> ((program.proofs (checker.program Ctx)) Goal Env))
+
 (define checked-index
   T B I Env Ctx ->
     (let Index (need usize I Env Ctx)
          Key (identity Index Env)
          Range (extent (loan B Env (checker.definitions Ctx)))
-      (if (or (fixed-index? Key Range) (element? [[] Key Range] Env))
+      (if (proved? [at Key Range] Env Ctx)
           Index
           (error "unproved ~A access ~S, need (usize.< index (length view)) for this same index and view"
                  (if (= T u8) byte T) (active (checker.trace Ctx))))))
@@ -265,7 +279,7 @@
 (define increment
   I Env Ctx ->
     (let E (need usize I Env Ctx)
-      (if (room? (identity E Env) Env)
+      (if (proved? [add (identity E Env)] Env Ctx)
           [usize [binary usize add E [wide 0 1]]]
           (error "unproved usize.inc of ~S, first prove the index is below a view length" I))))
 
