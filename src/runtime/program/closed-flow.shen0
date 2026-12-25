@@ -7,7 +7,8 @@
 \\ caller. Record a bit for each use of the parameter or its list head.
 \\ Closures nested in a body report uses of captures to that outer body.
 (enum use (call 1) (arity 2) (read 4) (write 8) (tag 16))
-(enum fact (heads 64) (caps 128) (words 384))
+\\ A capture past held is unknown.
+(enum fact (heads 64) (caps 128) (held 256) (words 384))
 (layout flow words labels count frame pc marks depth live again follow active start end words)
 (layout body words node next end labels backward words)
 
@@ -93,12 +94,13 @@
 (define save-captures {work --> value --> work --> usize --> usize --> usize --> boolean}
   _ _ _ _ End End -> true
   S Code Now Args I End ->
-    (and (< I 256) (closed.keep (state.make S) Code)
+    (and (closed.keep (state.make S) Code)
          (let Facts (summary (state.make S) (closed.node.make (node (state.make S) Code)))
               X (vm.load Args I)
               V (if (= Now 0) (known X) (vm.load Now X))
            (and (> Facts 0) (safe (state.make S) V)
-                (do (merge Facts (wrap+ #fact.caps I) V (state.changed-address (state.make S)))
+                (do (when (< I #fact.held)
+                      (merge Facts (wrap+ #fact.caps I) V (state.changed-address (state.make S))))
                     (save-captures S Code Now Args (wrap+ I 1) End))))))
 
 (define root {(handle closed.node) --> work}
@@ -431,8 +433,8 @@
                   (= Op #op.capture)
                     (let Facts (summary S (closed.node.make (state.current S)))
                          I (vm.load P 2)
-                      (and (> Facts 0) (< I 256)
-                           (put E D (vm.load Facts (wrap+ #fact.caps I)))))
+                      (and (> Facts 0)
+                           (put E D (if (< I #fact.held) (vm.load Facts (wrap+ #fact.caps I)) #vm.cleared))))
                   (= Op #op.closure)
                     (let I (wrap+ (value.code.cbase Code) (value.code.nconst Code) (vm.load P 2))
                          Child (vm.load (storage.constant (storage.state.make (state.vm S)) I) 0)
@@ -519,8 +521,10 @@
          Start (heap.after (body.base Body) #body.words)
          End (body.end Body)
       (or (= (closed.node.made Node) 0)
-          (and (>= Frame (wrap+ 2 Params)) (<= Frame 1048576)
-               (<= Size 16777216)
+          (and (>= Frame (wrap+ 2 Params))
+               (or (and (<= Frame 1048576) (<= Size 16777216))
+                   (do (state.current-> S (closed.node.base Node))
+                       (closed.refuse S (bytes "a smaller function than this one") #vm.nil)))
                (storage.ensure VM #space.compiler (wrap+ #flow.words Frame Size (shr (wrap- End Start) 2)))
                (let E (flow.make (storage.base VM #space.compiler))
                     Now (heap.after (flow.base E) #flow.words)

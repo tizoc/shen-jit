@@ -1,6 +1,6 @@
 #!/bin/sh
 # Closed executables (docs/modules.md): what they hold and print, against the sealed executable of the
-# same module, and what is refused. Usage: tests/closed.sh path/to/shen-jit [path/to/ffi_test]
+# same module, and what is refused. Usage: tests/closed.sh path/to/shen-jit [path/to/ffi_test] [legacy]
 SHEN=$1
 ffi=$2
 dir=$(mktemp -d)
@@ -320,6 +320,30 @@ printf '(define main -> (output "~A ~A~%%" (later 3) (two 3 4)))\n' > "$dir/firs
 printf '(define later X -> (+ X 1))\n(define two X Y -> [X Y])\n' > "$dir/second.shen"
 parts='(sources tc- "first.shen" "second.shen")'
 runs forward '4 [3 4]' main
+parts=
+
+# A closure with more captures than the analysis keeps facts about.
+awk 'BEGIN { printf "(define wide N -> (let"; for (i = 0; i < 257; i++) printf " X%d (+ N %d)", i, i
+             printf " (freeze ["; for (i = 0; i < 257; i++) printf " X%d", i; print "])))" }' > "$dir/wide.shen"
+printf '(define main -> (let L (thaw (wide 1)) (output "~A ~A~%%" (length L) (nth 257 L))))\n' >> "$dir/wide.shen"
+parts='(sources tc- "wide.shen")'
+runs wide '257 257' main
+parts=
+# Shen/0 bounds its label table at 2^24 words. The C reference has
+# no such limit, so check the result of the same function there.
+cat > "$dir/labels.shen" <<'EOF'
+(define labels.tests
+  0 -> [[return 2]]
+  N -> [[jump-if-false 2 N] [label N] | (labels.tests (- N 1))])
+(shen-jit.install [defun many [code many 1 17000 [] (labels.tests 1000) []]])
+(define main -> (output "~A~%" (many true)))
+EOF
+parts='(sources tc- "labels.shen")'
+if [ "${3:-}" = legacy ]; then
+    runs too-large true main
+else
+    refused too-large 'requires a smaller function than this one' main
+fi
 parts=
 
 # A program's own definition of what closed programs replace.
