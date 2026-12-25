@@ -1,3 +1,4 @@
 # Expected findings in public adapters. See include/shen.h.
 flag curl.c stream_event args: an array, both of whose elements are rooted; the left side writes an element
+flag embed.c stressed stale: the child deliberately passes an unrooted string after collection and must exit with status 70
 flag ffi_lib.c allocated_past before: stale on purpose, for the tests that the runtime catches a value from before a collection
