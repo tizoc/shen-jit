@@ -332,6 +332,12 @@
 (native-test.raw "writes the procedure" [code f 0 4 [1] [[const 2 0] [move 1 2] [return 2]] []])
 (native-test.raw "reads the return address" [code f 0 4 [] [[move 2 0] [return 2]] []])
 (native-test.raw "reads a field with no check" [code f 1 4 [1] [[prim 3 shen-jit.field 2 [const 0]] [return 3]] []])
+(native-test.raw "applies a function with a word register in use"
+  [code f 1 5 [[]] [[word-number 0 2] [prim 3 shen-jit.apply 2 [const 0]] [word-box 4 0] [return 4]] []])
+(native-test.check "applies a function with no register in use" 7
+  (freeze (do (shen-jit.install-code
+                [defun native-test.applies [code native-test.applies 1 4 [[]] [[prim 3 shen-jit.apply 2 [const 0]] [return 3]] []]])
+              (native-test.applies (freeze 7)))))
 (native-test.raw "calls C with floats" [code f 1 4 [] [[float-number 0 2] [float-call1 0 sin 0] [float-box 3 0] [return 3]] []])
 (native-test.raw "reads the procedure" [code f 0 4 [] [[move 2 1] [return 2]] []])
 (native-test.raw "returns the procedure" [code f 0 4 [] [[return 1]] []])

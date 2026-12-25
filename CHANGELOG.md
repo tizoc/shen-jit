@@ -24,6 +24,8 @@ All notable changes to this project are documented in this file. The format is b
   report a failure. Bind it to `_` in a `let` to ignore it.
 - `=` on cyclic or oversized terms now raises the catchable error
   `=: cyclic or oversized term` instead of terminating the process.
+- `define-native` refuses `shen-jit.apply` in code that uses raw registers
+  or loops, as it does any other call.
 
 ### Added
 

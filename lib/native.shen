@@ -241,11 +241,17 @@
 (define check.floats
   Where Is -> (if (check.any-raw? Is)
                   (map (/. I (check.assert
-                               (not (element? (hd I) [call call-sealed call-value push-handler pop-handler
-                                                      exception entry jump-unless-entry]))
+                               (not (or (check.applies? I)
+                                        (element? (hd I) [call call-sealed call-value push-handler pop-handler
+                                                          exception entry jump-unless-entry])))
                                Where "raw registers or loops with a call or a handler" I))
                        Is)
                   skip))
+
+\\ The one primitive that calls a function.
+(define check.applies?
+  [prim _ shen-jit.apply | _] -> true
+  _ -> false)
 
 (define check.any-raw?
   [] -> false

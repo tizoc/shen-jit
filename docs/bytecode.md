@@ -952,8 +952,8 @@ a store and a load in the way of the next iteration. For the same reason a word 
 reading it before it writes it, counts there as used once more in a loop inside it. Code with loops that has more than
 fits also takes the saved registers its slots would have had, 6, 2 and 4, and its slots stay in the frame. The rest are places in the
 native frame. The collector does not look at any of them, and the JIT saves volatile registers to the native frame around any runtime
-helper call that returns: a collection, a primitive, an interrupt check. Nothing saves them across a call of a function, so **code using them calls nothing and
-has no handlers**, though it may tail call. That is what makes raw values safe here, where a raw frame slot could not
+helper call that returns: a collection, a primitive, an interrupt check. Nothing saves them across a call of a function, `shen-jit.apply`
+included, so **code using them calls nothing and has no handlers**, though it may tail call. That is what makes raw values safe here, where a raw frame slot could not
 be: the collector reads every slot as a value.
 
 | Form | Meaning |

@@ -206,3 +206,10 @@
 
 (define float-poly-of {number --> number}
   X -> (fl->number (float-poly (fixnum X))))
+
+\\ shen-jit.apply calls a function, which can use the registers, so none may be kept across it.
+(define float-clobber {float --> float}
+  X -> (let A (fl* X 3.5) B (fl+ A 7.5) (fl+ B (fl* A B))))
+
+(define float-across-apply {float --> float --> (float --> float) --> float}
+  X Y F -> (let P (fl* X Y) R (float-applied F [X]) (fl+ P R)))

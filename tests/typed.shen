@@ -32,7 +32,7 @@
            [false false [[word-number 0 2] [return 2]]]
            [false false [[again 0]]]]
   (map (/. Call (map (/. A (typed.call-paths Call Arms A)) Arms))
-       [[call 2 3 f 0] [call-sealed 2 3 f 0] [call-value 2 3 0]]))
+       [[call 2 3 f 0] [call-sealed 2 3 f 0] [call-value 2 3 0] [prim 2 shen-jit.apply 3 4]]))
 
 \\ Only the attempt that exhausted its registers can request a retry.
 \\ The identical error reaching a different builder must propagate.
@@ -334,6 +334,8 @@
   [(shen-jit.apply (shen-jit.function float-mixed-sum) [0.5 9007199254740993 1])
    (trap-error (shen-jit.apply (shen-jit.function float-mixed-sum) [0.5 2305843009213693951 1])
                (/. E (error-to-string E)))])
+(typed.check "a float kept across an apply inlined into typed code" 83.4375
+  (shen-jit.apply (shen-jit.function float-across-apply) [1.5 2.5 (fn float-clobber)]))
 (typed.check "a sealed call of no arguments, not inlined" 58 (float-after-later 30))
 (typed.check "a quotient" (/ 1.5 2.5) (float-quotient 1.5 2.5))
 (typed.check "a square root in a register" [true 5.0] [(typed.has? float-sqrt float-hypot) (float-hypot 3 4)])

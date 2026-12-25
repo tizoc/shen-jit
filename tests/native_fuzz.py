@@ -79,7 +79,8 @@ INSNS = ["(move 4 2)", "(const 4 0)", "(prim 4 cons? 2)", "(jump-if-false 4 0)",
          "(float-store-at 2 1 0)", "(word-unless< 0 1 0)", "(word-unless-u>= 0 (const 0) 0)", "(word-from-float 0 0)",
          "(float-from-word 0 0)", "(vec-load 0 2 1)", "(vec-store 2 1 0)", "(vec-splat 1 0)", "(vec= 0 0 1)",
          "(vec-xor 1 0 1)", "(vec-move 1 0)", "(vec-mask 0 1)", "(word-ctz 0 1)", "(word-clz 1 0)",
-         "(vec-shr 0 1 (const 1))", "(vec-lookup 1 0 1)", "(vec-max 0 1 0)", "(vec- 1 0 1)", "(vec-andnot 0 0 1)"]
+         "(vec-shr 0 1 (const 1))", "(vec-lookup 1 0 1)", "(vec-max 0 1 0)", "(vec- 1 0 1)", "(vec-andnot 0 0 1)",
+         "(prim 4 shen-jit.apply 2 3)"]
 
 
 def parse(text):
