@@ -934,6 +934,9 @@ SHEN_JIT_GC_STRESS= SHEN_JIT_STATS=1 SHEN_JIT_SEMISPACE=3000000 "$SHEN" < "$dir/
 contains semispace-grows "$dir/semi.out" "(1-) 10000000"
 SHEN_JIT_GC_STRESS= SHEN_JIT_SEMISPACE=2M SHEN_JIT_MAX_HEAP=8M "$SHEN" < "$dir/heap.in" > "$dir/semi.out" 2>&1
 check semispace-limit "$dir/semi.out" '(1-) "out of memory"'
+# No semispace passes 64 GB. A larger setting means that. Only the limit is reserved.
+SHEN_JIT_GC_STRESS= SHEN_JIT_SEMISPACE=65G "$SHEN" eval -e '(+ 1 2)' > "$dir/semi.out" 2>&1
+check semispace-past-largest "$dir/semi.out" "3"
 # Saving at SHEN_JIT_MAX_HEAP: a large object made since loading counts once, so its 500000 words
 # and the rest fit a semispace of a million.
 SHEN_JIT_GC_STRESS= SHEN_JIT_SEMISPACE=8000000 SHEN_JIT_MAX_HEAP=8000000 "$SHEN" --save "$dir/large.img" eval \
