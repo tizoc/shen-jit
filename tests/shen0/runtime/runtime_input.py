@@ -42,6 +42,21 @@ with TemporaryDirectory() as tmp:
                    stdout=subprocess.DEVNULL)
     print("Explicit identity, calling conventions and sealed stage list matched on all target profiles")
 
+    driver = ["build/shen-jit", "script", "tools/shen0/runtime.shen", "--unsafe", "--smt"]
+    flags = ["--diagnose-traps", "--guard-pages", "--runner", "--static"]
+    output = Path(tmp) / "runner"
+    args = ["linux-x86-64", identity, output]
+    env = dict(os.environ, SHEN_JIT_MAX_HEAP="1G", SHEN_JIT_PATH="lib")
+    subprocess.run([*driver, *flags, *args], check=True, timeout=60, env=env)
+    image = output.read_bytes()
+    assert b"Shen/0 trap:" in image
+    output.unlink()
+    subprocess.run([*driver, *reversed(flags), *args], check=True, timeout=60, env=env)
+    assert output.read_bytes() == image
+    for flag in flags:
+        result = subprocess.run([*driver, flag, flag, *args], capture_output=True, timeout=30, env=env)
+        assert result.returncode and b"duplicate runtime option" in result.stderr, result
+
     for invalid in (b"", b"0" * 15, b"0" * 17, b"0" * 15 + b"g", b"ABCDEF0123456789"):
         identity.write_bytes(invalid)
         result = subprocess.run(["build/shen-jit", "eval", "-l", "tools/shen0/compiler/runtime-input.shen",

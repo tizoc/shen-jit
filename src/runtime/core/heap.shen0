@@ -44,7 +44,10 @@
          (<= Initial Maximum)
          (or (> (state.heap-map VM) 0) (storage.map-heap VM Maximum Initial))
          (<= Initial (state.reserved VM))
-         (grow VM Initial)
+         \\ Image restore writes directly into from, even on a reused mapping.
+         (if-guarded (and (grow VM Initial)
+                          (storage.ensure VM #space.from (state.capacity VM)))
+                     (grow VM Initial))
          (do (state.live-> VM #space.from)
              (state.other-> VM #space.to)
              (state.maximum-> VM (minimum Maximum (state.reserved VM)))
@@ -100,14 +103,16 @@
 
 (define map {usize --> usize}
   Words ->
-    (let P (block.make (vm.map-pages (shl (wrap+ Words #block.payload) 3)))
+    (let P (block.make (if-guarded (storage.guarded-map Words #block.payload)
+                                   (vm.map-pages (shl (wrap+ Words #block.payload) 3))))
       (do (unless (= (block.base P) 0) (block.size-> P Words)) (block.base P))))
 
 (define release-block {(handle block) --> i32}
   P ->
     (let Service (block.service P)
       (if (= Service 0)
-          (vm.free-pages (block.base P) (shl (wrap+ (block.size P) #block.payload) 3))
+          (if-guarded (storage.guarded-free (block.base P) (wrap+ (block.size P) #block.payload))
+                      (vm.free-pages (block.base P) (shl (wrap+ (block.size P) #block.payload) 3)))
           (do (ffi.call Service (block.base P) 0 0 0 0 0) 0))))
 
 (define release-adopted {usize --> i32}
@@ -719,13 +724,27 @@
                      (collect-private VM Need)))
              true (with-lock VM (collect-private VM Need)))))
 
+\\ Wait for reset to finish growing all three regions. A failed
+\\ allocation can still have moved the roots. Retain the poison if
+\\ the host cannot revoke access, and reopen before moving any roots.
+(define guarded-reset {(handle state) --> usize --> boolean}
+  VM Need ->
+    (let Fits (reset VM Need)
+         Old (state.other VM)
+         _ (and (> (state.stress VM) 0)
+                (vm.hide-pages (storage.base VM Old) (storage.pages (storage.capacity VM Old)))
+                (storage.forget VM Old 0))
+      Fits))
+
 (define collect-private {(handle state) --> usize --> boolean}
   VM Need ->
-    (and (symbols.prepare VM)
+    (and (if-guarded (and (storage.ensure VM (state.other VM) (state.capacity VM))
+                           (symbols.prepare VM))
+                      (symbols.prepare VM))
          (do (clear-frames (storage.base VM #space.stack)
                            (storage.address VM #space.stack (state.fp VM)))
              (evacuate VM)
-             (reset VM Need))))
+             (if-guarded (guarded-reset VM Need) (reset VM Need)))))
 
 (define adopted-words {usize --> usize --> usize}
   0 N -> N

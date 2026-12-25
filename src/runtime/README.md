@@ -22,6 +22,26 @@ Use `make DIAGNOSE_TRAPS=1` to build the launcher and runner with
 to return to an ordinary build. CI enables both debug options for GC
 stress except on static Linux x86-64, which exercises the ordinary build.
 
+Use `make GUARD_PAGES=1` alone or with `DIAGNOSE_TRAPS=1` to put an
+inaccessible 64 KiB region immediately after each movable storage
+allocation and large block the runtime maps. An access there faults in
+hardware. Run under a debugger to see the offending instruction.
+The guard starts at capacity, so it misses writes past the logical end
+that still fit in the allocation. It also misses underruns and accesses
+that skip over the guard. It does not guard individual small
+objects or blocks supplied by foreign code.
+
+With GC stress enabled, a guarded build on macOS or Linux also tries to
+make the evacuated survivor space inaccessible until the next collection.
+A stale pointer into that space faults even on a read. Windows and hosts
+that refuse the protection keep the usual poison. The allocation area
+remains writable.
+
+When invoking `tools/shen0/runtime.shen` directly, the builder and runner
+accept `--diagnose-traps`, `--guard-pages`, `--static` (Linux only) and
+`--runner` once each in any order after `--unsafe --smt` and before the
+target, image ID file and output path.
+
 For independent recovery run `make deps-scheme` and `make bootstrap-scheme`.
 After fetching both sets of dependencies, `make check-bootstrap-independent`
 compares five generations built from source. In a source archive use `make deps-seed` to fetch the compiler host.

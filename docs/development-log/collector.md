@@ -2633,3 +2633,19 @@ then ran at 11 MB, and `test-core` passed. A dead slot below a live one,
 frames over 63 slots and typed code still keep theirs. It changes what
 the collector scans, for a case that needs a tight limit and objects of
 nearly half of it, so we documented the limit instead.
+
+## Protect the inactive survivor space (2026-12-25, Apple M3 Max, macOS arm64)
+
+Poisoning catches many stale pointers only when the program uses the
+word it read. Denying access catches the read itself. The collector
+probe keeps a pointer across an allocation that fails after moving its
+root. The relocated cycle survives, the ordinary build reads poison
+through the old pointer and the guarded build faults at that load.
+
+With both debug options and `SHEN_JIT_GC_STRESS=1`, three alternating
+runs of `tests/isolates.shen` took 20.586, 19.521 and 19.674 seconds
+with poisoning alone and 23.660, 23.710 and 23.703 seconds with
+protection. All passed 94 checks. Keep the two protection calls per
+collection for the earlier diagnosis. The 20.5% median cost applies to
+this stress workload. Only guarded builds under stress request protection,
+and Windows keeps poisoning alone.
