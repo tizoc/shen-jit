@@ -412,7 +412,33 @@
            (storage.ensure VM #storage.space.cells 196608)
            (= Base (storage.base VM #storage.space.cells)))))
 
+\\ Fill the table's last hole, which leaves the cursor for its size at the
+\\ table's end, then release it, which ends the table before the cursor.
+\\ The smaller holes left are enough in all for the next request to search.
+(define test.cursor {(handle storage.state) --> boolean}
+  VM ->
+    (let A (storage.constants VM 9)
+         _ (storage.constants VM 5)
+         C (storage.constants VM 9)
+         _ (storage.constants VM 5)
+         E (storage.constants VM 14)
+         F (storage.constants VM 5)
+         Base (storage.state.base VM)
+         _ (storage.release Base A 9)
+         _ (storage.release Base C 9)
+         _ (storage.release Base E 14)
+         _ (storage.release Base F 5)
+         G (storage.constants VM 14)
+         _ (storage.release Base G 14)
+      (and (= G E)
+           (= (storage.used VM #storage.space.consts) E)
+           (= (storage.constants VM 14) E)
+           (= (storage.used VM #storage.space.consts) (wrap+ E 14)))))
+
 (define launch.storage-run {(handle storage.state) --> i32}
   VM -> (if (test.ranges VM)
-            (arena.with (usize.of 4096) (test.run (storage.state.base VM)))
+            (let Status (arena.with (usize.of 4096) (test.run (storage.state.base VM)))
+              (cases (not (= Status 0)) Status
+                     (test.cursor VM) 0
+                     true 19))
             17))

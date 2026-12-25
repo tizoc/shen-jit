@@ -6,6 +6,17 @@ Cheney semispace copying with inline bump allocation and no write barrier; a gue
 maps; an image is the live heap after a collection, with relative pointers. Ratios are new time over old. "Kernel suite"
 is the Shen kernel's own test suite, which mostly loads and typechecks code, and "`tak`" is Prolog `tak`.
 
+## A constant search from past the table's end (2026-12-25)
+
+A search for free constant slots starts at a cursor kept for its size.
+Filling the last hole leaves the cursor at the table's end, and releasing
+that run then ends the table before it. The search stopped only at the
+end exactly, so the next one ran on to memory it could not read. Two
+refused definitions with a collection during the first were enough, and
+the crash came in the good definition after them. Stop at or past the
+end. Resetting the cursors on that release also worked, but clears 64
+words each time.
+
 ## Checking values held across a collection (2026-12-24)
 
 `make check-values` reports Shen values in `src/runtime` that are used
