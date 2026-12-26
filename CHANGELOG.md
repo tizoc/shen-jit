@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.22] - 2026-12-25
+
 The runtime, its collector and its code generators are now written in Shen/0, a
 statically checked subset of Shen for systems programming, and no longer in C.
 Shen programs, the command line, libraries and the C API work as before.
@@ -1241,7 +1243,8 @@ Shen programs, the command line, libraries and the C API work as before.
 
 - Initial release
 
-[Unreleased]: https://github.com/tizoc/shen-jit/compare/v0.21...HEAD
+[Unreleased]: https://github.com/tizoc/shen-jit/compare/v0.22...HEAD
+[0.22]: https://github.com/tizoc/shen-jit/compare/v0.21...v0.22
 [0.21]: https://github.com/tizoc/shen-jit/compare/v0.20...v0.21
 [0.20]: https://github.com/tizoc/shen-jit/compare/v0.19...v0.20
 [0.19]: https://github.com/tizoc/shen-jit/compare/v0.18...v0.19
