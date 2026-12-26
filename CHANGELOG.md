@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- `(F (+ X 1) Y)`, where F is a variable bound to a function of two arguments made by `/.`, passes both at once
+  and makes no closure for the first. So does any such call whose arguments after the first are
+  variables or constants. Reported by @NHALX.
+
 ### Fixed
 
 - A JSON object whose keys were chosen to collide in a hash table no longer takes `json` quadratic time

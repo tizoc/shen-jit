@@ -1478,3 +1478,24 @@ are `result.ok?`, `result.value`, `result.error`, `let.discard`,
 
 All 12 images and the four embedding libraries are the same as before,
 byte for byte with the same source ID and output name.
+
+## A computed first argument in a call with all arguments (2026-12-26, Apple M3 Max, macOS arm64)
+
+`(F A B)` with F a variable took both arguments at once only when both were
+variables or constants, so `(F (+ X 1) Y)` made a closure for `(F (+ X 1))`
+and called that. Reported by a user whose compiler writes such calls.
+
+The first argument is evaluated right after F and before anything is
+applied, so computing it into a slot before the test for an entry keeps the
+order of effects and errors. A second computed argument cannot move: it runs
+after the first application. Doing it in the emitter keeps F first where F
+is an expression too, which a `let` around the call in the source does not.
+
+A fold calling `(F (+ X 1) Z)` ten million times took 33 ms and nine
+collections, now 23 ms and none. Nothing measured beyond that moved: the
+kernel suite, THORN and loading `datalog` and `http/server` were within 1%,
+startup and the extension tests within 3%, or 2 ms.
+Of the libraries, `grammar`, `datalog`, `git`, `fs` and `prop` have such
+calls. Only the lowerer's own code changes in the generated files. 18,300
+random programs over shadowed names, effects and errors gave the same
+results in the same order as the build before.

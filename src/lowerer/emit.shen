@@ -56,7 +56,7 @@
          (emit B (named-call B F Target Top (length Args))))
   B Env [apply [apply F A] X] Target Top
   -> (let Chain (chain F [A X])
-       (if (and (simple? (tl Chain)) (< (length Chain) 257))
+       (if (and (simple? (tl (tl Chain))) (< (length Chain) 257))
            (apply-all B Env Chain Target Top)
            (apply-value B Env [apply F A] [X] Target Top)))
   B Env [apply F | Args] Target Top -> (apply-value B Env F Args Target Top)
@@ -72,7 +72,8 @@
                      [call-value Target Top (length Args)]))))
 
 \\ Only variables and constants can be read ahead of the first application
-\\ and read again if the head has no matching entry.
+\\ and read again if the head has no matching entry. The first argument comes
+\\ before that application anyway, so it may be any expression.
 (define simple?
   [] -> true
   [[var _] | Xs] -> (simple? Xs)
@@ -81,7 +82,16 @@
 
 \\ For ((F A1) ... An), n >= 2, evaluate F once. Use the matching entry
 \\ (including the alternate one from finish-closure), else apply one by one.
+\\ An A1 to compute goes to a slot first, after F, for either way to read.
 (define apply-all
+  B Env [Head A | Args] Target Top
+  -> (let H (shen-jit.lower.fresh)
+          V (shen-jit.lower.fresh)
+          S (head-slot B Env Head Top)
+          D (if (= S Top) (+ Top 1) Top)
+          Computed (shen-jit.lower.value B Env A D (+ D 1))
+       (apply-all B [[H | S] [V | D] | Env] [[var H] [var V] | Args] Target (+ D 1)))
+      where (not (simple? [A]))
   B Env [Head | Args] Target Top
   -> (let H (shen-jit.lower.fresh)
           S (head-slot B Env Head Top)

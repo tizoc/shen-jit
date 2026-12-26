@@ -285,6 +285,17 @@
           ((move 5 2) (move 6 3) (const 7 0) (jump-unless-entry 2 2 0) (tail-call-value 4 2)
            (label 0) (move 6 2) (move 7 3) (call-value 4 5 1) (move 6 4) (const 7 0)
            (tail-call-value 5 1)) ())"]
+      \\ A first argument to compute goes to a slot that both ways read.
+      ["(defun f (X Y) (X (hd Y) 3))" []
+       "(code f 2 9 (3)
+          ((prim 4 hd 3) (move 6 2) (move 7 4) (const 8 0) (jump-unless-entry 2 2 0)
+           (tail-call-value 5 2)
+           (label 0) (move 7 2) (move 8 4) (call-value 5 6 1) (move 7 5) (const 8 0)
+           (tail-call-value 6 1)) ())"]
+      \\ Not a second one, which waits for the first application.
+      ["(defun f (X Y) (X 3 (hd Y)))" []
+       "(code f 2 9 (3)
+          ((move 7 2) (const 8 0) (call-value 5 6 1) (prim 6 hd 3) (tail-call-value 4 1)) ())"]
       \\ A lexically bound head is a dynamic call, even when it names a primitive.
       ["(defun f (hd) (hd 1))" []
        "(code f 1 6 (1) ((move 4 2) (const 5 0) (tail-call-value 3 1)) ())"]

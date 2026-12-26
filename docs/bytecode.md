@@ -680,9 +680,10 @@ shifts, `bswap32`, `clz` and `ctz`. The others call runtime helpers.
   expression, is dynamic. With more than one argument it is applied one
   argument at a time: `(F A B)` evaluates F and A, applies, and only then
   evaluates B. With no arguments it is a thunk call.
-- When every argument of such a call is a variable or a constant,
-  evaluating them early changes nothing. F is evaluated first, then
-  `jump-unless-entry` tests it: a closure that takes all N arguments at
+- When every argument of such a call after the first is a variable or a constant,
+  evaluating them early changes nothing. F is evaluated first, then the first
+  argument, into a slot of its own if it is neither, then
+  `jump-unless-entry` tests F: a closure that takes all N arguments at
   once or a foreign function of arity N gets one `call-value` (or `tail-call-value`) with N arguments, and
   anything else is applied one argument at a time, reading the same slots
   again.

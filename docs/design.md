@@ -494,8 +494,8 @@ place where they can be, keeps the frame pointer and return address, and transfe
 out of tail position, so a tail call never replaces a frame whose handler is active.
 
 Language arity is apart from the physical entry. A named call with the wrong argument count raises an error, and
-dynamic application normally takes one argument at a time. When the arguments are all variables
-or constants, `jump-unless-entry` tests whether the procedure can take the entire group.
+dynamic application normally takes one argument at a time. When the arguments after the first are all
+variables or constants, `jump-unless-entry` tests whether the procedure can take the entire group.
 It checks the ordinary arity of a closure or foreign function and, for a closure, the
 alternate count in `(entry N L)` if present. There is no
 partial-application object.
