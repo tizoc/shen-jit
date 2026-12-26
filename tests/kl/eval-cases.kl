@@ -874,6 +874,15 @@ has them."
 (value 0 (t.u8 (t.u8! (shen-jit.bytes 300000) 299999 7) 0))
 (value 7 (t.u8 (t.u8! (shen-jit.bytes 300000) 299999 7) 299999))
 (value 300000 (t.len (shen-jit.bytes 300000)))
+"A new buffer is zero to its last byte where a dead one lay, below and above 2 KB, from where the C library clears it."
+(value t.ones (defun t.ones (B I) (if (= I (t.len B)) 0 (do (t.u8! B I 255) (t.ones B (+ I 1))))))
+(value t.total (defun t.total (B I N) (if (= I (t.len B)) N (t.total B (+ I 1) (+ N (t.u8 B I))))))
+(value t.reused (defun t.reused (N) (do (t.ones (shen-jit.bytes N) 0) (do (shen-jit.collect) (t.total (shen-jit.bytes N) 0 0)))))
+(value 0 (t.reused 2032))
+(value 0 (t.reused 2033))
+(value 0 (t.reused 2040))
+(value 0 (t.reused 2041))
+(value 0 (t.reused 300000))
 "Indices, at the ends of each width."
 (value 0 (t.u8 (shen-jit.bytes 1) 0))
 (error "bytes: " (t.u8 (shen-jit.bytes 1) 1))

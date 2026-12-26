@@ -1585,3 +1585,42 @@ Not done: dictionaries start with eight buckets even when given a large
 size hint, and grow eight times to hold 1,346 paths. With 2,048 buckets
 from the start 300 fills take 54 million cycles instead of 80 on the Mac
 and 17 ms instead of 25 on Linux.
+
+## Clearing new byte buffers (2026-12-25, Apple M3 Max)
+
+`shen-jit.bytes` cleared a buffer with the ARM64 fill loop, which moves
+its pointer twice for every 32 bytes and so stores at most 16 bytes a
+cycle. 0.21 called `memset`, which clears about 31. From 2 KB
+`objects.new` now calls it too, on macOS and Linux ARM64. The x86-64
+builds keep `rep stosq`, not timed here, and the static ARM64 build its
+loop, as it has no `memset`.
+
+| `shen-jit.bytes`, macOS, cycles | 0.21 | Before | After |
+| --- | --- | --- | --- |
+| 256 bytes | 45 | 86 | 86 |
+| 4 KB | 335 | 566 | 343 |
+| 64 KB | 2,332 | 5,292 | 2,510 |
+| 1 MB | 32,364 | 81,115 | 32,408 |
+
+In a Linux ARM64 container on the same machine 4 KB went from 93 to 48
+ns and 1 MB from 21.6 to 10.7 µs. There a call to `memset` costs about
+30 ns before it clears anything, so from 1 KB buffers of that size went
+from 36 to 50 ns. From 2 KB no size measured is slower on either system.
+What small buffers still cost over 0.21 is the way to the primitive.
+
+Datalog's skewed join went from 1.13 to 1.10 times 0.21's cycles. The
+rest is in its compiled loop, which runs for each of 20 million rows:
+148 instructions with 41 loads, against 101 with 17 in 0.21. It reads
+four buffers and reloads the address and lengths of three of them from
+the frame. 0.21 had all four addresses in registers and reloaded only
+some lengths.
+
+Tried and left out:
+
+- One pointer move for every 32 bytes in the fill loop: 4 KB in 436
+  cycles instead of 585, but nothing from 1 MB.
+- 64 bytes for each turn: 18 to 23% fewer cycles from 64 KB, and no
+  fewer at 4 KB.
+- Not clearing a large block just mapped, which the system hands over as
+  zeros: 1% on the join and 45 MB less memory. Its test for a new block
+  relies on an old one keeping its header.

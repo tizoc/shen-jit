@@ -54,6 +54,11 @@
   0 S X Y -> (@p S Y)
   N S X Y -> (float-text (fx- N 1) (cn S "abcdefghijklmnopqrs") X (fl+ X Y)))
 
+\\ Buffers long enough for the C library to clear them, made while a float and a word are in registers.
+(define float-buffers {fixnum --> buffer.storage --> float --> float --> (buffer.storage * float)}
+  0 B X Y -> (@p B Y)
+  N B X Y -> (float-buffers (fx- N 1) (shen-jit.bytes 4096) X (fl+ X Y)))
+
 \\ A call that is not the definition's own, so it stays boxed.
 (define float-twice {float --> float}
   X -> (fl+ (float-swap 1 X X) 1.5))

@@ -42,8 +42,9 @@
          (link (stdio.base Table) #stdio.exit (bytes "exitc#0;"))
          (or (= (usize.of #outgoing.windows) 1)
              (link (stdio.base Table) #stdio.sigaction (bytes "sigactionc#0;")))
-         (or (not (= (usize.of #outgoing.apple) 1))
-             (link (stdio.base Table) #stdio.zero (bytes "memsetc#0;")))
+         \\ x86-64 fills with REP. A static executable has no memset.
+         (or (= (usize.of #outgoing.sysv) 1) (= (usize.of #outgoing.windows) 1)
+             (= (stdio.zero-> Table (entries.symbol (stdio.library Table) (bytes "memsetc#0;"))) 0))
          (link (stdio.base Table) #stdio.feof (bytes "feofc#0;"))
          (link (stdio.base Table) #stdio.strerror (bytes "strerrorc#0;"))
          (or (= (usize.of #outgoing.windows) 1)

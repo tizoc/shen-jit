@@ -101,7 +101,7 @@
 (namespace objects
   (export allocate boolean-name byte byte-data find fresh global global-index hash-bytes intern kind lookup
           matches? name? new oom pair prefix put set string symbol)
-  (import data heap isolates message primitives runtime (storage state space) symbols
+  (import data heap io isolates message primitives runtime (storage state space) symbols
           (value vm type tag sym) xxhash))
 
 \\ Raw byte access is confined to validated payloads. The caller
@@ -134,6 +134,15 @@
 (define fresh {(handle state) --> usize --> usize --> value}
   VM T N -> (allocate VM T N false))
 
+\\ From 2 KB the C library clears a payload faster than the loop.
+\\ Minimal test drivers can run without libc.
+(define clear {(handle state) --> value --> usize --> i32}
+  VM A Words ->
+    (let Memset (if (or (< Words 256) (= (state.file-sweep VM) 0)) (usize.of 0)
+                    (io.service VM #io.stdio.zero))
+      (if (= Memset 0) (storage.fill A 1 Words 0)
+          (do (ffi.call Memset (heap.after A 1) 0 (shl (wrap- Words 1) 3) 0 0 0) 0))))
+
 (define allocate {(handle state) --> usize --> usize --> boolean --> value}
   VM T N Clear ->
     (let H (value.header T N)
@@ -142,7 +151,7 @@
                (heap.object VM Words) (usize.of 0))
       (if (= A 0) (oom VM)
           (do (vm.store A 0 H)
-              (if Clear (storage.fill A 1 Words 0) (vm.store A (wrap- Words 1) 0))
+              (if Clear (clear VM A Words) (vm.store A (wrap- Words 1) 0))
               (bit-or A #tag.object)))))
 
 (define pair {(handle state) --> value --> value --> value}
