@@ -128,6 +128,10 @@ is how to look at one's code. Such a library also loads sealed wherever it loads
 calls to its definitions are direct and none can be redefined, so typed code over it compiles the same whichever
 module loaded it first.
 
+In the executable with the standard library, such a library is read as in the default one: a name that stlib made
+a system function, as `find`, is an ordinary name there, so a library can define its own. A program's own modules
+see stlib's names as system functions, and so does a library found on `SHEN_JIT_PATH`.
+
 A module loads once in a process, and a saved image keeps what it loaded. Those it requires load first, left to
 right, and a module that requires itself, through others or not, is refused, naming the chain. A source that raises
 leaves its module unloaded, so the next use loads it again from its first source; modules loaded before it stay

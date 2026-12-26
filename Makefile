@@ -899,6 +899,7 @@ test-parallel: $(BUILD)/shen-jit
 .PHONY: test-namespaces
 test-namespaces: $(BUILD)/shen-jit-stlib
 	sh tests/namespaces.sh $(SHEN_JIT) $(abspath $(BUILD)/shen-jit-stlib)
+	sh tests/stlib-modules.sh $(abspath $(BUILD)/shen-jit-stlib)
 
 .PHONY: test-structs
 test-structs: $(BUILD)/shen-jit-stlib

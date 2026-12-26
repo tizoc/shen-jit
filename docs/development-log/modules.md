@@ -448,3 +448,27 @@ the rest as unknown. The property table is still looked for in every
 capture, and a name that comes from an unknown one is refused with the
 usual message. A function whose labels times slots pass 2^24 is still
 refused, now with a reason.
+
+## Libraries read without stlib's system names (2026-12-26, Apple M3 Max, macOS arm64)
+
+17 of the 71 modules in `lib/` failed to load in `shen-jit-stlib`: `find` in
+nine, `count` in seven and `trim` in `git`. stlib makes its exports system
+functions, and a namespace leaves a system name as it is, so a library's own
+definition was of stlib's function. A `shadow` line fixes one name in one
+file, which is how earlier clashes went, but nothing tells an author that a
+new name needs one, and stlib can add names.
+
+`tools/stlib.shen` now records the 197 names that installing stlib adds, and
+the loader takes them off the system names while a library that comes with
+Shen/JIT loads. They come back for a program's own module that a library
+requires, and when the load ends or fails. Only those names change, since
+`numbers` makes system functions itself and they must stay. The list changes
+where the innermost module's kind does, so a library's own requirements cost
+nothing more, and the default executable has no names to hide: loading
+`regex` and `http/server` runs as many instructions as before.
+
+`tests/stlib-modules.sh` loads each module in a process of its own, four
+seconds in all, and checks stlib's three functions afterwards. Leaving the
+names hidden after a failure, hiding them from every module and putting the
+old list back each fail it. 23 of the libraries' test commands also gave the
+same results in both executables.

@@ -16,6 +16,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- All the libraries load in `shen-jit-stlib`. Seventeen, `regex`, `git`, `net/tcp` and `words` among them,
+  stopped with an error such as "find is a system function", as stlib has functions of those names.
 - A JSON object whose keys were chosen to collide in a hash table no longer takes `json` quadratic time
   to decode or encode. Half a megabyte of such keys took seconds.
 

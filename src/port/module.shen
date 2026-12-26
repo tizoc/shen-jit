@@ -20,7 +20,7 @@
   (use shen-jit)
   (use type-errors)
   (externals [type-errors input version name requires requires-features sources extension shen-jit tc+ tc- *hush* *home-directory* *os*
-    read-from-string-unprocessed module use path set-path loaded main typed list symbol string -->])
+    read-from-string-unprocessed module shen use path set-path loaded main typed list symbol string -->])
 
 (define initialise
   -> (do (set *checking-file* "")
@@ -138,15 +138,35 @@
        (cond ((element? Name (loaded-list)) (already-loaded Name))
              ((element? Name Loading) (error "module: ~A is used while it loads" Name))
              (true (let Defined (definition-log)
-                        Library (trap-error (value *library*) (/. E false))
+                        Library (in-library?)
                      (shen-jit.finally (freeze (do (set *loading* [Name | Loading])
                                                    (set *defined* [])
-                                                   (set *library* (library? Path))
+                                                   (in-library (library? Path))
                                                    (load-module Name Fields Path Chain)))
                                        (freeze (do (unsealed-unless-loaded Name (definition-log))
                                                    (set *loading* Loading)
                                                    (set *defined* Defined)
-                                                   (set *library* Library)))))))))
+                                                   (in-library Library)))))))))
+
+\\ Whether the innermost module loading is a library that comes with Shen/JIT.
+(define in-library?
+  -> (trap-error (value *library*) (/. E false)))
+
+\\ Such a library is read against the system names of the default image. A namespace leaves a system
+\\ name as it is, so beside stlib, which makes its exports system functions, a library's own find would
+\\ be stlib's, which cannot be redefined. The names an executable's standard library added
+\\ (shen-jit.*added-system-names*, which tools/stlib.shen sets) are no system names while a library
+\\ loads, and are again in a module of a program's own and once the load ends or fails.
+(define in-library
+  Library -> (do (if (= Library (in-library?)) skip (added-names Library)) (set *library* Library)))
+
+\\ Changes only those names, so that one made a system function by what loaded stays one.
+(define added-names
+  Hidden -> (let Added (trap-error (value shen-jit.*added-system-names*) (/. E []))
+                 System (external shen)
+              (if (empty? Added)
+                  skip
+                  (put shen shen.external-symbols (if Hidden (difference System Added) (union Added System))))))
 
 \\ Whether the descriptor at Path is a library that comes with Shen/JIT, under the installation's
 \\ lib/, the last two roots main.c gives. What such a library defines keeps no KLambda for ps, as
