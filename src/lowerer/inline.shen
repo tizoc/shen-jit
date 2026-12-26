@@ -170,7 +170,7 @@
 \\ there and no closure is made, given that no name E uses is bound on the way.
 \\ An argument (lambda P1 ... (lambda Pn Inner)) of a parameter the body only applies to n
 \\ arguments: each application becomes Inner with P1 ... Pn bound to those, as let-lambda does for
-\\ a let, and no closure is made, given the same conditions and that no parameter of F binds a
+\\ a let, and no closure is made, given the same condition and that no parameter of F binds a
 \\ name the lambda uses. Making a closure has no effects, so it may move.
 (define inline-frozen
   F [P | Ps] [[freeze E] | As] Normal Qs Bs
@@ -198,8 +198,7 @@
           Uses (applies P (length Params) Normal)
        (and (> Uses 0)
             (<= (* (- Uses 1) (size V)) 1500)
-            (empty? (intersection (free V) (union Bound (binders Normal))))
-            (empty? (intersection Params (vars-of Normal))))))
+            (empty? (intersection (free V) (union Bound (binders Normal)))))))
 
 \\ The walkers of normalised code below visit a node's parts one by one, each as a node, and
 \\ never a node's tail, which may look like one: the tail of [lambda apply Body] is [apply Body],

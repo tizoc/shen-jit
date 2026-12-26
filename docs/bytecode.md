@@ -428,9 +428,11 @@ shifts, `bswap32`, `clz` and `ctz`. The others call runtime helpers.
 - A call inlined with an argument `(freeze E)` whose parameter the body only thaws, once,
   as in `(when T B L K (freeze E))`: E runs there, and no closure is made.
 - `(let X (lambda P1 ... (lambda Pn E)) Body)`, where Body uses X only
-  applied to n arguments, `((X A1) ... An)`, binds no free variable of the
-  lambda again and never uses P1 ... Pn, makes no closure: each application
-  becomes `(let P1 A1 ... (let Pn An E))` and the `let` is dropped. These
+  applied to n arguments, `((X A1) ... An)`, and binds no free variable of the
+  lambda again, makes no closure: each application
+  becomes `(let P1 A1 ... (let Pn An E))` and the `let` is dropped. Where one of
+  A2 ... An uses a variable named as one of P1 ... Pn, the arguments go to fresh
+  variables first, and P1 ... Pn are bound to those. These
   are the bindings the Prolog compiler emits for head patterns. The
   arguments are evaluated in the same order as before, then E, with the same
   values. Every use but one copies the lambda, so the copies may add 1,500
@@ -438,7 +440,7 @@ shifts, `bswap32`, `clz` and `ctz`. The others call runtime helpers.
   so an outer lambda is measured with its inner ones already copied.
 - A call to a sealed function inlined with an argument `(lambda P1 ... (lambda Pn E))` whose parameter the
   body only applies to n arguments, as `(define then X F -> (F X))` does, is the same: each application
-  becomes `(let P1 A1 ... (let Pn An E))`, under the same conditions, and no parameter of the function may name
+  becomes `(let P1 A1 ... (let Pn An E))`, under the same condition, and no parameter of the function may name
   a free variable of the lambda. Making a closure has no effects, so the lambda moves past the arguments
   after it. A call to an open function binds each argument first, for the call it makes if the function was
   redefined, so a lambda passed to one is still a closure.

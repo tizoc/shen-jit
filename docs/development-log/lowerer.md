@@ -1499,3 +1499,27 @@ Of the libraries, `grammar`, `datalog`, `git`, `fs` and `prop` have such
 calls. Only the lowerer's own code changes in the generated files. 18,300
 random programs over shadowed names, effects and errors gave the same
 results in the same order as the build before.
+
+## A let-bound lambda whose parameters name other variables (2026-12-26, Apple M3 Max, macOS arm64)
+
+`(let Next (lambda X (+ X K)) (if (= X 0) K (Next X)))` made a closure
+before the test, while the same code with the parameter called A made none.
+`lambda-in?` refused a body that used any variable named as a parameter, so
+that `(let P1 A1 (let P2 A2 Inner))` could not capture a P1 in A2. Only an
+argument after the first can be captured, so bind the arguments to fresh
+names there and drop the refusal. Reported by the same user, whose compiler
+gives KLambda to `eval-kl`. The kernel names each variable of a Shen
+definition apart, so Shen source never has the case: none in ten of the
+libraries, the kernel suite or THORN's `schubert`.
+
+The example took 3.0 ns a call and now takes 1.9, as with another name.
+
+THORN gains from the refusal going, not from the renaming. The test gathered
+every variable of the body for each let-bound lambda, and `schubert` runs 4%
+fewer instructions without it, 2.83 to 2.71 billion. A build that made the
+test and ignored the answer ran as many as before. THORN's four problems
+took 0.93 to 0.99 of the time, the kernel suite 1.01, and loading `datalog`
+and `http/server` were level. With the change above, the executable is under
+1 KB larger. Only the lowerer's own code changes in the generated files.
+18,000 random programs gave the results of the build before these two
+changes, and leaving out the fresh names fails them and five eval cases.

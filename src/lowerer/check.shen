@@ -442,6 +442,13 @@
          \\ A lambda argument the body only applies is applied where it is written: no closure.
          (shen-jit.check.unit ["(defun f (X) (k (hd X) (lambda Y (cons Y X))))" [[k | 2]]
                                  "(code f 1 5 () ((prim 3 hd 2) (prim 4 cons 3 2) (return 4)) ())"])
+         \\ So is one bound by a let whose body has variables of the parameters' names, which the
+         \\ arguments may use: here they swap.
+         (shen-jit.check.unit ["(defun f (X K) (let G (lambda X (+ X K)) (if (= X 0) K (G X))))" []
+                                 "(code f 2 5 (0) ((prim 4 = 2 (const 0)) (jump-if-false 4 0) (return 3)
+                                    (label 0) (prim 4 + 2 3) (return 4)) ())"])
+         (shen-jit.check.unit ["(defun f (X Y) (let G (lambda X (lambda Y (cons X Y))) (G Y X)))" []
+                                 "(code f 2 5 () ((prim 4 cons 3 2) (return 4)) ())"])
          \\ One the body uses as a value stays a closure.
          (shen-jit.check.unit ["(defun f (X) (p (lambda Y (cons Y X))))" [[p | 1]]
                                  "(code f 1 5 () ((closure 3 0 2) (prim 4 cons 3 3) (return 4))

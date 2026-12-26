@@ -10,6 +10,9 @@ All notable changes to this project are documented in this file. The format is b
 - `(F (+ X 1) Y)`, where F is a variable bound to a function of two arguments made by `/.`, passes both at once
   and makes no closure for the first. So does any such call whose arguments after the first are
   variables or constants. Reported by @NHALX.
+- In KLambda given to `eval-kl`, a function bound by `let` and only called makes no closure even when a
+  variable around the calls has the name of one of its parameters. Reported by @NHALX.
+- Shen code with many functions bound by `let`, as Prolog and THORN make, compiles a little faster.
 
 ### Fixed
 

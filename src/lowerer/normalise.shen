@@ -392,8 +392,8 @@
 \\ use becomes (let P1 A1 ... (let Pn An Inner)) and the let goes, so no
 \\ closure is made and no call is dynamic. The arguments are evaluated in
 \\ the same order, and then Inner with the same values, provided Body binds
-\\ no free variable of the lambda and does not use its parameters. Every use
-\\ but one copies the lambda, and the copies may add 1500 nodes of
+\\ no free variable of the lambda. Every use but one copies the lambda,
+\\ and the copies may add 1500 nodes of
 \\ normalised code at most, inlined calls included; normalisation works
 \\ from the inside out, so an outer lambda is measured with its inner ones
 \\ already copied. Nested head patterns would otherwise double the code at
@@ -453,10 +453,15 @@
   X Params Inner Y
   -> (let Chain (chain Y [])
        (if (and (= (hd Chain) [var X]) (= (length (tl Chain)) (length Params)))
-           (lets Params
-                                  (map (/. A (apply-in X Params Inner A)) (tl Chain))
-                                  Inner)
+           (bind-args Params (map (/. A (apply-in X Params Inner A)) (tl Chain)) Inner)
            (apply-in-all X Params Inner Y))))
+
+\\ Inner with Params bound to Args. An argument after the first would see the parameters before
+\\ it, so where one uses a parameter's name, for a variable of its own, fresh names go between.
+(define bind-args
+  Params Args Inner -> (lets Params Args Inner) where (empty? (intersection Params (vars-of (tl Args))))
+  Params Args Inner -> (let Fresh (map (/. P (shen-jit.lower.fresh)) Params)
+                         (lets Fresh Args (lets Params (map (/. V [var V]) Fresh) Inner))))
 
 (define apply-in-all
   _ _ _ [const C] -> [const C]
