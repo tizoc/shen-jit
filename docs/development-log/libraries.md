@@ -336,6 +336,18 @@ Workloads people run, sampled with `sample` every millisecond under `SHEN_JIT_PE
   `fxquotient` and `fxremainder`: 3.45 to 3.57 → 0.60 to 0.61 µs a date, the same dates from 1970 to 9999. The
   `sqlite-http` example's 20,000 reads of one counter over kept connections, after the same seeding and 500 lists,
   three rounds alternated: 0.80 to 0.83 → 0.74 s of the server's CPU, a tenth less.
+- **A large object's keys in a tree, not a dictionary** (2026-12-26, Apple M3 Max at load 2 to 4, against main
+  886d366a with its `lib/`). Dictionaries hash with a fixed function, so keys can be chosen to fall in one bucket:
+  8-byte keys with 17 equal hash bits made `json.parse` quadratic, 20,000 of them 1.24 s and 40,000, half a
+  megabyte, 4.7 s. Past 256 keys the key set now moves to a crit-bit tree, whose paths are bounded by the bits of a
+  key: 9.0 and 18 ms, as for other keys, and 75,000 34 to 40 ms. 300 objects of 256 colliding keys, the worst for
+  the dictionary that is left, took 71 ms, against 12 for other keys.
+  - **Cost:** objects past 256 keys take about twice as long, 24,000 keys decoded in 3.8 → 7.3 to 7.5 ms. Smaller
+    ones are level: 6,000 objects of 4 members, 2,000 of 12 and 600 of 40, two rounds alternated.
+  - **Rejected: the tree from the ninth key on.** Decoding objects of 12 to 40 keys took 27 to 30% longer.
+  - **Rejected: a seed for every dictionary.** The order of `shen.dict-fold` would change from run to run, and
+    images hold symbols' hashes. A random prefix for each key is no defence either: XXH3 adds up its 16-byte
+    blocks at middle lengths, so keys that collide without the prefix can still collide with it.
 
 ## Not tried yet
 

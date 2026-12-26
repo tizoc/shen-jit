@@ -102,6 +102,8 @@ including an empty container. Output uses a [bounded builder](buffers.md#bounded
 geometric growth and no repeated concatenation of the serialized prefix. The byte limit bounds wire
 size and builder capacity, not all memory occupied by an input/value graph or temporary string copies.
 Decoded lists, strings and object dictionaries occupy additional memory proportional to the input.
+Keys chosen to collide in a hash table do not make the duplicate-key check quadratic: past 256 keys an
+object's keys are kept in a tree that does not hash them.
 
 Syntax errors report a byte offset in the input view's backing owner, matching the buffer scanner's
 owner-relative coordinates, and what was expected there. Other invalid arguments, limits and encoding failures raise too. Results

@@ -10,6 +10,7 @@
   (use grammar)
   (use io)
   (use shen-jit)
+  (import struct defstruct)
   (externals [? at byte-limit defgrammar depth-limit object require span text])
   (shadow <e> array read value)
   (export from-string from-number from-array from-null empty-object array decode encode integer json.number => number
@@ -115,7 +116,9 @@
               (scan-decode (buffer.view.owner V) Start Stop Out 0 (- At Start)))))
 
 \\ The keys an object has had so far, to refuse one twice: a list of up to 8, as comparing a few keys
-\\ costs less than making a dictionary and hashing each key into it, then a dictionary.
+\\ costs less than making a dictionary and hashing each key into it, then a dictionary of up to 256, then
+\\ a tree, which hashes nothing. Whoever writes the JSON picks its keys, and can pick ones that all hash
+\\ alike, for a time quadratic in how many the dictionary takes.
 (define key-set
   -> (vector-> (vector 1) 1 []))
 
@@ -129,13 +132,77 @@
   Seen Key [] _ -> (let Dict (keys-dict (<-vector Seen 1) (shen.dict 32))
                         _ (vector-> Seen 1 Dict)
                      (new-key-in? Seen Key Dict 0))
-  _ Key Dict _ -> (if (trap-error (shen.<-dict Dict Key) (/. E false))
-                      false
-                      (do (shen.dict-> Dict Key true) true)))
+  Seen Key Dict _ -> (new-key-hashed? Seen Key Dict) where (shen.dict? Dict)
+  Seen Key _ _ -> (plant Seen Key))
+
+(define new-key-hashed?
+  Seen Key Dict -> (let Keys (shen.dict-keys Dict)
+                        _ (vector-> Seen 1 (hd Keys))
+                     (do (plant-keys Seen (tl Keys)) (plant Seen Key)))
+      where (= (shen.dict-count Dict) 256)
+  _ Key Dict -> (if (trap-error (shen.<-dict Dict Key) (/. E false))
+                    false
+                    (do (shen.dict-> Dict Key true) true)))
 
 (define keys-dict
   [] Dict -> Dict
   [Key | Keys] Dict -> (do (shen.dict-> Dict Key true) (keys-dict Keys Dict)))
+
+(define plant-keys
+  _ [] -> true
+  Seen [Key | Keys] -> (do (plant Seen Key) (plant-keys Seen Keys)))
+
+\\ A crit-bit tree. A leaf is a key. The keys below a branch share the bytes before its index, and differ
+\\ there in its bit: those with it clear are on its left. An index never falls on the way down, nor does a
+\\ bit come twice for one, so no choice of keys makes a path longer than the bits of a key.
+(defstruct branch
+  index
+  bit
+  (mutable left)
+  (mutable right))
+
+\\ A key's byte, or 0 past its end, which no byte gives.
+(define digit
+  Key I -> (if (< I (shen-jit.bytes-length Key)) (+ 256 (shen-jit.u8 Key I)) 0))
+
+(define left?
+  Key Branch -> (= (shen-jit.bit-and (digit Key (branch.index Branch)) (branch.bit Branch)) 0))
+
+(define down
+  Key Branch -> (if (left? Key Branch) (branch.left Branch) (branch.right Branch)))
+
+\\ The leaf that Key leads to shares the longest start with it of all the keys.
+(define nearest
+  _ Leaf -> Leaf where (string? Leaf)
+  Key Branch -> (nearest Key (down Key Branch)))
+
+\\ False, and no change, if the tree has Key.
+(define plant
+  Seen Key -> (let Leaf (nearest Key (<-vector Seen 1))
+                (if (= Key Leaf) false (plant-at Seen Key Leaf (parting Key Leaf 0)))))
+
+(define parting
+  A B I -> (if (= (digit A I) (digit B I)) (parting A B (+ I 1)) I))
+
+(define plant-at
+  Seen Key Leaf I -> (let Digit (digit Key I)
+                          Bit (low-bit (shen-jit.bit-xor Digit (digit Leaf I)))
+                          Left? (= (shen-jit.bit-and Digit Bit) 0)
+                       (graft Seen Key I Bit Left? [] (<-vector Seen 1))))
+
+(define low-bit
+  X -> (shen-jit.bit-and X (- 0 X)))
+
+\\ Key's branch goes above the first one with a later index, or above a leaf.
+(define graft
+  Seen Key I Bit Left? Above X ->
+    (if (or (string? X) (> (branch.index X) I))
+        (let Branch (if Left? (branch.make I Bit Key X) (branch.make I Bit X Key))
+          (do (cases (empty? Above) (vector-> Seen 1 Branch)
+                     (left? Key Above) (branch.left-> Above Branch)
+                     true (branch.right-> Above Branch))
+              true))
+        (graft Seen Key I Bit Left? X (down Key X))))
 
 (defgrammar <ws-byte> B where (or (= B 32) (= B 10) (= B 13) (= B 9));)
 (defgrammar <ws> (* <ws-byte>);)

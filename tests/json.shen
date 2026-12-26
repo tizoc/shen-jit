@@ -74,6 +74,63 @@
         (freeze (json.parse "{c#34;ac#34;:1,c#34;bc#34;:1,c#34;cc#34;:1,c#34;dc#34;:1,c#34;ec#34;:1,c#34;fc#34;:1,c#34;gc#34;:1,c#34;hc#34;:1,c#34;ic#34;:1,c#34;bc#34;:2}" [])))
       (json-test.raises "decoded duplicate of a late key past eight"
         (freeze (json.parse "{c#34;ac#34;:1,c#34;bc#34;:1,c#34;cc#34;:1,c#34;dc#34;:1,c#34;ec#34;:1,c#34;fc#34;:1,c#34;gc#34;:1,c#34;hc#34;:1,c#34;ic#34;:1,c#34;jc#34;:1,c#34;ic#34;:2}" [])))))
+\\ Past 256 keys an object's keys leave the dictionary for a tree, as keys chosen to hash alike would
+\\ make the dictionary's time quadratic. Short keys of few characters repeat, start one another, and
+\\ differ in a NUL, a bit or a length: each answer is compared with a dictionary's.
+(define json-test.key
+  0 _ -> ""
+  N R -> (cn (hd (json-test.drop (shen-jit.bit-and R 15) ["a" "b" "c" "g" "h" "p" "A" "@" " " "0" "c#0;" "c#1;" "c#127;" "é" "è" "😀"]))
+             (json-test.key (- N 1) (shen-jit.shift-right R 4))))
+(define json-test.drop
+  0 Xs -> Xs
+  N [_ | Xs] -> (json-test.drop (- N 1) Xs))
+(define json-test.next
+  R -> (shen-jit.bit-and (+ (* R 69069) 1) 2147483647))
+(define json-test.keys-agree
+  _ _ _ 0 -> true
+  Seen Known R N -> (let Key (json-test.key (shen-jit.bit-and (shen-jit.shift-right R 8) 3) (shen-jit.shift-right R 10))
+                         New (not (trap-error (shen.<-dict Known Key) (/. E false)))
+                         _ (shen.dict-> Known Key true)
+                      (if (= (json.new-key? Seen Key) New)
+                          (json-test.keys-agree Seen Known (json-test.next R) (- N 1))
+                          [Key New])))
+\\ However the keys are chosen, finding one takes at most nine steps for each of its bytes and its end.
+(define json-test.path
+  _ X N -> N where (string? X)
+  Key X N -> (json-test.path Key (json.down Key X) (+ N 1)))
+(define json-test.long-path
+  Root Keys -> (json-test.first (/. Key (> (json-test.path Key Root 0) (* 9 (+ 1 (shen-jit.bytes-length Key))))) Keys))
+(define json-test.first
+  _ [] -> none
+  F [X | Xs] -> (if (F X) X (json-test.first F Xs)))
+\\ Each a longer run of NULs, then short keys.
+(define json-test.runs
+  0 _ -> []
+  N Run -> [Run | (json-test.runs (- N 1) (cn Run "c#0;"))])
+(let Seen (json.key-set)
+     Keys (append (json-test.runs 300 "c#0;") (map (/. N (n->string N)) [1 2 3 4 5 6 7 8 9]))
+     _ (map (/. Key (json.new-key? Seen Key)) Keys)
+  (json-test.check "short paths to chosen keys" none (freeze (json-test.long-path (<-vector Seen 1) Keys))))
+(let Seen (json.key-set) Known (shen.dict 64)
+  (do (json-test.check "keys of a large object" true (freeze (json-test.keys-agree Seen Known 1 6000)))
+      (json-test.check "many keys, many of them again" true (freeze (and (< 1000 (shen.dict-count Known)) (< (shen.dict-count Known) 5000))))
+      (json-test.check "a large object's keys are not hashed" false (freeze (shen.dict? (<-vector Seen 1))))
+      (json-test.check "short paths to its keys" none (freeze (json-test.long-path (<-vector Seen 1) (shen.dict-keys Known))))))
+(define json-test.members
+  N N -> []
+  I N -> [[(str I) I] | (json-test.members (+ I 1) N)])
+(define json-test.inside
+  Members -> (let S (json.stringify [object | Members] []) B (shen-jit.string->bytes S)
+               (shen-jit.bytes->string B 1 (- (shen-jit.bytes-length B) 1))))
+(map (/. N (let Members (json-test.members 0 N)
+             (do (json-test.check (cn "object of " (str N)) N
+                   (freeze (length (tl (json.parse (json.stringify [object | Members] []) [])))))
+                 (map (/. I (do (json-test.raises (make-string "~A again after ~A" I N)
+                                  (freeze (json.encode [object | (append Members [[(str I) 0]])] [])))
+                                (json-test.raises (make-string "~A read again after ~A" I N)
+                                  (freeze (json.parse (make-string "{~A,c#34;~Ac#34;:0}" (json-test.inside Members) I) [])))))
+                      [0 7 8 (- N 1)]))))
+  [255 256 257 258 600])
 (json-test.raises "invalid UTF-8 encode"
   (freeze (let B (shen-jit.u8! (shen-jit.bytes 1) 0 255) (json.encode (shen-jit.bytes->string B 0 1) []))))
 (json-test.raises "infinite native number"

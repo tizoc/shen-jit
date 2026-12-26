@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- A JSON object whose keys were chosen to collide in a hash table no longer takes `json` quadratic time
+  to decode or encode. Half a megabyte of such keys took seconds.
+
 ## [0.22] - 2026-12-25
 
 The runtime, its collector and its code generators are now written in Shen/0, a
