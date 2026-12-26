@@ -3,6 +3,7 @@
 
 (shen-jit.library process-test.win ["kernel32.dll"])
 (define-foreign process-test.event process-test.win "CreateEventW" (bytes bool bool pointer) --> int64)
+(define-foreign process-test.wait process-test.win "WaitForSingleObject" (int64 uint32) --> uint32)
 (define-foreign process-test.close-handle process-test.win "CloseHandle" (int64) --> bool)
 
 (let Program (process-test.path (if (io.file-windows?) "process-λ.exe" "process-λ"))
@@ -10,16 +11,19 @@
   (process-test.check "Unicode executable path" "unicode program"
     (freeze (process-test.output Result))))
 
+\\ The child can have an unrelated handle with the same number.
+\\ Ask it to signal the event and expect WAIT_TIMEOUT in the parent.
 (if (io.file-windows?)
     (let Security (shen-jit.bytes 24)
          _ (shen-jit.u32! Security 0 24)
          _ (shen-jit.u32! Security 16 1)
          Event (process-test.event Security true false [])
          _ (if (> Event 0) true (error "cannot create inheritance fixture"))
-         Result (process-test.run ["handle" (str Event)] (buffer.new 0) [])
+         Result (process-test.run ["signal-event" (str Event)] (buffer.new 0) [])
+         Status (process-test.wait Event 0)
          _ (process-test.close-handle Event)
-      (process-test.check "inheritable non-stdio handles are excluded" 0
-        (freeze (process-test.u32 (process.output-bytes (process-test.ok Result)) 0))))
+      (process-test.check "inheritable non-stdio handles are excluded" [true 258]
+        (freeze [(process.success? (process-test.ok Result)) Status])))
     skip)
 
 (if (io.file-windows?)

@@ -143,11 +143,16 @@ static int run(int argc, char **argv)
         }
         integer((uint64_t)pid, 4);
 #endif
-    } else if (!strcmp(mode, "handle")) {
+    } else if (!strcmp(mode, "signal-event")) {
 #ifdef _WIN32
-        HANDLE h = (HANDLE)(uintptr_t)strtoull(argv[2], NULL, 10);
-        DWORD flags;
-        integer(GetHandleInformation(h, &flags) != 0, 4);
+        if (argc != 3)
+            return 2;
+        char *end;
+        uintptr_t value = (uintptr_t)strtoull(argv[2], &end, 10);
+        if (!value || *end)
+            return 2;
+        /* Only the parent can tell whether this signals its event. */
+        SetEvent((HANDLE)value);
 #endif
     } else if (!strcmp(mode, "signals")) {
 #ifndef _WIN32
