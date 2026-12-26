@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.23] - 2026-12-26
+
 ### Changed
 
 - `(F (+ X 1) Y)`, where F is a variable bound to a function of two arguments made by `/.`, passes both at once
@@ -1259,7 +1261,8 @@ Shen programs, the command line, libraries and the C API work as before.
 
 - Initial release
 
-[Unreleased]: https://github.com/tizoc/shen-jit/compare/v0.22...HEAD
+[Unreleased]: https://github.com/tizoc/shen-jit/compare/v0.23...HEAD
+[0.23]: https://github.com/tizoc/shen-jit/compare/v0.22...v0.23
 [0.22]: https://github.com/tizoc/shen-jit/compare/v0.21...v0.22
 [0.21]: https://github.com/tizoc/shen-jit/compare/v0.20...v0.21
 [0.20]: https://github.com/tizoc/shen-jit/compare/v0.19...v0.20
