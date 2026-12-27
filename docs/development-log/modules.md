@@ -472,3 +472,19 @@ seconds in all, and checks stlib's three functions afterwards. Leaving the
 names hidden after a failure, hiding them from every module and putting the
 old list back each fail it. 23 of the libraries' test commands also gave the
 same results in both executables.
+
+### Rejected: a `shadow` for each name instead (2026-12-27)
+
+With the hiding turned off, a `shadow` in each of the 13 files that define one
+of stlib's names was enough for all 71 modules to load, yet `git.init` failed
+with `invalid ref name "refs/heads/main"`. `git/bytes.shen` defines `prefix?`,
+and `git/repository.shen`, which only calls it, silently got stlib's, which
+compares lists and is false for strings. Nine more of the library's files call
+names that `bytes.shen` defines. Shadowing them there too, 22 files in all,
+makes its tests pass.
+
+So loading every module does not show that a `shadow` is missing, and most
+suites run only in the default executable. Hiding the names gives a library
+the same system names in both, so what those suites check holds beside stlib
+too. In exchange the loader has two short functions; it saved and restored
+which kind of module is loading before that.
