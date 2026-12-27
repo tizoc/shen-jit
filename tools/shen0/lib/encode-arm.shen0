@@ -8,13 +8,6 @@
 (define arm-movz {(span u8) --> usize --> i64 --> i64 --> (result.t (i32 * usize))}
   B I Reg N -> (branch-le B I 4 (i64.bit-or (hex "52800000") (i64.bit-or Reg (i64.shl N 5)))))
 
-(define arm-movk {(span u8) --> usize --> i64 --> i64 --> (result.t (i32 * usize))}
-  B I Half N ->
-    (if (= N 0)
-        (ok I)
-        (branch-le B I 4 (i64.bit-or (hex "F2800000")
-                           (i64.bit-or (i64.shl Half 21) (i64.shl N 5))))))
-
 (define arm-cset {(span u8) --> usize --> i64 --> (result.t (i32 * usize))}
   B I Inverse -> (branch-le B I 4 (i64.bit-or 446629856 (i64.shl Inverse 12))))
 

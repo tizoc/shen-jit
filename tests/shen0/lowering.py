@@ -51,6 +51,7 @@ def run():
         direct_words(root)
         joined_arms(root)
         register_operands(root)
+        bare_leaves(root)
         effects(root)
         pressure(root)
         stack_slots(root)
@@ -383,6 +384,61 @@ def register_operands(root):
             exe = launch(root, "operands-run", image)
             execute(exe, 42)
             execute(exe, 24, "extra")
+
+
+def bare_leaves(root):
+    # A function of one argument that calls nothing keeps no frame, even
+    # with branches, bindings and a loop. Twelve words spill in one, and
+    # the caller's own words survive. ARM64 loads a constant from its first
+    # nonzero halfword on. Checked and narrow operations and divisions,
+    # which use more registers, leave the argument alone. Each function has
+    # two callers, since one with a single caller moves into it.
+    source = root / "bare.shen"
+    types = ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "usize"]
+    keep = "".join(f"""(define keep-{t} {{{t} --> {t}}}
+  X -> (if (= (quot (* X 7) 7) X) (- (* X 3) (+ X (+ X (rem X 5)))) 0))
+""" for t in types)
+    kept = " ".join(f"(= (keep-{t} (keep-{t} ({t}.of 5))) 5)" for t in types)
+    names = [f"V{k}" for k in range(1, 13)]
+    words = " ".join(f"{v} (wrap+ (wrap* N {k}) {k})" for k, v in enumerate(names, 1))
+    scaled = " ".join(f"(wrap* {v} {k})" for k, v in enumerate(names, 1))
+    source.write_text(f"""(define many {{usize --> usize}}
+  N -> (let {words}
+         (if (= N 0) (wrap+ {" ".join(names)}) (bit-xor N (wrap+ {scaled})))))
+(define settle {{usize --> usize}}
+  N -> (let H (shr N 1)
+         (if (<= N 1) N
+             (if (= (bit-and N 1) 0) (settle H) (settle (wrap+ N H 1))))))
+(define fall {{i32 --> i32}}
+  X -> (if (> X 3) (fall (wrap- X 2)) (if (< X -3) (wrap- 0 X) X)))
+(define high {{usize --> usize}}
+  N -> (let H (usize.mul-high N N) (if (= H 1) (wrap+ (wrap* H 6) N) (wrap- N H))))
+(define parts {{i64 --> i64}}
+  X -> (wrap+ (i64.checked-quot 100 X) (wrap* 10 (i64.checked-rem 100 X)) X))
+{keep}(define main {{i32 --> i32}}
+  N -> (let One (settle 27)
+            A (many 0)
+            B (many (wrap+ One 4))
+            C (settle (wrap+ A 1))
+         (if (and (= A 78) (= B 3897) (= One 1) (= C 1)
+                  (= (high (shl One 32)) 4294967302) (= (high 9) 9)
+                  (= (parts 7) 41) (= (parts -3) -26) {kept}
+                  (= (fall 10) 2) (= (fall -10) 10) (= (fall -3) -3)
+                  (= (shl One 16) 65536) (= (shl One 32) 4294967296)
+                  (= (wrap+ (shl One 48) (shl One 16)) 281474976776192)
+                  (= (wrap+ (shl One 33) 7) 8589934599))
+             42 1)))
+""")
+    for target in TARGETS:
+        image = build(root, target, source)
+        if target == "linux-x86-64":
+            assert image.count(b"\x5f\xc3") == 1  # pop rdi; ret, in main
+        else:
+            # stp x0,x30,[sp,#-16]!, in main, and mov w0,#0 before a movk
+            assert image.count((2847898592).to_bytes(4, "little")) == 1, target
+            assert not re.search(rb"\0\0\x80\x52[\x00\x20\x40\x60\x80\xa0\xc0\xe0].[\x80-\xff]\xf2", image, re.S), target
+        if target == NATIVE:
+            execute(launch(root, "bare-run", image), 42)
 
 
 def adjustments(root):

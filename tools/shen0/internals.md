@@ -431,7 +431,9 @@ also handles a call within an argument. Restrict the convention to
 non-escaping functions. A leaf can reuse its incoming registers if
 all operations preserve them. For example, `usize.mul-high` can name its
 destination on ARM64, but on x86-64 the high half goes into rdx, which
-can still hold an argument. In a framed function the arguments
+can still hold an argument. A function of one argument keeps it in the
+loop register, which no operation writes, so it needs no frame unless
+it makes a call. In a framed function the arguments
 start as live intervals,
 assigned before any locals. Only call-live intervals need preserved
 registers. Self transfers extend these intervals to the end of the

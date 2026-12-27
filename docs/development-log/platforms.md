@@ -1792,3 +1792,53 @@ Tried and left out, as three more rules gave no time on either machine:
 
 Also left: 199 booleans that x86-64 copies to RAX to test. The direct test
 there is of 64 bits, and a boolean needs one of 32.
+
+### Unary functions without a frame, shorter ARM64 constants (2026-12-27)
+
+Two changes that reuse rules the compiler already had:
+
+- A function of one argument that makes no call now keeps no frame, by the
+  test that private functions of two to four arguments pass. Until now it
+  had to be an expression of at most five operations, without a branch, a
+  binding or a loop.
+- An ARM64 constant starts with MOVZ at its first nonzero halfword. It
+  always started at the lowest, so 65536 took two instructions.
+
+The test for private functions refuses a checked product, a checked narrow
+sum and a division, since they use registers that may hold a second or third
+argument. Applied as it was to one argument, it gave a product that `--smt`
+proves safe a frame that `wrap*` does not have, and `test.py` failed. One
+argument is in a register that no operation writes, so there it now takes
+them all. In the four runtimes built here none of the 96 to 102 such
+functions makes a call, or writes that register other than on entry and to
+step its loop.
+
+| Runtime | Instructions | Code in bytes |
+| --- | --- | --- |
+| macOS ARM64 | 77,768 → 77,388 | 311,072 → 309,552 |
+| Linux x86-64 | 105,751 → 105,482 | 319,143 → 318,623 |
+| Windows x86-64 | 114,915 → 114,653 | 343,105 → 342,596 |
+
+On ARM64 the constants give 264 of the 380. The x86-64 counts take jump
+tables for code.
+
+No time changed. On the Ryzen, in a virtual machine, loading libraries took
+up to 0.45% more CPU time in one build. With the same code shifted by 11, 22,
+37 and 50 bytes it took up to 0.7% less, and 0.1 to 0.3% less over the five.
+Compiling the runtime took the same, as did everything on the M3 Max. These
+builds came before the change for checked operations, which is worth 2
+instructions on ARM64 and 7 on x86-64.
+
+Together with the three entries before this one, against `f1f96ffb` and over
+the same five shifts, 20 runs each, mean of the median CPU times:
+
+| Loading | Before | After | Change |
+| --- | --- | --- | --- |
+| Datalog | 72.81 ms | 71.67 ms | -1.6% |
+| SMT | 40.42 ms | 39.70 ms | -1.8% |
+| `http/server` | 122.88 ms | 121.03 ms | -1.5% |
+| Git | 149.63 ms | 147.54 ms | -1.4% |
+
+Tried and left out: counting more of a parameter's reads when choosing what
+to keep in a preserved register. It gave 22 more instructions on ARM64, and
+148 more on x86-64 in 807 fewer bytes.

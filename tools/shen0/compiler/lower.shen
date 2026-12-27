@@ -108,7 +108,7 @@
                (not (element? [] Params))
                (all-items? (/. X (and (> (occurrences X Body) 0)
                                   (= (occurrences X Body) (occurrences [local usize X] Body)))) Params))
-          (let Leaf (and (<= N 4) (word-body? C F Body true))
+          (let Leaf (and (<= N 4) (word-body? C F false Body true))
             (if (or Leaf (> (loop-calls C Body) (occurrences F (edges [] Body))))
                 [[F (incoming (- N 1)) Leaf]] []))
           (if (and (>= N 2) (<= N 31) (not (element? F Roots)) (nth 3 (emit C registers)))
@@ -133,31 +133,33 @@
   4 -> [[1 1] [2 6] [3 8] [4 2]])
 
 \\ The overflow tests of a product and of narrow types use a register
-\\ that can hold an argument, as division does.
+\\ that can hold an argument, as division does. No operation writes the
+\\ loop register, so a function of one argument can use them all.
 (define word-op?
-  T Op -> (or (element? Op [eq lt le gt ge add sub mul band bor bxor shl shr sar rotr rotl])
-              (and (element? Op [checked-add checked-sub]) (>= (bits T) 32))))
+  _ _ true -> true
+  T Op _ -> (or (element? Op [eq lt le gt ge add sub mul band bor bxor shl shr sar rotr rotl])
+                (and (element? Op [checked-add checked-sub]) (>= (bits T) 32))))
 
 (define word-body?
-  _ _ [local _ _] _ -> true
-  _ _ [literal _] _ -> true
-  _ _ [wide _ _] _ -> true
+  _ _ _ [local _ _] _ -> true
+  _ _ _ [literal _] _ -> true
+  _ _ _ [wide _ _] _ -> true
   \\ ARM64 names the high product's destination. On x86-64 mul
   \\ overwrites rdx, which may still hold a private argument.
-  C F [binary T Op A B] _ ->
-    (and (or (word-op? T Op) (and (= Op mul-high) (nth 3 (emit C registers))))
-         (word-body? C F A false) (word-body? C F B false))
-  C F [branch T A B] Tail ->
-    (and (word-body? C F T false) (word-body? C F A Tail) (word-body? C F B Tail))
-  C F [bind _ _ A B] Tail -> (and (word-body? C F A false) (word-body? C F B Tail))
-  C F [seq A B] Tail -> (and (word-body? C F A false) (word-body? C F B Tail))
-  C F [read-field _ A] _ -> (word-body? C F A false)
-  C F [write-field _ A B] _ -> (and (word-body? C F A false) (word-body? C F B false))
-  C F [sys sys.word [machine sys.word A]] _ -> (word-body? C F A false)
-  C F [call F Args] true -> (all-items? (/. A (word-body? C F (nth 2 A) false)) Args)
-  C F [call G Args] _ -> (word-body? C F (inline.replacement (assoc G (code.leaves C)) Args) false)
+  C F One [binary T Op A B] _ ->
+    (and (or (word-op? T Op One) (and (= Op mul-high) (nth 3 (emit C registers))))
+         (word-body? C F One A false) (word-body? C F One B false))
+  C F One [branch T A B] Tail ->
+    (and (word-body? C F One T false) (word-body? C F One A Tail) (word-body? C F One B Tail))
+  C F One [bind _ _ A B] Tail -> (and (word-body? C F One A false) (word-body? C F One B Tail))
+  C F One [seq A B] Tail -> (and (word-body? C F One A false) (word-body? C F One B Tail))
+  C F One [read-field _ A] _ -> (word-body? C F One A false)
+  C F One [write-field _ A B] _ -> (and (word-body? C F One A false) (word-body? C F One B false))
+  C F One [sys sys.word [machine sys.word A]] _ -> (word-body? C F One A false)
+  C F One [call F Args] true -> (all-items? (/. A (word-body? C F One (nth 2 A) false)) Args)
+  C F One [call G Args] _ -> (word-body? C F One (inline.replacement (assoc G (code.leaves C)) Args) false)
     where (not (= F G))
-  _ _ _ _ -> false)
+  _ _ _ _ _ -> false)
 
 \\ Count static call sites after expansion. Keep the register
 \\ restores local for frequently called functions.
@@ -172,7 +174,7 @@
              (let _ (if (= F sys.sample) (emit C signal-frame) skip)
                   E (verified-body C F Params Body)
                   Entry (assoc F (code.fast C))
-                  Leaf (if (= Entry []) (unframed? Params E) (nth 3 Entry))
+                  Leaf (if (= Entry []) (unframed? C F Params E) (nth 3 Entry))
                   _ (emit C (if Leaf loop-enter enter))
                   _ (loop-entry C F Params (if (or Leaf (registers? Entry)) [] E))
                   _ (if Leaf (code.loop-depth-> C (length Params)) skip)
@@ -184,12 +186,11 @@
              (/. E (error "emitting ~S at byte ~A: ~A" F (position C) (error-to-string E))))
       [[F Start] | (emit-functions C Rest Counts)]))
 
-\\ A small unary leaf has no calls, service effects or stacked
-\\ parameters. Keep its only slot in the loop argument register.
-\\ Operand spills remain balanced and the return address stays put.
+\\ The loop register holds a unary argument across either a small
+\\ scalar expression or the same bodies accepted for private leaves.
 (define unframed?
-  [X] E -> (and (not (= X [])) (<= (inline.leaf-size E) 5))
-  _ _ -> false)
+  C F [X] E -> (and (not (= X [])) (or (<= (inline.leaf-size E) 5) (word-body? C F true E true)))
+  _ _ _ _ -> false)
 
 \\ In proof mode an inconclusive store-range query selects the byte loop.
 (define verified-body

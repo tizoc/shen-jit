@@ -10,11 +10,18 @@
     (instruction C branch-le 4 (+ (if (= Hi 0) 310378496 2457862144)
                                   (* (- 4294967295 Lo) 32)))
     where (and (>= Lo 4294901760) (or (= Hi 0) (= Hi 4294967295)))
+  C 0 Lo -> (instruction C arm-movz 0 Lo) where (< Lo 65536)
   C Hi Lo ->
-    (do (instruction C arm-movz 0 (shen-jit.bit-and Lo 65535))
-        (instruction C arm-movk 1 (shen-jit.shift-right Lo 16))
-        (instruction C arm-movk 2 (shen-jit.bit-and Hi 65535))
-        (instruction C arm-movk 3 (shen-jit.shift-right Hi 16))))
+    (halfwords C [(shen-jit.bit-and Lo 65535) (shen-jit.shift-right Lo 16)
+                  (shen-jit.bit-and Hi 65535) (shen-jit.shift-right Hi 16)] 0 3531603968))
+
+\\ Start with MOVZ at the first nonzero halfword, then use MOVK.
+(define halfwords
+  _ [] _ _ -> skip
+  C [0 | Rest] Shift Op -> (halfwords C Rest (+ Shift 2097152) Op)
+  C [N | Rest] Shift Op ->
+    (do (instruction C branch-le 4 (+ Op (+ Shift (* N 32))))
+        (halfwords C Rest (+ Shift 2097152) 4068474880)))
 
 (define arm-narrow
   C i8 -> (instruction C arm-sxtb)
