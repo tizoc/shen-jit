@@ -265,7 +265,7 @@
   [R | Rs] Used -> (without Rs Used) where (element? R Used)
   Rs _ -> Rs)
 
-\\ Resolve word operands before replay. Leave rebased stack slots
+\\ Resolve register operands before replay. Leave rebased stack slots
 \\ and aggregate reads to issue. The dedicated cursor differs by ABI.
 \\ On x86-64 the last word argument can be computed in its register.
 (define operand
@@ -285,8 +285,7 @@
     (let R (if (= V []) (home D Homes) (interval.reg V))
       (cases (= R []) [v-read D Op J V]
              (= Op [left-slot]) [r-left R]
-             (= Op [slot usize]) [r-load R]
-             true [v-read D Op J V]))
+             true [r-load R]))
   [replace T J D] Homes _ ->
     (let R (home D Homes) (if (= R []) [replace T J] [r-bind R]))
   Op _ _ -> Op)
@@ -354,8 +353,8 @@
   _ _ -> [])
 
 (define play
-  C [[_ [r-load A]] [J [hole [compare usize eq literal 0]]] | More] Labels Removed P N ->
-    (replay C [[J [hole [direct zero usize A]]] | More] Labels Removed P N) where (not (x86? C))
+  C [[_ [r-load A]] [J [hole [compare T eq literal 0]]] | More] Labels Removed P N ->
+    (replay C [[J [hole [direct zero T A]]] | More] Labels Removed P N) where (not (x86? C))
   _ [] _ [] _ _ -> skip
   C Ops Labels Removed P N -> (replay C (combine Ops) Labels Removed P N))
 
@@ -363,6 +362,12 @@
 \\ consumes its register binding, just as if replay issued it.
 (define x86?
   C -> (not (nth 3 (emit C registers))))
+
+\\ x86-64 writes over an operand, so either can come first only
+\\ where the order does not matter. Its products need other registers.
+(define direct-op?
+  C Op -> (or (element? Op [add band bor bxor])
+              (and (element? Op [sub mul mul-high]) (not (x86? C)))))
 
 (define replay
   \\ UMULL reads the low halves. Shift the high half into w0 and
@@ -391,10 +396,10 @@
     where (and (element? Op [mul mul-high]) (not (x86? C)))
   C [[I [v-left V]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
     (play C [[I [direct binary Op 0 (interval.reg V) 0]] | Rest] Labels (tl Removed) P F)
-    where (and (not (= (interval.reg V) [])) (element? Op [add sub band bor bxor mul mul-high]) (not (x86? C)))
+    where (and (not (= (interval.reg V) [])) (direct-op? C Op))
   C [[I keep-left] [_ [r-load R]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
     (play C [[I [direct binary Op 0 0 R]] | Rest] Labels Removed P F)
-    where (and (element? Op [add sub band bor bxor mul mul-high]) (not (x86? C)))
+    where (direct-op? C Op)
   \\ The caller can load a stack word straight into its argument
   \\ register. Use the same rebasing as an ordinary stack read.
   C [[_ [v-read D [left-slot] J _]] [_ [direct mov R 1]] | Rest] Labels Removed P F ->
@@ -419,12 +424,6 @@
   C [[I [direct sys.word 0 A K]] [_ [v-left V]] [_ [binary usize add]] | Rest] Labels Removed P N ->
     (play C [[I [direct add (interval.reg V) [sys.word A K]]] | Rest] Labels (tl Removed) P N)
     where (and (not (= A 0)) (not (= (interval.reg V) [])) (x86? C))
-  C [[I [v-left V]] [_ [binary usize add]] | Rest] Labels Removed P N ->
-    (play C [[I [direct binary add 0 0 (interval.reg V)]] | Rest] Labels (tl Removed) P N)
-    where (and (not (= (interval.reg V) [])) (x86? C))
-  C [[I keep-left] [_ [r-load R]] [_ [binary usize add]] | Rest] Labels Removed P N ->
-    (play C [[I [direct binary add 0 0 R]] | Rest] Labels Removed P N)
-    where (x86? C)
   C [[_ [v-left V]] [J [direct mov R 1]] | Rest] Labels Removed P N ->
     (play C [[J [direct mov R (interval.reg V)]] | Rest] Labels (tl Removed) P N)
     where (not (= (interval.reg V) []))
@@ -439,15 +438,12 @@
     (do (emit C (destination Op R))
         (play C Rest Labels Removed P N))
     where (not (= (destination Op R) []))
-  C [[I [v-def D V]] [J [v-read D [slot _] _ V]] | Rest] Labels Removed P N ->
-    (do (vector-> Labels (+ 1 I I) (position C))
-        (play C Rest Labels [D | Removed] P N))
-    where (and (= J (interval.end V)) (not (= (interval.reg V) [])))
-  C [[I [v-def D V]] [_ [v-read D [slot _] _ V]] | Rest] Labels Removed P N ->
-    (play C [[I [v-def D V]] | Rest] Labels Removed P N)
-    where (not (= (interval.reg V) []))
   C [[I [v-read D [slot usize] J V]] [_ keep-left] | Rest] Labels Removed P N ->
     (play C [[I [v-read D [left-slot] J V]] | Rest] Labels Removed P N)
+  C [[I [v-def D V]] [J [r-load R]] | Rest] Labels Removed P N ->
+    (do (vector-> Labels (+ 1 I I) (position C))
+        (play C Rest Labels [D | Removed] P N))
+    where (and (= J (interval.end V)) (= R (interval.reg V)))
   C [[I [v-def D V]] [_ [r-load R]] | Rest] Labels Removed P N ->
     (play C [[I [v-def D V]] | Rest] Labels Removed P N) where (= R (interval.reg V))
   C [[I Op] | Rest] Labels Removed P N ->
@@ -473,11 +469,8 @@
   C [v-def D V] Removed _ _ ->
     (let R (interval.reg V)
       (if (= R []) (do (emit C save) Removed) (do (emit C [r-bind R]) [D | Removed])))
-  C [v-read D Op J V] Removed P N ->
-    (let R (if (= V []) [] (interval.reg V))
-      (do (emit C (cases (= R []) (append Op [(offset J D Removed P N)])
-                         (= Op [left-slot]) [r-left R]
-                         true [r-load R])) Removed))
+  C [v-read D Op J _] Removed P N ->
+    (do (emit C (append Op [(offset J D Removed P N)])) Removed)
   C [End V] Removed _ _ ->
     (let R (interval.reg V)
       (if (= R [])

@@ -157,6 +157,7 @@
 \\ Site bindings evaluate each argument exactly once before any
 \\ test, load or store. Unknown operations exceed either budget.
 (define site-size
+  [] _ -> 0
   [call _ _] [] -> 64
   [call F Args] Leaves ->
     (+ (leaf-cost (assoc F Leaves))
@@ -239,7 +240,7 @@
   [X] [[boolean E]] [branch [local boolean X] A B] ->
     [branch E A B] where (= (occurrences X [A B]) 0)
   [] [] Body -> Body
-  [[]] [[i32 [literal 0]]] Body -> Body
+  [[]] [[i32 []]] Body -> Body
   \\ Substitute a scalar literal only if every occurrence of the
   \\ formal is a read. A shadowing binder also counts as an occurrence.
   [X | Xs] [[T E] | More] Body ->
@@ -293,8 +294,8 @@
     [sys sys.word [machine sys.word (word-address A I)]]
   [_ [] sys.save] [[usize A] [usize I] [usize X]] ->
     [sys sys.save [save-word (word-address A I) X]]
-  [_ [] [project K]] [[tagged E] [i32 [literal 0]]] -> [machine [project K] E]
-  _ [[tagged _] [i32 [literal 0]]] -> []
+  [_ [] [project K]] [[tagged E] [i32 []]] -> [machine [project K] E]
+  _ [[tagged _] [i32 []]] -> []
   \\ The unsigned difference X-L wraps above H-L for X below L.
   [_ [] interval] [[i32 X] [i32 [literal L]] [i32 [literal H]]] ->
     [binary u32 le [binary u32 sub X [literal L]] [literal (- H L)]]
@@ -332,6 +333,7 @@
   _ _ Args -> (simple-args? Args))
 
 (define simple-args?
+  [[i32 []]] -> true
   [] -> true
   [[_ E] | Rest] -> (and (= (leaf-size E) 0) (simple-args? Rest)))
 

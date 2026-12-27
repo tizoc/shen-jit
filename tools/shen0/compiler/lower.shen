@@ -112,7 +112,7 @@
             (if (or Leaf (> (loop-calls C Body) (occurrences F (edges [] Body))))
                 [[F (incoming (- N 1)) Leaf]] []))
           (if (and (>= N 2) (<= N 31) (not (element? F Roots)) (nth 3 (emit C registers)))
-              [[F [] false (= (hd Params) [])]]
+              [[F [] false]]
               []))))
 
 \\ A private stack call can pop its slots with the ARM64 frame
@@ -122,7 +122,7 @@
   _ -> false)
 
 (define stack-call?
-  [_ [] false _] -> true
+  [_ [] false] -> true
   _ -> false)
 
 (define incoming
@@ -385,7 +385,7 @@
       (if (= Body [])
           (let Entry (assoc F (code.fast C))
             (cases (stack-call? Entry)
-                     (do (stage C (if (nth 4 Entry) (without-dummy Args) Args) Stack Path)
+                     (do (stage C Args Stack Path)
                          (target-hole C call F))
                    (registers? Entry)
                      (do (pass-words C Args Stack Path (nth 2 Entry))
@@ -393,7 +393,7 @@
                          (target-hole C call F))
                    true
                      (let T (stage C Args Stack Path)
-                          _ (emit C (if (= (bits T) 64) wide-argument argument))
+                          _ (if (= T []) skip (emit C (if (= (bits T) 64) wide-argument argument)))
                           _ (target-hole C call F)
                        (discard-slots C (- (argument-slots Args) 1)))))
           (lower C Body Stack [] Path))))
@@ -453,6 +453,8 @@
 \\ Return the jumps for one truth value. The other falls through.
 \\ A short circuit either joins those jumps or skips just the RHS.
 (define edges-to
+  C [local boolean X] Stack Path Truth ->
+    (test-edge C [binary boolean eq [local boolean X] [literal 0]] Stack Path (not Truth))
   \\ An unsigned word is positive exactly when it is nonzero.
   C [binary usize gt A [wide 0 0]] Stack Path Truth ->
     (edges-to C [binary usize eq A [wide 0 0]] Stack Path (not Truth))
@@ -824,14 +826,9 @@
         (emit C v-left)
         (emit C [direct mov R 1])))
 
-\\ Keep the aggregate on the stack, but its padding word is
-\\ never read. Leave the last argument register unspecified.
-(define without-dummy
-  [[i32 [literal 0]]] -> [[i32 []]]
-  [A | Rest] -> [A | (without-dummy Rest)])
-
 (define stage
-  _ [[i32 []]] _ _ -> i32
+  \\ A final aggregate already occupies its stack slots.
+  _ [[i32 []]] _ _ -> []
   C [[T E]] Stack Path -> (do (lower C E Stack [] Path) T)
   \\ A nonfinal literal view goes straight from the relocation
   \\ register to its outgoing slot. No accumulator result is needed.
@@ -966,6 +963,7 @@
 \\ as far as the next destination. Skipping it moves only the latter.
 \\ Compare physical slots so a shadowing local still gets evaluated.
 (define transfer
+  _ [[i32 []]] _ _ _ -> skip
   _ [] _ _ _ -> skip
   C [[T [local T X]] | Rest] Stack Path I ->
     (transfer C Rest Stack Path (- I (slot-count T)))

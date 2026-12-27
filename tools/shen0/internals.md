@@ -308,7 +308,8 @@ Shen data. The guest never reads them.
 - `[call Key Args]` contains ordered `[Kind Expr]` arguments. Borrow
   contracts count logical arguments from one. A scalar or pair takes
   one 16-byte slot, a tagged result takes two. A trailing aggregate
-  adds a zero scalar to keep the aggregate on the stack. Formals list
+  adds `[i32 []]`, a scalar with no expression and an unspecified value,
+  to keep the aggregate on the stack. Formals list
   slots from the top, with `[]` for padding and the extra tagged slot.
   See `actuals`, `physical` and `formals` in [storage](compiler/storage.shen).
 
@@ -515,8 +516,8 @@ logical slots.
 | Scratch binding | Payload rounded up to 16 bytes plus a 16-byte descriptor or reference |
 
 On ARM64 a framed entry saves the final argument and link register
-together. The padding register for a final aggregate can be unspecified
-on a private call. Functions with fewer than ten static calls can jump
+together. After a final aggregate that argument is padding, which the
+caller leaves unspecified. Functions with fewer than ten static calls can jump
 to an identical restore sequence in another function. On x86-64 the call
 pushes an 8-byte return address and a framed entry pushes the argument.
 An unframed leaf can still spill.

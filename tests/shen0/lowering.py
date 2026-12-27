@@ -50,6 +50,7 @@ def run():
         discarded_arms(root)
         direct_words(root)
         joined_arms(root)
+        register_operands(root)
         effects(root)
         pressure(root)
         stack_slots(root)
@@ -331,6 +332,57 @@ def joined_arms(root):
         assert found >= count - 1, (target, found)
         if target == NATIVE:
             execute(launch(root, "joined-run", image), 42)
+
+
+def register_operands(root):
+    # The word after a final aggregate is never read, so a call does not
+    # clear it, but a last argument that is 0 still arrives. A boolean in a
+    # register is tested there, and x86-64 combines words without RCX.
+    source = root / "operands.shen"
+    source.write_text("""(static trace (count : i32 0))
+(define word {usize --> usize}
+  V -> (do (trace.count-> (wrap+ (trace.count) 1)) V))
+(define again {i32 --> (slice u8) --> usize}
+  0 S -> (length S)
+  N S -> (again (wrap- N 1) S))
+(define total {i32 --> (slice u8) --> usize}
+  0 S -> (length S)
+  N S -> (wrap+ (total (wrap- N 1) S) (again N S)))
+(define finish {(result.t (i32 * i32)) --> i32}
+  (:ok N) -> N
+  (:err E) -> (wrap- 0 E))
+(define settle {i32 --> (result.t (i32 * i32)) --> i32}
+  N R -> (if (> N 0) (settle (wrap- N 1) R) (finish R)))
+(define last {(slice u8) --> i32 --> i32}
+  S 0 -> (if (= (length S) 3) 5 1)
+  S N -> (last S (wrap- N 1)))
+(define main {i32 --> i32}
+  N -> (let B (= N 1)
+            K (settle 1 (err 5))
+            X (total 2 (bytes "abc"))
+            Y (bit-xor (word 7) (word X))
+            Z (bit-or (word Y) (word X))
+            W (bit-and (word Z) (word 11))
+         (if (and (= X 9) (= Y 14) (= Z 15) (= W 11) (= (trace.count) 6)
+                  (= K -5) (= (settle 2 (ok 5)) 5)
+                  (= (last (bytes "abc") 0) 5) (= (last (bytes "abc") 3) 5))
+             (if B 42 24)
+             1)))
+""")
+    for target in TARGETS:
+        image = build(root, target, source)
+        if target == "linux-x86-64":
+            # xor eax,eax; mov edi,eax: only for the 0 passed to last
+            assert image.count(bytes.fromhex("31c089c7")) <= 1
+            # mov rcx,REG, then and, or, xor of rax with rcx
+            assert not re.search(rb"[\x48\x4c]\x89[\xc1\xc9\xd1\xd9\xe1\xe9\xf1\xf9]\x48[\x21\x09\x31]\xc8", image)
+        else:
+            # mov x0,REG, then cbz or cbnz w0
+            assert not re.search(rb"\xe0\x03[\x00-\x1f]\xaa[\x00\x20\x40\x60\x80\xa0\xc0\xe0].[\x00-\xff][\x34\x35]", image, re.S), target
+        if target == NATIVE:
+            exe = launch(root, "operands-run", image)
+            execute(exe, 42)
+            execute(exe, 24, "extra")
 
 
 def adjustments(root):

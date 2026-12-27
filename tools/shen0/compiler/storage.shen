@@ -6,7 +6,7 @@
 \\ Private calls keep the last scalar in a register. A pair occupies one
 \\ aligned slot. A tagged result takes a payload slot and a tag slot.
 \\ A final aggregate gets a dummy scalar so it stays entirely on the stack.
-\\ For (f N Result) the caller stages N, tag, payload, then zero.
+\\ For (f N Result) the caller stages N, tag, payload, then an unused register.
 \\ The callee sees [[] Result [] N] from the top, including the dummy.
 (define kind
   [handle _] -> usize
@@ -19,7 +19,7 @@
   Kind -> (element? Kind [pair tagged]))
 
 (define actuals
-  [[Kind Value]] -> [[Kind Value] [i32 [literal 0]]] where (padded? Kind)
+  [[Kind Value]] -> [[Kind Value] [i32 []]] where (padded? Kind)
   [Arg | More] -> [Arg | (actuals More)]
   [] -> [])
 

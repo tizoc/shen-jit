@@ -1752,3 +1752,43 @@ On the Ryzen, in a virtual machine, median CPU time went from 701.7 to
 700.0 ms for compiling the runtime, and for loading libraries from 72.5 to
 72.0 ms (Datalog), 40.2 to 39.9 (SMT), 122.2 to 121.3 (`http/server`) and
 148.7 to 147.4 (Git), over 14 and 40 alternating runs each.
+
+### Padding, booleans in registers and shared rules (2026-12-27)
+
+Three changes that make the compiler shorter and the runtime smaller:
+
+- A call whose last argument is an aggregate passes one more word, which
+  the callee never reads. The caller set it to 0. ARM64 left it alone for
+  private calls, through `without-dummy` and a flag on the entry, and could
+  not tell it from a last argument that was 0. `actuals` now gives padding
+  no expression at all, and both are gone.
+- Reads of values in registers are all resolved by `operand`, before the
+  rules that join instructions. Those of any type but `usize` waited until
+  they were written, so ARM64 copied a boolean to X0 to test it.
+- On x86-64 only addition used a register directly as its second operand.
+  `and`, `or` and `xor` do too now, by the rules of ARM64.
+
+| Runtime | Instructions | Code in bytes |
+| --- | --- | --- |
+| macOS ARM64 | 78,105 → 77,768 | 312,420 → 311,072 |
+| Linux x86-64 | 107,487 → 105,751 | 322,933 → 319,143 |
+| Windows x86-64 | 116,590 → 114,915 | 346,774 → 343,105 |
+
+The x86-64 counts take jump tables for code. Of the 1,725 instructions
+saved on Linux without them, padding gives 1,420.
+
+It is hardly faster. On the Ryzen, in a virtual machine, loading Datalog,
+SMT, `http/server` and Git took 0.2 to 0.8% less CPU time, with most of the
+runs overlapping, and compiling the runtime the same. On the M3 Max no time
+changed.
+
+Tried and left out, as three more rules gave no time on either machine:
+
+- Pushing two zeros for a cleared stack slot: 404 instructions on x86-64
+  and no bytes.
+- Storing from the zero register on ARM64: 95 instructions.
+- Loading a last argument that is a constant straight into EDI: 136
+  instructions on x86-64.
+
+Also left: 199 booleans that x86-64 copies to RAX to test. The direct test
+there is of 64 bits, and a boolean needs one of 32.
