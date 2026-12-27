@@ -467,8 +467,11 @@ can load directly into the left operand register. Adjacent reads
 can feed a word operation, field access or comparison directly.
 A word store fused with the load of its value leaves no result, so
 only a setter whose result is discarded can become one.
-When the result of a conditional is discarded, an arm that is only a
-constant or a local gives no code, and the test jumps past the other arm.
+Where nothing reads a result, `lower` gets `discard` in place of the tail
+position, and passes it on through branches, bindings, sequences, tables
+and inlined leaves. A constant or a local then gives no code, and when it is
+an arm of a conditional the test jumps past the other arm. Everything else
+still runs, with its checks.
 A word that is already in a register is pushed from there on both
 targets, and on x86-64 the last word argument is computed in RDI. Both
 leave the accumulator with an unspecified value, so nothing may read it

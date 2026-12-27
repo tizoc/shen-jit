@@ -1842,3 +1842,36 @@ the same five shifts, 20 runs each, mean of the median CPU times:
 Tried and left out: counting more of a parameter's reads when choosing what
 to keep in a preserved register. It gave 22 more instructions on ARM64, and
 148 more on x86-64 in 807 fewer bytes.
+
+### Discarded results in `lower`, booleans tested in place (2026-12-27)
+
+- `lower` now takes `discard` where it takes the tail position, so that a
+  result nobody reads is known through branches, bindings, sequences,
+  tables and inlined leaves. `discard-result` did it for a few shapes, apart
+  from `lower`, and is gone. Conditionals with work in both arms were left
+  out earlier the same day, as they needed some ten more lines there. This
+  way the compiler has seven fewer.
+- x86-64 tests a boolean in its register, by the rule of ARM64. The
+  instruction that clears a register could already name one in 32 bits, and
+  the test now shares that code. Of the 199 copies to RAX before a test,
+  three are left.
+
+| Runtime | Before | Discarded | Booleans | Both | Code in bytes |
+| --- | --- | --- | --- | --- | --- |
+| macOS ARM64 | 77,388 | 77,114 | 77,388 | 77,114 | 309,552 → 308,456 |
+| Linux x86-64 | 105,482 | 105,195 | 105,285 | 104,998 | 318,623 → 317,590 |
+| Windows x86-64 | 114,653 | 114,381 | 114,457 | 114,185 | 342,596 → 341,599 |
+
+A discarded result must not take a store or a check with it. 160 random
+programs of 16 functions each, made of nested discarded conditionals,
+sequences, bindings, tables, stores and checked operations, gave the answers
+that Python worked out, and trapped on the 640 inputs that had to, before
+and after, on ARM64 and x86-64. Two planted mistakes, one that dropped a
+discarded sum with its check and one that took the wrong arm, failed in 24
+and 40 of 40 programs.
+
+No time changed. On the Ryzen, in a virtual machine, with the code shifted
+by 0, 11, 22, 37 and 50 bytes, loading Datalog, SMT, `http/server` and Git
+took 0 to 0.4% less CPU time over the five and compiling the runtime 0.4%
+less, but from 1.0% less to 0.6% more in single builds. The M3 Max took the
+same.

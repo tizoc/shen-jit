@@ -22,6 +22,7 @@ def run():
 
         cases = [
             ("(+ N 2147483647)", "integer overflow"),
+            ("(do (if (= N 1) (do (+ N 2147483647) 0) N) N)", "integer overflow"),
             ("(do (i64.checked-quot 4 0) N)", "division by zero"),
             ("(do (i64.checked-rem (i64.of-halves 2147483648 0) -1) N)", "division overflow"),
             ('(do (read-le32 (bytes "abc") 0) N)', "byte range out of bounds"),

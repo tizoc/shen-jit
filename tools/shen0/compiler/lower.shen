@@ -249,7 +249,8 @@
 \\ Expressions
 
 \\ Stack lists locals from the top, including unnamed operand slots.
-\\ Tail is empty outside tail position. Path records facts for this arm.
+\\ Tail is [F Loop] in tail position, discard for an unread result, [] otherwise.
+\\ Path records facts for this arm.
 \\ Each clause leaves the result in registers and restores the stack.
 (define lower
   C E Stack Tail Path ->
@@ -261,6 +262,21 @@
             (code.message-> C Old)))))
 
 (define lower-expr
+  _ [Kind | _] _ discard _ -> skip where (element? Kind [literal wide local])
+  \\ In a leaf loop a discarded, proved byte store needs neither
+  \\ the descriptor result nor a saved length. Keep the index live.
+  C [put-byte [local pair X] I V] Stack discard Path ->
+    (write-local C X I V Stack Path)
+    where (and (not (= (code.loop-depth C) 0)) (proven? [local pair X] I Path))
+  C [sys sys.save [save-word A X]] Stack discard Path -> (lower-atomic C sys.save A X Stack Path)
+  \\ A fused word store leaves no result, so only these can use one.
+  C [write-field [At usize] [local usize X] Value] Stack discard Path ->
+    (do (lower C Value Stack [] Path)
+        (emit C [write-field At 8 (cursor C Stack X)]))
+    where (not (= [] (cursor C Stack X)))
+  C [write-field [At E] Base Value] Stack discard Path ->
+    (do (store-operands C Base Value Stack Path) (emit C [write-field At (field-width E)]))
+
   C [dispatch Index Last Rows Body] Stack Tail Path ->
     (lower-table C Index Last Rows Body Stack Tail Path)
   C [literal N] _ _ _ -> (emit C [literal N])
@@ -268,7 +284,7 @@
   C [local T X] Stack _ _ -> (loop-slot C slot T Stack (local-slot X Stack))
   C [bind X T Value Body] Stack Tail Path -> (lower-binding C X T Value Body Stack Tail Path)
   C [seq A B] Stack Tail Path ->
-    (do (discard-result C A Stack Path) (lower C B Stack Tail Path))
+    (do (lower C A Stack discard Path) (lower C B Stack Tail Path))
   C [branch Test Yes No] Stack Tail Path -> (lower-branch C Test Yes No Stack Tail Path)
   C [call F Args] Stack Tail Path -> (lower-call C F Args Stack Tail Path)
   C [binary T Op A B] Stack _ Path -> (lower-binary C T Op A B Stack Path)
@@ -381,7 +397,7 @@
          _ (transfer C Args Stack Path (- Depth 1))
          _ (emit C [v-drop (- Depth (argument-slots Args))])
       (jump-back C jump Loop))
-  C F Args Stack _ Path ->
+  C F Args Stack Tail Path ->
     (let Body (inline.replacement (assoc F (code.leaves C)) Args)
       (if (= Body [])
           (let Entry (assoc F (code.fast C))
@@ -397,7 +413,7 @@
                           _ (if (= T []) skip (emit C (if (= (bits T) 64) wide-argument argument)))
                           _ (target-hole C call F)
                        (discard-slots C (- (argument-slots Args) 1)))))
-          (lower C Body Stack [] Path))))
+          (lower C Body Stack (if (= Tail discard) discard []) Path))))
 
 \\ The signed offsets are relative to the first entry. Patch every
 \\ key of a clause to one body, and all holes to the default.
@@ -437,6 +453,15 @@
     where (dominates? [size [local pair X]] [wide 0 I] Path)
   C [into-capacity Test] Yes _ Stack Tail Path ->
     (lower C Yes Stack Tail (assumptions Test true Path))
+  \\ A discarded constant or local needs no code. Jump past the other
+  \\ arm, negating the test when the constant comes first.
+  C P A Z Stack discard Path ->
+    (let Done (edges-to C P Stack Path false)
+      (do (lower C A Stack discard (assumptions P true Path)) (resolve-edges C Done)))
+    where (element? (hd Z) [literal wide local])
+  C P Z A Stack discard Path ->
+    (lower-branch C [binary boolean eq P [literal 0]] A Z Stack discard Path)
+    where (element? (hd Z) [literal wide local])
   C Test Yes No Stack Tail Path ->
     (lower-arms C Test Yes No Stack Tail Path (branch-layout C Tail Yes No)))
 
@@ -460,7 +485,7 @@
   C [binary usize gt A [wide 0 0]] Stack Path Truth ->
     (edges-to C [binary usize eq A [wide 0 0]] Stack Path (not Truth))
   C [seq A B] Stack Path Truth ->
-    (do (discard-result C A Stack Path) (edges-to C B Stack Path Truth))
+    (do (lower C A Stack discard Path) (edges-to C B Stack Path Truth))
   \\ Expose a leaf comparison before choosing the branch, while the
   \\ caller still knows whether to jump on true or false.
   C [call F Args] Stack Path Truth ->
@@ -502,38 +527,6 @@
 
 (define resolve-edges
   C Jumps -> (map (/. J (table-label C J)) Jumps))
-
-\\ Inline a word store before deciding whether to emit its zero result.
-\\ Other expressions still run, including arbitrary argument effects.
-(define discard-result
-  \\ A discarded constant or local needs no code. Jump past the other
-  \\ arm, negating the test when the constant comes first.
-  C [branch P A Z] Stack Path ->
-    (let Done (edges-to C P Stack Path false)
-      (do (discard-result C A Stack (assumptions P true Path)) (resolve-edges C Done)))
-    where (element? (hd Z) [literal wide local])
-  C [branch P Z A] Stack Path ->
-    (discard-result C [branch [binary boolean eq P [literal 0]] A Z] Stack Path)
-    where (element? (hd Z) [literal wide local])
-  \\ In a leaf loop a discarded, proved byte store needs neither
-  \\ the descriptor result nor a saved length. Keep the index live.
-  C [put-byte [local pair X] I V] Stack Path ->
-    (write-local C X I V Stack Path)
-    where (and (not (= (code.loop-depth C) 0)) (proven? [local pair X] I Path))
-  C [call F Args] Stack Path ->
-    (let Body (inline.replacement (assoc F (code.leaves C)) Args)
-      (if (= Body []) (lower-call C F Args Stack [] Path)
-          (discard-result C Body Stack Path)))
-  C [seq Action [literal 0]] Stack Path -> (discard-result C Action Stack Path)
-  C [sys sys.save [save-word A X]] Stack Path -> (lower-atomic C sys.save A X Stack Path)
-  \\ A fused word store leaves no result, so only these can use one.
-  C [write-field [At usize] [local usize X] Value] Stack Path ->
-    (do (lower C Value Stack [] Path)
-        (emit C [write-field At 8 (cursor C Stack X)]))
-    where (not (= [] (cursor C Stack X)))
-  C [write-field [At E] Base Value] Stack Path ->
-    (do (store-operands C Base Value Stack Path) (emit C [write-field At (field-width E)]))
-  C A Stack Path -> (lower C A Stack [] Path))
 
 \\ Read an immutable base directly into the left operand register
 \\ after computing the value. Special loop cursors have their own homes.

@@ -313,6 +313,8 @@
   [[I [r-left A]] [_ [r-load B]] [_ [binary usize Op]] | More] ->
     (combine [[I [direct binary Op 0 A B]] | More])
     where (element? Op [add sub band bor bxor])
+  [[_ [r-load A]] [J [hole [compare T eq literal 0]]] | More] ->
+    [[J [hole [direct zero T A]]] | More]
   [[_ [r-load A]] [J [hole [compare usize _ literal N]]] | More] ->
     [[J [hole [direct compare literal A N]]] | More]
   \\ For a contiguous low mask, subtracting the tag makes a match
@@ -353,8 +355,6 @@
   _ _ -> [])
 
 (define play
-  C [[_ [r-load A]] [J [hole [compare T eq literal 0]]] | More] Labels Removed P N ->
-    (replay C [[J [hole [direct zero T A]]] | More] Labels Removed P N) where (not (x86? C))
   _ [] _ [] _ _ -> skip
   C Ops Labels Removed P N -> (replay C (combine Ops) Labels Removed P N))
 

@@ -21,7 +21,7 @@
 
 \\ Group 1 with sign-extended imm8, otherwise accumulator and imm32.
 (define x-adjust
-  C T Op 0 -> (instruction C x-sized (= (core.bits T) 64) 2 (x-two 133 192))
+  C T Op 0 -> (x-direct C [zero T 0])
     where (element? Op [eq lt le gt ge])
   C T Op N ->
     (let Wide (= (core.bits T) 64)
@@ -255,13 +255,16 @@
                            (if Sib (x-five Rex Op ModRM 36 N) (x-four Rex Op ModRM N)))
              true (instruction C x-tail Width Prefix N))))
 
+(define x-self32
+  C Op D ->
+    (let Code (x-two Op (+ 192 (x-fields D D)))
+      (if (< D 8) (instruction C branch-le 2 Code)
+                  (instruction C branch-le 3 (x-two 69 Code)))))
+
 \\ The destination can already hold either input of a commutative op.
 (define x-direct
-  C [literal D 0] ->
-    (let Low (shen-jit.bit-and D 7)
-         Op (x-two 49 (+ 192 (* 9 Low)))
-      (if (< D 8) (instruction C branch-le 2 Op)
-                  (instruction C branch-le 3 (x-two 69 Op))))
+  C [literal D 0] -> (x-self32 C 49 D)
+  C [zero T A] -> (if (= (core.bits T) 64) (x-rr C 133 A A) (x-self32 C 133 A))
   C [literal D N] ->
     (if (< D 8) (instruction C branch-le 5 (x-two (+ 184 D) N))
                  (instruction C x-tail 2 (x-two 65 (+ 176 D)) N))
@@ -336,7 +339,7 @@
           (instruction C branch-le 2 (x-two 15 133))          \\ jne stripe
           (instruction C branch-le 4 (- Loop (+ 4 (core.position C))))
           (x-accumulators C 127)
-          (instruction C branch-le 2 (x-two 49 192))))
+          (x-self32 C 49 0)))
   C halt -> (instruction C branch-le 2 (x-two 15 11))
   _ [compact? K D] -> (x-short? K D)
   C [compact Op] ->
@@ -403,7 +406,7 @@
         (instruction C branch-le 3 (x-three 72 255 193))    \\ incq %rcx
         (instruction C branch-le 3 (x-three 72 57 209))     \\ cmpq %rdx,%rcx
         (instruction C branch-le 2 (x-two 117 240))         \\ jne word
-        (instruction C branch-le 2 (x-two 49 192)))         \\ xorl %eax,%eax
+        (x-self32 C 49 0))         \\ xorl %eax,%eax
   C sys.fill-words ->
     (do (instruction C branch-le 4 (x-four 72 131 250 16))  \\ cmpq $16,%rdx
         (instruction C branch-le 2 (x-two 114 11))          \\ jb shortfill
@@ -416,7 +419,7 @@
         (instruction C branch-le 3 (x-three 72 255 202))    \\ decq %rdx
         (instruction C branch-le 4 (x-four 72 137 52 215))  \\ movq %rsi,(%rdi,%rdx,8)
         (instruction C branch-le 2 (x-two 117 247))         \\ jne store
-        (instruction C branch-le 2 (x-two 49 192)))         \\ xorl %eax,%eax
+        (x-self32 C 49 0))         \\ xorl %eax,%eax
   C sys.save -> (instruction C branch-le 3 (x-three 72 137 1))
   C sys.word -> (instruction C branch-le 3 (x-three 72 139 0))
   C sys.invoke -> (instruction C branch-le 2 (x-two 255 208))
@@ -519,7 +522,7 @@
   C save-pair -> (instruction C x-save-pair)
   C restore-pair -> (instruction C x-restore-pair)
   C wide-argument -> (instruction C x-wide-argument)
-  C [wide 0 0] -> (instruction C branch-le 2 (x-two 49 192))
+  C [wide 0 0] -> (x-self32 C 49 0)
   C [wide 0 L] -> (instruction C x-literal L)  \\ writing eax clears the high half
   C [wide 4294967295 L] -> (instruction C x-tail 3 (x-three 72 199 192) L)
     where (>= L 2147483648)
@@ -584,7 +587,7 @@
   C save -> (instruction C x-save)
   C [discard K] -> (instruction C branch-le 4 (x-four 72 131 196 (* K 16)))  \\ add rsp,16*K
   C pop -> (instruction C x-pop)
-  C [literal 0] -> (instruction C branch-le 2 (x-two 49 192))
+  C [literal 0] -> (x-self32 C 49 0)
   C [literal N] -> (instruction C x-literal N)
   C [status N] -> (instruction C x-status N)
   C restore -> (instruction C x-restore)
@@ -605,7 +608,7 @@
           At))
   C [hole [compare T _]] ->
     (do (instruction C x-cmp (= (core.bits T) 64)) (core.reserve C 6))
-  C [hole zero] -> (do (instruction C x-test) (core.reserve C 6))
+  C [hole zero] -> (do (x-self32 C 133 0) (core.reserve C 6))
   C [hole interrupted] -> (do (instruction C x-eintr) (core.reserve C 6))
   C [hole failed] -> (do (instruction C x-failed) (core.reserve C 6))
   C [hole Kind] -> (core.reserve C (x-size Kind))

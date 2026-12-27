@@ -234,12 +234,15 @@ def nested_tests(root):
 
 
 def discarded_arms(root):
-    # A discarded constant or local gives no code in either arm, and an
-    # unsigned word above 0 is one other than 0. Both programs are the same.
+    # A discarded constant or local gives no code in either arm, nor at the
+    # end of a sequence, a binding or a table's clause inside one. An unsigned
+    # word above 0 is one other than 0. Both programs are the same.
     source = root / "discarded.shen"
     arms = """(if (> N 0) (mark 1) 0)
                (if (> N 0) (mark 2) X)
                (if (> N 0) 0 (mark 3))
+               (if (> N 0) (do (mark 6) 0) (let Y (mark 7) (do (mark Y) X)))
+               (jump-table X 0 -> (mark 1) 1 -> (do (mark 8) X) 2 -> (do (mark 9) 0) _ -> 0)
                (if (> N 0) (mark 4) (mark 5))"""
     source.write_text(f"""(static log (digits : i32 0))
 (define mark {{i32 --> i32}}
@@ -248,19 +251,21 @@ def discarded_arms(root):
   N X -> (do {arms}))
 (define main {{i32 --> i32}}
   N -> (let X (visit (if (= N 1) 0 5) N)
-         (if (= X (if (= N 1) 5 4)) (log.digits) 1)))
+         (if (and (= X (if (= N 1) 5 4)) (= (log.digits) (if (= N 1) 37785 12694))) 42 1)))
 """)
     direct = root / "written.shen"
     direct.write_text(source.read_text().replace(arms, """(if (not (= N 0)) (mark 1) 7)
                (if (= N 0) X (mark 2))
                (if (= N 0) (mark 3) X)
+               (if (not (= N 0)) (mark 6) (let Y (mark 7) (mark Y)))
+               (jump-table X 0 -> (mark 1) 1 -> (mark 8) 2 -> (mark 9) _ -> X)
                (if (not (= N 0)) (mark 4) (mark 5))"""))
     for target in TARGETS:
         image = build(root, target, source)
         if target == NATIVE:
             exe = launch(root, "discarded-run", image)
-            execute(exe, 35)
-            execute(exe, 124, "extra")
+            execute(exe, 42)
+            execute(exe, 42, "extra")
         assert build(root, target, direct) == image, target
 
 
@@ -377,6 +382,8 @@ def register_operands(root):
             assert image.count(bytes.fromhex("31c089c7")) <= 1
             # mov rcx,REG, then and, or, xor of rax with rcx
             assert not re.search(rb"[\x48\x4c]\x89[\xc1\xc9\xd1\xd9\xe1\xe9\xf1\xf9]\x48[\x21\x09\x31]\xc8", image)
+            # mov rax,REG, then test eax,eax
+            assert not re.search(rb"[\x48\x4c]\x89[\xc0\xc8\xd0\xd8\xe0\xe8\xf0\xf8]\x85\xc0", image)
         else:
             # mov x0,REG, then cbz or cbnz w0
             assert not re.search(rb"\xe0\x03[\x00-\x1f]\xaa[\x00\x20\x40\x60\x80\xa0\xc0\xe0].[\x00-\xff][\x34\x35]", image, re.S), target

@@ -190,9 +190,6 @@
 (define x-remaining {(span u8) --> usize --> (result.t (i32 * usize))}
   B I -> (branch-le B I 3 (x-three 72 41 194)))
 
-(define x-test {(span u8) --> usize --> (result.t (i32 * usize))}
-  B I -> (branch-le B I 2 (x-two 133 192)))
-
 (define x-eintr {(span u8) --> usize --> (result.t (i32 * usize))}
   B I -> (branch-le B I 4 (x-four 72 131 248 252)))
 
