@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- `shen-jit.bytes?` compiles to a test of the value's header, as `string?` does, and no longer calls the runtime.
+
 ## [0.23] - 2026-12-26
 
 ### Changed

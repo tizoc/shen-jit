@@ -178,7 +178,8 @@
                    (and (= (vm.load P 3) 1)
                         (or (= Id #prim.pointerp) (= Id #prim.numberp) (= Id #prim.vectorp)
                             (= Id #prim.consp) (= Id #prim.symbolp) (= Id #prim.fixnump)
-                            (= Id #prim.pvarp) (= Id #prim.absvectorp) (= Id #prim.stringp))))))
+                            (= Id #prim.pvarp) (= Id #prim.absvectorp) (= Id #prim.stringp)
+                            (= Id #prim.bytesp))))))
         (arithmetic.jump E P) 0))
 
 \\ A successful cons? proves the tag for an immediate read of the
@@ -270,7 +271,8 @@
                                 (do (first-field E R Read) true)
                               (= Id #prim.vectorp) (vector E P R K)
                               (= Id #prim.taggedp) (tagged E P R K)
-                              (or (= Id #prim.pointerp) (= Id #prim.stringp) (= Id #prim.absvectorp))
+                              (or (= Id #prim.pointerp) (= Id #prim.stringp) (= Id #prim.bytesp)
+                                  (= Id #prim.absvectorp))
                                 (decode.fix E (allocate.header E R (allocate.type Id)) K)
                               true true)))))
 

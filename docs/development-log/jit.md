@@ -1126,6 +1126,13 @@ slowdown. Keep the default alignment.
 
 ## Prolog and byte-buffer primitives
 
+- **`shen-jit.bytes?` inline** (2026-12-27, Apple M3 Max, macOS arm64, and a Ryzen 5 5600X, Linux in a
+  virtual machine, against the build before). It called the runtime, while `string?`, `absvector?` and
+  `shen-jit.pointer?` tested the header in place. The type's number was all that was missing there, for a
+  value and for a branch. A loop that asks it of a buffer and a string in turn took 9.1 ns a test on the
+  M3 Max and now takes 1.1, and 11.5 and 1.0 on the Ryzen, the same at five code offsets. The runtime has
+  11 more instructions on arm64 and 10 on x86-64.
+
 - **One description per indexed access** (2026-12-16, Apple M3 Max, macOS arm64, against the build
   after the JIT stopped falling through `simple-error`). The JIT used to classify the same operation
   separately for cache selection, width, direction and emission. An opcode table for register code

@@ -368,12 +368,13 @@
 (define type {usize --> usize}
   #prim.pointerp -> #value.type.pointer
   #prim.stringp -> #value.type.string
+  #prim.bytesp -> #value.type.bytes
   _ -> #value.type.vector)
 
 (define predicate? {usize --> boolean}
   Id -> (or (= Id #prim.fixnump) (= Id #prim.pvarp) (= Id #prim.symbolp)
-            (= Id #prim.symbol-kind) (= Id #prim.stringp) (= Id #prim.absvectorp)
-            (= Id #prim.vectorp) (= Id #prim.taggedp) (= Id #prim.pointerp)))
+            (= Id #prim.symbol-kind) (= Id #prim.stringp) (= Id #prim.bytesp)
+            (= Id #prim.absvectorp) (= Id #prim.vectorp) (= Id #prim.taggedp) (= Id #prim.pointerp)))
 
 (define handles? {usize --> boolean}
   Id -> (or (predicate? Id) (and (>= Id #prim.numberp) (<= Id #prim.consp))
