@@ -464,6 +464,12 @@ can load directly into the left operand register. Adjacent reads
 can feed a word operation, field access or comparison directly.
 A word store fused with the load of its value leaves no result, so
 only a setter whose result is discarded can become one.
+When the result of a conditional is discarded, an arm that is only a
+constant or a local gives no code, and the test jumps past the other arm.
+A word that is already in a register is pushed from there on both
+targets, and on x86-64 the last word argument is computed in RDI. Both
+leave the accumulator with an unspecified value, so nothing may read it
+after a save or once the last argument is in place.
 When the test calls a leaf, try its inline expansion before selecting
 the branch. A comparison can then feed the jump directly, even under
 negation. Other inlined calls leave their body under a binding for each
@@ -476,6 +482,7 @@ replay maps them to byte offsets. A conditional jump can follow a
 comparison within one operation, so record the patch address separately.
 
 ARM64 can compare a register with zero in the branch instruction.
+An unsigned word is above 0 when it is not 0, so test that instead.
 When a branch would land on an unconditional jump, follow the jump
 during patching. Conditional branches reach across the entire image.
 

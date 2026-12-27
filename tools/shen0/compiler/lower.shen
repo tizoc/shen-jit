@@ -453,6 +453,9 @@
 \\ Return the jumps for one truth value. The other falls through.
 \\ A short circuit either joins those jumps or skips just the RHS.
 (define edges-to
+  \\ An unsigned word is positive exactly when it is nonzero.
+  C [binary usize gt A [wide 0 0]] Stack Path Truth ->
+    (edges-to C [binary usize eq A [wide 0 0]] Stack Path (not Truth))
   C [seq A B] Stack Path Truth ->
     (do (discard-result C A Stack Path) (edges-to C B Stack Path Truth))
   \\ Expose a leaf comparison before choosing the branch, while the
@@ -500,6 +503,15 @@
 \\ Inline a word store before deciding whether to emit its zero result.
 \\ Other expressions still run, including arbitrary argument effects.
 (define discard-result
+  \\ A discarded constant or local needs no code. Jump past the other
+  \\ arm, negating the test when the constant comes first.
+  C [branch P A Z] Stack Path ->
+    (let Done (edges-to C P Stack Path false)
+      (do (discard-result C A Stack (assumptions P true Path)) (resolve-edges C Done)))
+    where (element? (hd Z) [literal wide local])
+  C [branch P Z A] Stack Path ->
+    (discard-result C [branch [binary boolean eq P [literal 0]] A Z] Stack Path)
+    where (element? (hd Z) [literal wide local])
   \\ In a leaf loop a discarded, proved byte store needs neither
   \\ the descriptor result nor a saved length. Keep the index live.
   C [put-byte [local pair X] I V] Stack Path ->

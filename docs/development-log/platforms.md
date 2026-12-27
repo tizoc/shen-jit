@@ -1689,3 +1689,41 @@ Left out:
   more instructions on ARM64 and 22 on x86-64.
 - Rules for bindings that compute a value, for the other conditionals and
   for float comparisons: more code for the compiler, and no time to gain.
+
+### Results nobody reads and copies through RAX (2026-12-27)
+
+Four kinds of needless instruction in the runtime, each removed by letting
+a rule that existed apply in more places:
+
+- `(> X 0)` on a `usize` compared and branched on the order. It is now the
+  test for a word other than 0, which on ARM64 is `cbz` or `cbnz`.
+- `(do (if P (update X) 0) ...)` made the 0 and jumped over it. An arm
+  that is only a constant or a local now gives no code when the result is
+  discarded, whichever arm it is.
+- On x86-64 a word in a register was copied to RAX and pushed from there.
+  The rule that pushes the register applied only on ARM64, though the
+  x86-64 emitter could already do it for the registers a function saves.
+- On x86-64 the last word argument was computed in RAX and copied to RDI.
+  `operand` in `allocate.shen` now gives RDI as its destination, as for the
+  arguments of a system call.
+
+| Runtime | Before | First two | Last two | All |
+| --- | --- | --- | --- | --- |
+| macOS ARM64 | 79,068 | 78,105 | 79,068 | 78,105 |
+| Linux x86-64 | 111,655 | 111,095 | 108,007 | 107,412 |
+| Windows x86-64 | 120,822 | 120,268 | 117,099 | 116,543 |
+
+On the Ryzen, in a virtual machine, median CPU time went from 706.3 to
+703.4 ms for compiling the runtime, and for loading libraries from 72.8 to
+72.3 ms (Datalog), 40.7 to 40.2 (SMT), 122.9 to 121.9 (`http/server`) and
+149.5 to 148.5 (Git), over 10 and 24 alternating runs each. On the M3 Max
+no time changed: two builds with the same code differed by as much.
+
+Left out:
+
+- Conditionals with work in both arms, whose results are discarded, and
+  sequences inside them: 76 fewer instructions on ARM64 and 87 on x86-64,
+  for some ten lines.
+- Jumps to other jumps on x86-64, of which 941 are left. ARM64 follows
+  them, but there every branch has one length, and on x86-64 a new target
+  can be too far for the short form.

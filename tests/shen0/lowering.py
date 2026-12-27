@@ -1,5 +1,6 @@
 """Check simultaneous tail updates, argument order and values live across writes."""
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -46,6 +47,8 @@ def run():
         adjustments(root)
         conditions(root)
         nested_tests(root)
+        discarded_arms(root)
+        direct_words(root)
         effects(root)
         pressure(root)
         stack_slots(root)
@@ -225,6 +228,68 @@ def nested_tests(root):
             execute(exe, 123, "extra")
         host(NEW, *args, direct, image)
         assert image.read_bytes() == nested, target
+
+
+def discarded_arms(root):
+    # A discarded constant or local gives no code in either arm, and an
+    # unsigned word above 0 is one other than 0. Both programs are the same.
+    source = root / "discarded.shen"
+    arms = """(if (> N 0) (mark 1) 0)
+               (if (> N 0) (mark 2) X)
+               (if (> N 0) 0 (mark 3))
+               (if (> N 0) (mark 4) (mark 5))"""
+    source.write_text(f"""(static log (digits : i32 0))
+(define mark {{i32 --> i32}}
+  D -> (do (log.digits-> (wrap+ (wrap* (log.digits) 10) D)) D))
+(define visit {{usize --> i32 --> i32}}
+  N X -> (do {arms}))
+(define main {{i32 --> i32}}
+  N -> (let X (visit (if (= N 1) 0 5) N)
+         (if (= X (if (= N 1) 5 4)) (log.digits) 1)))
+""")
+    direct = root / "written.shen"
+    direct.write_text(source.read_text().replace(arms, """(if (not (= N 0)) (mark 1) 7)
+               (if (= N 0) X (mark 2))
+               (if (= N 0) (mark 3) X)
+               (if (not (= N 0)) (mark 4) (mark 5))"""))
+    for target in TARGETS:
+        image = build(root, target, source)
+        if target == NATIVE:
+            exe = launch(root, "discarded-run", image)
+            execute(exe, 35)
+            execute(exe, 124, "extra")
+        assert build(root, target, direct) == image, target
+
+
+def direct_words(root):
+    # On x86-64 a word in a register is pushed from there, and the last
+    # word argument is computed in RDI, without a copy in RAX.
+    source = root / "words.shen"
+    source.write_text("""(define total {usize --> usize}
+  N -> (if (= N 0) 0 (wrap+ N (total (wrap- N 1)))))
+(define spread {(span u8) --> usize --> usize --> usize}
+  B N K -> (if (= K 0)
+               (length B)
+               (wrap+ (wrap* 3 (spread B K (wrap- K 1))) N (spread B N 0))))
+(define main {i32 --> i32}
+  N -> (let B (stack-bytes 3)
+            X (if (= N 1) (usize.of 2) (usize.of 3))
+            Y (total X)
+            Z (wrap+ (spread B Y X) (total (wrap+ X 5)))
+         (if (= (wrap+ Z X (total Y)) (if (= N 1) 84 213)) 42 1)))
+""")
+    # mov rax,REG or a value into RAX, then push rax twice or mov rdi,rax
+    pushed = re.compile(rb"[\x48\x4c]\x89[\xc0\xc8\xd0\xd8\xe0\xe8\xf0\xf8]PP")
+    copied = re.compile(rb"([\x48\x49]\x8d[\x40-\x47].|\xb8..\0\0|\x31\xc0)\x48\x89\xc7", re.S)
+    for target in TARGETS:
+        image = build(root, target, source)
+        if target == "linux-x86-64":
+            assert not pushed.search(image)
+            assert not copied.search(image)
+        if target == NATIVE:
+            exe = launch(root, "words-run", image)
+            execute(exe, 42)
+            execute(exe, 42, "extra")
 
 
 def adjustments(root):

@@ -273,7 +273,9 @@
 
 \\ Resolve word operands before replay. Leave rebased stack slots
 \\ and aggregate reads to issue. The dedicated cursor differs by ABI.
+\\ On x86-64 the last word argument can be computed in its register.
 (define operand
+  wide-argument _ false -> [r-bind 7]
   [kernel-arg I direct] _ Arm -> [r-bind (if Arm I (nth (+ I 1) [7 6 2 10 8 9 11]))]
   loop-get _ Arm -> [r-load (if Arm 10 7)]
   cursor-get _ _ -> [r-load 11]
@@ -380,7 +382,7 @@
     (play C [[I [direct band 0 A M]] | Rest] Labels Removed P F) where (not (x86? C))
   \\ A save stages the value for a later pop. The accumulator dies.
   C [[I [r-load R]] [_ save] | Rest] Labels Removed P F ->
-    (play C [[I [r-save R]] | Rest] Labels Removed P F) where (not (x86? C))
+    (play C [[I [r-save R]] | Rest] Labels Removed P F)
   C [[I [literal 0]] [_ save] | Rest] Labels Removed P F ->
     (play C [[I [r-save 31]] | Rest] Labels Removed P F) where (not (x86? C))
   C [[I [wide 0 0]] [_ save] | Rest] Labels Removed P F ->
