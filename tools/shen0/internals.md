@@ -466,7 +466,9 @@ A word store fused with the load of its value leaves no result, so
 only a setter whose result is discarded can become one.
 When the test calls a leaf, try its inline expansion before selecting
 the branch. A comparison can then feed the jump directly, even under
-negation. A masked comparison with zero can test the bits in place. Fold
+negation. Other inlined calls leave their body under a binding for each
+argument, so look for the comparison behind one that only renames a
+local. A masked comparison with zero can test the bits in place. Fold
 constant arithmetic at the operand width before selecting immediates. Branches use instruction numbers until
 replay maps them to byte offsets. A conditional jump can follow a
 comparison within one operation, so record the patch address separately.

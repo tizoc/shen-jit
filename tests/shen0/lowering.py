@@ -150,11 +150,14 @@ def conditions(root):
   D -> (do (log.digits-> (wrap+ (wrap* (log.digits) 10) D))
            (= D 2)))
 (define one? {i32 --> boolean} X -> (= X 1))
+(define below {i32 --> i32} X -> (wrap- (log.digits) X))
+(define behind? {i32 --> boolean} X -> (> (below X) 200))
 (define main {i32 --> i32}
   N -> (if (and (or (mark 1) (mark 2) (mark 3))
                 (not (and (mark 4) (mark 5)))
                 (not (one? 2))
-                (= false (not (one? N))))
+                (= false (not (one? N)))
+                (not (behind? N)))
            (log.digits)
            7))
 """)
@@ -171,6 +174,11 @@ def conditions(root):
         negative = root / "negation.shen"
         negative.write_text(source.read_text().replace("(= false (not (one? N)))", "(not (not (= N 1)))"))
         reference = image.read_bytes()
+        host(NEW, *args, negative, image)
+        assert image.read_bytes() == reference, target
+        # behind? calls a function, so the inliner binds its argument.
+        # The branch must see the comparison through that alias.
+        negative.write_text(source.read_text().replace("(not (behind? N))", "(not (> (below N) 200))"))
         host(NEW, *args, negative, image)
         assert image.read_bytes() == reference, target
 

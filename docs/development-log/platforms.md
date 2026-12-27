@@ -1624,3 +1624,24 @@ Tried and left out:
 - Not clearing a large block just mapped, which the system hands over as
   zeros: 1% on the join and 45 MB less memory. Its test for a new block
   relies on an old one keeping its header.
+
+## Branches on predicates that call functions in Shen/0 (2026-12-27, Apple M3 Max and Ryzen 5 5600X)
+
+A test that calls a leaf predicate already branched on its comparison
+(Products and branches in Shen/0). One that reads a field through a
+function is no leaf: the inliner expands its body under a binding for the
+argument, and the branch made a boolean from that and then tested it.
+`edges-to` in `lower.shen` now looks through a binding that only renames
+a local, as `lower-binding` does.
+
+| Runtime | Booleans made | Instructions |
+| --- | --- | --- |
+| macOS ARM64 | 436 → 372 | 79,464 → 79,147 |
+| Linux x86-64 | 435 → 372 | 112,231 → 111,778 |
+
+35 are still made and tested at once on each target. Not looked into.
+
+No time changed. Compiling the runtime and loading Datalog, SMT,
+`http/server` and Git took within 0.4% of the previous build's cycles on
+the M3 Max, and of its median time on the Ryzen, in a virtual machine.
+What it gives is that naming such a test costs little or nothing.

@@ -463,6 +463,12 @@
     (edges-to C X Stack Path (not Truth))
   C [binary boolean eq X [literal 0]] Stack Path Truth ->
     (edges-to C X Stack Path (not Truth))
+  \\ Expanding a whole body binds its arguments. Look for a comparison
+  \\ behind a binding that lower-binding would only give another name.
+  C [bind X T [local T Y] Body] Stack Path Truth ->
+    (edges-to C Body (alias-slot X (local-slot Y Stack) Stack)
+              [[shadow X T [local T Y]] | Path] Truth)
+    where (= (occurrences X Stack) 0)
   C [branch P Q [literal 0]] Stack Path Truth ->
     (short-edges C P Q Stack Path Truth false)
   C [branch P [literal 1] Q] Stack Path Truth ->
