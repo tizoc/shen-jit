@@ -49,6 +49,7 @@ def run():
         nested_tests(root)
         discarded_arms(root)
         direct_words(root)
+        joined_arms(root)
         effects(root)
         pressure(root)
         stack_slots(root)
@@ -290,6 +291,46 @@ def direct_words(root):
             exe = launch(root, "words-run", image)
             execute(exe, 42)
             execute(exe, 42, "extra")
+
+
+def joined_arms(root):
+    # Nested arms end in jumps to jumps. Each arm loads its own constant,
+    # which finds the jump after it: none may land on another jump. The
+    # arms lie on both sides of what a two-byte branch reaches on x86-64.
+    count, first = 40, 40000
+    cases = "7"
+    for i in range(count):
+        cases = (f"(if (= X {i}) {first + i} {cases})" if i % 3 == 0
+                 else f"(if (not (= X {i})) {cases} {first + i})")
+    checks = " ".join(f"(= (pick {i}) {first + i})" for i in range(count))
+    source = root / "joined.shen"
+    source.write_text(f"""(define pick {{i32 --> i32}} X -> {cases})
+(define main {{i32 --> i32}}
+  _ -> (if (and (= (pick {count}) 7) {checks}) 42 1))
+""")
+    for target in TARGETS:
+        image = build(root, target, source)
+        word = lambda at: int.from_bytes(image[at:at + 4], "little", signed=True)
+        found = 0
+        for value in range(first, first + count):
+            if target == "linux-x86-64":  # mov eax,VALUE; jmp
+                at = image.find(b"\xb8" + value.to_bytes(4, "little")) + 5
+                if image[at] not in (0xeb, 0xe9):
+                    continue
+                to = (at + 5 + word(at + 1) if image[at] == 0xe9
+                      else at + 2 + int.from_bytes(image[at + 1:at + 2], "little", signed=True))
+                jump = image[to] in (0xeb, 0xe9)
+            else:  # mov w0,VALUE; b
+                at = image.find((0x52800000 | value << 5).to_bytes(4, "little")) + 4
+                if word(at) >> 26 != 5:
+                    continue
+                to = at + 4 * ((word(at) & 0x3ffffff ^ 0x2000000) - 0x2000000)
+                jump = word(to) >> 26 == 5
+            assert not jump, (target, value)
+            found += 1
+        assert found >= count - 1, (target, found)
+        if target == NATIVE:
+            execute(launch(root, "joined-run", image), 42)
 
 
 def adjustments(root):

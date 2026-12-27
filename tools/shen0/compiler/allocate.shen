@@ -50,9 +50,9 @@
          _ (vector-> Labels 1 (position C))
          Registers (if Framed (map (/. A [(nth 2 A) (interval.reg (nth 3 A))]) Args) (append Incoming Homes))
          Ready (map (/. Entry [(hd Entry) (operand (nth 2 Entry) Registers (nth 3 Pools))]) Ops)
-         _ (layout-body C Ready Labels Parameters Frame (nth 3 Pools))
+         _ (layout-body C Ready Labels Parameters Frame (nth 3 Pools) (tape.ops Tape))
          Redirect (finish C Saved Return Shared)
-         _ (if (nth 3 Pools) (thread-branches C (reverse Ready) Labels Redirect) skip)
+         _ (thread-branches C (tape.ops Tape) Labels Redirect false false)
          _ (code.targets-> C (append (map (/. Row (retarget Labels Row)) (code.targets G))
                                      (code.targets C)))
          _ (code.literals-> C (append (map (/. Row (relocate Labels Row)) (code.literals G))
@@ -64,26 +64,16 @@
 \\ any subset can only reduce the distance across the others. Replay
 \\ only when something fits, rebuilding the label and import locations.
 (define layout-body
-  C Ops Labels P N true -> (play C Ops Labels [] P N)
-  C Ops Labels P N false ->
+  C Ops Labels P N true _ -> (play C Ops Labels [] P N)
+  C Ops Labels P N false Tape ->
     (let Start (position C)
          Failures (code.failures C)
          Imports (code.imports C)
          _ (play C Ops Labels [] P N)
-      (if (shorten C Ops Labels false)
+      (if (thread-branches C Tape Labels [] true false)
           (do (next C Start) (code.imports-> C Imports) (code.failures-> C Failures)
               (play C Ops Labels [] P N))
           skip)))
-
-(define shorten
-  _ [] _ Changed -> Changed
-  C [[_ [patch K At To]] | Ops] Labels Changed ->
-    (let I (* 2 (+ 1 At))
-         D (- (<-vector Labels (+ 1 To To)) (<-vector Labels I))
-         Fits (emit C [compact? K D])
-         _ (if Fits (vector-> Labels I compact) skip)
-      (shorten C Ops Labels (or Fits Changed)))
-  C [_ | Ops] Labels Changed -> (shorten C Ops Labels Changed))
 
 (define place-hole
   C Op Labels I ->
@@ -197,19 +187,23 @@
     where (not (= Return leaf-return))
   C Saved Return _ -> (do (restore-registers C Saved) (emit C Return) []))
 
-\\ Walk joins from the outside in. A branch that lands on an
-\\ unconditional branch can use its final destination. ARM64
-\\ reaches the entire image even with the conditional encoding.
+\\ Walk joins from the outside in. On x86-64 measure the jump to
+\\ the same destination that the final pass will use. Shortening
+\\ cannot separate two labels or bring distinct labels together.
 (define thread-branches
-  _ [] _ _ -> skip
-  C [[_ [patch Kind I J]] | Rest] Labels Known ->
-    (let At (<-vector Labels (* 2 (+ 1 I)))
+  _ [] _ _ _ Changed -> Changed
+  C [[_ [patch Kind I J]] | Rest] Labels Known Trial Changed ->
+    (let Slot (* 2 (+ 1 I))
+         At (<-vector Labels Slot)
          To (<-vector Labels (+ 1 J J))
          Hit (assoc To Known)
          Target (if (= Hit []) To (nth 2 Hit))
-         _ (if (= Target To) skip (emit C [patch Kind At Target]))
-      (thread-branches C Rest Labels (if (= Kind jump) [[At Target] | Known] Known)))
-  C [_ | Rest] Labels Known -> (thread-branches C Rest Labels Known))
+         Fits (and Trial (emit C [compact? Kind (- Target At)]))
+         _ (cases Fits (vector-> Labels Slot compact) Trial skip true (emit C [patch Kind At Target]))
+         More (if (= Kind jump) [[(<-vector Labels (+ 1 I I)) Target] | Known] Known)
+      (thread-branches C Rest Labels More Trial (or Fits Changed)))
+  C [_ | Rest] Labels Known Trial Changed ->
+    (thread-branches C Rest Labels Known Trial Changed))
 
 (define save-pairs
   [R S | Rest] -> [[R S] | (save-pairs Rest)]
@@ -460,31 +454,31 @@
     (let _ (vector-> Labels (+ 1 I I) (position C))
          Next (if (and (cons? Op) (= (hd Op) hole))
                   (do (place-hole C Op Labels (* 2 (+ 1 I))) Removed)
-                  (issue C Op Labels Removed P N))
+                  (issue C Op Removed P N))
       (play C Rest Labels Next P N)))
 
 (define issue
-  C [diagnose Site Op] _ Removed _ _ ->
+  C [diagnose Site Op] Removed _ _ ->
     (do (code.message-> C Site) (emit C Op) (code.message-> C []) Removed)
   \\ Guest code can overwrite even the registers held by our callers.
-  C sys.invoke _ Removed _ _ ->
+  C sys.invoke Removed _ _ ->
     (let Pools (emit C registers)
          Saved (save-pairs (nth 2 Pools))
       (do (save-registers C Saved)
           (emit C sys.invoke)
           (restore-registers C Saved)
           Removed))
-  C [patch Kind At To] Labels Removed _ _ ->
-    (do (emit C [patch Kind (<-vector Labels (* 2 (+ 1 At))) (<-vector Labels (+ 1 To To))]) Removed)
-  C [v-def D V] _ Removed _ _ ->
+  \\ Every label is known only after the body: see thread-branches.
+  _ [patch _ _ _] Removed _ _ -> Removed
+  C [v-def D V] Removed _ _ ->
     (let R (interval.reg V)
       (if (= R []) (do (emit C save) Removed) (do (emit C [r-bind R]) [D | Removed])))
-  C [v-read D Op J V] _ Removed P N ->
+  C [v-read D Op J V] Removed P N ->
     (let R (if (= V []) [] (interval.reg V))
       (do (emit C (cases (= R []) (append Op [(offset J D Removed P N)])
                          (= Op [left-slot]) [r-left R]
                          true [r-load R])) Removed))
-  C [End V] _ Removed _ _ ->
+  C [End V] Removed _ _ ->
     (let R (interval.reg V)
       (if (= R [])
           (do (emit C pop) Removed)
@@ -492,10 +486,10 @@
     where (element? End [v-left v-end])
   \\ Only a self transfer discards all current locals. Scratch and
   \\ outgoing argument cleanup already count physical slots.
-  C [v-drop K] _ Removed _ _ -> (do (discard-slots C (- K (length Removed))) Removed)
-  C [replace T J] _ Removed P N ->
+  C [v-drop K] Removed _ _ -> (do (discard-slots C (- K (length Removed))) Removed)
+  C [replace T J] Removed P N ->
     (do (emit C [replace T (offset J 0 Removed P N)]) Removed)
-  C Op _ Removed _ _ -> (do (emit C Op) Removed))
+  C Op Removed _ _ -> (do (emit C Op) Removed))
 
 (define discard-slots
   _ N -> (error "negative stack cleanup ~A" N) where (< N 0)

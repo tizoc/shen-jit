@@ -1726,4 +1726,29 @@ Left out:
   for some ten lines.
 - Jumps to other jumps on x86-64, of which 941 are left. ARM64 follows
   them, but there every branch has one length, and on x86-64 a new target
-  can be too far for the short form.
+  can be too far for the short form. The next section does this.
+
+### Following jumps to jumps on x86-64 (2026-12-27)
+
+A branch that lands on an unconditional jump now goes straight to where
+the jumps end on x86-64 too, as it did on ARM64. The width was the
+difficulty: a two-byte branch may reach the first jump and not the last.
+`thread-branches` in `allocate.shen` now also takes the place of `shorten`.
+It measures each branch in the full-width layout to its final target, and
+walks the same patches again to write them, so both agree on the target.
+The compiler is six lines shorter.
+
+| Runtime | Jumps to jumps | Longest chain | Code |
+| --- | --- | --- | --- |
+| Linux x86-64 | 943 → 0 | 23 | +522 bytes |
+| Windows x86-64 | 937 → 0 | 23 | +525 bytes |
+
+No instruction changed, only where branches go and how wide they are, and
+ARM64 code is the same. Pairing the instructions of the runtimes before and
+after showed that all 17,477 branches and calls and 594 jump table entries
+on Linux end at the same instruction.
+
+On the Ryzen, in a virtual machine, median CPU time went from 701.7 to
+700.0 ms for compiling the runtime, and for loading libraries from 72.5 to
+72.0 ms (Datalog), 40.2 to 39.9 (SMT), 122.2 to 121.3 (`http/server`) and
+148.7 to 147.4 (Git), over 14 and 40 alternating runs each.

@@ -483,13 +483,15 @@ comparison within one operation, so record the patch address separately.
 
 ARM64 can compare a register with zero in the branch instruction.
 An unsigned word is above 0 when it is not 0, so test that instead.
-When a branch would land on an unconditional jump, follow the jump
-during patching. Conditional branches reach across the entire image.
+Patch a body's branches once all its labels are known. When one would
+land on an unconditional jump, follow the jump. On ARM64 conditional
+branches reach across the entire image.
 
 On x86-64, lay out each function once with full-width displacements.
 Replay it with two-byte branches wherever the first layout proves the
-signed displacement fits. Shortening intervening instructions can only
-bring an endpoint closer. Keep the jump table and its range check
+signed displacement fits, measured to where the jumps end. Shortening
+intervening instructions can only bring an endpoint closer. Keep the
+jump table and its range check
 together at their original widths. The full-width trial body must fit
 in the space available at the start of the function.
 
