@@ -643,7 +643,7 @@
                      true))
              (and (= (vm.load P 3) 3)
                   (or (and (>= Prim #prim.set-u8) (<= Prim #prim.set-u32))
-                      (= Prim #prim.set-s64) (= Prim #prim.set-f64)))
+                      (= Prim #prim.set-s32) (= Prim #prim.set-s64) (= Prim #prim.set-f64)))
                (scalar.tagged-write E P Prim)
              (or (and (>= Prim #prim.bytes-length) (<= Prim #prim.u32))
                  (= Prim #prim.s32) (= Prim #prim.s64) (= Prim #prim.f64)) (scalar.tagged-read E P)

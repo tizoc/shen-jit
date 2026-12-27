@@ -1126,6 +1126,22 @@ slowdown. Keep the default alignment.
 
 ## Prolog and byte-buffer primitives
 
+- **`shen-jit.s32!` inline** (2026-12-27, Apple M3 Max, macOS arm64, and a Ryzen 5 5600X, Linux in a virtual
+  machine, against the build before). Every other store of an integer was inline, and typed code's own signed
+  store too. It takes the path of the unsigned stores: adding 2^31 to a copy of the value moves the signed
+  range onto the unsigned one, so the same test of the high bits checks it, and the value itself is stored. A
+  loop that caches a buffer's address and length now does so for this store too. The mean over five code
+  offsets of the median of three runs, in ns:
+
+  | | M3 Max | Ryzen |
+  | --- | --- | --- |
+  | `shen-jit.s32!` | 25.8 → 1.3 | 35.1 → 1.5 |
+  | `buffer.s32-le->` | 35.3 → 11.2 | 48.6 → 14.5 |
+
+  The C runtime takes 13.9 for the second on the M3 Max. The runtime has 23 more instructions on arm64 and
+  20 on x86-64. The cases catch six planted mistakes, in the bias, its register, the width and the value
+  stored.
+
 - **`shen-jit.bytes?` inline** (2026-12-27, Apple M3 Max, macOS arm64, and a Ryzen 5 5600X, Linux in a
   virtual machine, against the build before). It called the runtime, while `string?`, `absvector?` and
   `shen-jit.pointer?` tested the header in place. The type's number was all that was missing there, for a
