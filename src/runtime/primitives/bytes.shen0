@@ -29,7 +29,7 @@
                           (vm.store32 (wrap+ To (wrap- N 4)) (vm.load32 (wrap+ From (wrap- N 4)))))
              (<= N 16) (do (vm.store To 0 (vm.load From 0))
                            (vm.store (wrap+ To (wrap- N 8)) 0 (vm.load (wrap+ From (wrap- N 8)) 0)))
-             (= (state.file-sweep VM) 0) (copy D I S J N 1)
+             (not (io.available? VM)) (copy D I S J N 1)
              true (do (io.copy VM To From N) 0))))
 
 (define join {(handle state) --> value --> value --> value --> value}
@@ -177,7 +177,7 @@
              (pointer.read-only? A)
                (message.message VM (bytes "bytes: ") A (bytes " is read only"))
              (and (value.fix? Count) (range? A B N) (range? C From N))
-               (do (cases (> (state.file-sweep VM) 0)
+               (do (cases (io.available? VM)
                             (pointer.move VM A I C J N)
                           (and (= A C) (> I J) (< (wrap- I J) N))
                             (let K (wrap- N 1)

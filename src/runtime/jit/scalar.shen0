@@ -1188,7 +1188,7 @@
 (define copy {(handle build) --> usize --> boolean}
   E P ->
     (let VM (build.vm E)
-      (if (= (state.file-sweep VM) 0) (lower.slow E P)
+      (if (not (io.available? VM)) (lower.slow E P)
           (and (tagged-base E (vm.load P 4) true)
                (let _ (lower.operand E #r.r1 (vm.load P 5))
                     _ (lower.operand E #r.r4 (vm.load P 8))

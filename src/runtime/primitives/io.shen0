@@ -1,6 +1,6 @@
 (namespace io
-  (export close huge-pages copy exit exit-status file link one open path read-unit scratch scratch-index
-          service shut slurp stdio stream-kind-mask stack-margin stream-output suffix time whole
+  (export available? close huge-pages copy exit exit-status file link one open path read-unit scratch
+          scratch-index service shut slurp stdio stream-kind-mask stack-margin stream-output suffix time whole
           worker-stack write-byte write-bytes)
   (import api binary entries foreign heap image interrupt isolates message
           numbers objects paths pointer primitives runtime stats (storage state space)
@@ -105,6 +105,12 @@
                (when (> (state.heap-map VM) 0) (huge-pages VM))
                (state.file-sweep-> VM (ffi.callback (fn sweep)))
                true))))
+
+\\ Whether the C library's functions can be called. A running program
+\\ always can: open sets the sweep last, once they are linked, and
+\\ close clears it. Test drivers without libc never open.
+(define available? {(handle state) --> boolean}
+  VM -> (> (state.file-sweep VM) 0))
 
 (define service {(handle state) --> usize --> usize}
   VM Id -> (vm.load (storage.base VM #space.io) Id))

@@ -1645,3 +1645,9 @@ No time changed. Compiling the runtime and loading Datalog, SMT,
 `http/server` and Git took within 0.4% of the previous build's cycles on
 the M3 Max, and of its median time on the Ryzen, in a virtual machine.
 What it gives is that naming such a test costs little or nothing.
+
+The case that showed it: four places in the runtime compared the
+collector's callback for files with 0 to learn whether they could call
+the C library, which test drivers without libc cannot. They now ask
+`io.available?`, for three more instructions in all on ARM64, seven
+without the rule, and none on x86-64.
