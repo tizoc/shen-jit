@@ -266,7 +266,8 @@
   C [wide Hi Lo] _ _ _ -> (emit C [wide Hi Lo])
   C [local T X] Stack _ _ -> (loop-slot C slot T Stack (local-slot X Stack))
   C [bind X T Value Body] Stack Tail Path -> (lower-binding C X T Value Body Stack Tail Path)
-  C [seq A B] Stack Tail Path -> (lower-sequence C A B Stack Tail Path)
+  C [seq A B] Stack Tail Path ->
+    (do (discard-result C A Stack Path) (lower C B Stack Tail Path))
   C [branch Test Yes No] Stack Tail Path -> (lower-branch C Test Yes No Stack Tail Path)
   C [call F Args] Stack Tail Path -> (lower-call C F Args Stack Tail Path)
   C [binary T Op A B] Stack _ Path -> (lower-binary C T Op A B Stack Path)
@@ -452,6 +453,8 @@
 \\ Return the jumps for one truth value. The other falls through.
 \\ A short circuit either joins those jumps or skips just the RHS.
 (define edges-to
+  C [seq A B] Stack Path Truth ->
+    (do (discard-result C A Stack Path) (edges-to C B Stack Path Truth))
   \\ Expose a leaf comparison before choosing the branch, while the
   \\ caller still knows whether to jump on true or false.
   C [call F Args] Stack Path Truth ->
@@ -494,18 +497,14 @@
 (define resolve-edges
   C Jumps -> (map (/. J (table-label C J)) Jumps))
 
-(define lower-sequence
-  \\ In a leaf loop a discarded, proved byte store needs neither
-  \\ the descriptor result nor a saved length. Keep the index live.
-  C [put-byte [local pair X] I V] B Stack Tail Path ->
-    (do (write-local C X I V Stack Path)
-        (lower C B Stack Tail Path))
-    where (and (not (= (code.loop-depth C) 0)) (proven? [local pair X] I Path))
-  C A B Stack Tail Path -> (do (discard-result C A Stack Path) (lower C B Stack Tail Path)))
-
 \\ Inline a word store before deciding whether to emit its zero result.
 \\ Other expressions still run, including arbitrary argument effects.
 (define discard-result
+  \\ In a leaf loop a discarded, proved byte store needs neither
+  \\ the descriptor result nor a saved length. Keep the index live.
+  C [put-byte [local pair X] I V] Stack Path ->
+    (write-local C X I V Stack Path)
+    where (and (not (= (code.loop-depth C) 0)) (proven? [local pair X] I Path))
   C [call F Args] Stack Path ->
     (let Body (inline.replacement (assoc F (code.leaves C)) Args)
       (if (= Body []) (lower-call C F Args Stack [] Path)

@@ -123,7 +123,7 @@
   B I -> (if (< I (length B)) (i64.from-u8 (at B I)) -1))
 
 (define digit? {i64 --> boolean}
-  X -> (if (< X 48) false (<= X 57)))
+  X -> (and (>= X 48) (<= X 57)))
 
 (define negative? {i64 --> boolean}
   X ->
@@ -174,7 +174,7 @@
                    (do (keep A N X)
                        (scan A B (wrap+ I 1) (wrap+ N 1)
                                  (if Dot E (wrap+ E 1)) Dot true))))
-            ((if Dot false (= X 46)) (scan A B (wrap+ I 1) N E true Seen))
+            ((and (not Dot) (= X 46)) (scan A B (wrap+ I 1) N E true Seen))
             (true
                (let K (power B I)
                  (cond ((if Seen (= K (i64.of-halves 2147483648 0)) true)
@@ -222,7 +222,7 @@
          P (wrap+ D (shl N 3))
          Next (wrap+ P 8)
          X (sys.word P)
-      (if (if (= X 5) (or (= (bit-and V 1) 1) (nonzero Next (wrap- End Next))) (> X 5))
+      (if (or (> X 5) (and (= X 5) (or (= (bit-and V 1) 1) (nonzero Next (wrap- End Next)))))
           (wrap+ V 1)
           V)))
 

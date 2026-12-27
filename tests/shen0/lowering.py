@@ -45,6 +45,7 @@ def run():
         span_argument(root)
         adjustments(root)
         conditions(root)
+        nested_tests(root)
         effects(root)
         pressure(root)
         stack_slots(root)
@@ -181,6 +182,49 @@ def conditions(root):
         negative.write_text(source.read_text().replace("(not (behind? N))", "(not (> (below N) 200))"))
         host(NEW, *args, negative, image)
         assert image.read_bytes() == reference, target
+
+
+def nested_tests(root):
+    # A branch finds the comparison at the end of a do, and one passed to
+    # an inlined function that only branches on it. Both programs are the
+    # ones with the branch written out, and arguments still run in order.
+    source = root / "nested.shen"
+    stored = "(if (do (put-byte B I 42) (= I Stop)) 7 (fill B (wrap+ I 1) Stop))"
+    passed = "(step (mark 1) (= (mark 2) N))"
+    step = """(define step {i32 --> boolean --> i32}
+  X B -> (if B (wrap+ X (mark 3)) (wrap- X (mark 4))))
+"""
+    source.write_text(f"""(static log (digits : i32 0))
+(define mark {{i32 --> i32}}
+  D -> (do (log.digits-> (wrap+ (wrap* (log.digits) 10) D)) D))
+{step}(define fill {{(span u8) --> usize --> usize --> i32}}
+  B I Stop ->
+    (if (< I (length B))
+        {stored}
+        0))
+(define main {{i32 --> i32}}
+  N -> (let B (stack-bytes 8)
+            X {passed}
+         (if (and (= (fill B 0 5) 7) (= (at B 0) 42) (= (at B 5) 42)
+                  (= (fill B 0 9) 0) (= (at B 7) 42) (= X (if (= N 2) 4 -3)))
+             (log.digits)
+             1)))
+""")
+    direct = root / "direct.shen"
+    direct.write_text(source.read_text().replace(step, "")
+                      .replace(stored, "(do (put-byte B I 42) (if (= I Stop) 7 (fill B (wrap+ I 1) Stop)))")
+                      .replace(passed, "(let X (mark 1) (if (= (mark 2) N) (wrap+ X (mark 3)) (wrap- X (mark 4))))"))
+    for target in TARGETS:
+        image = root / "nested"
+        args = (["macos.shen"] if target == "macos-arm64" else ["compile.shen", target])
+        host(NEW, *args, source, image)
+        nested = image.read_bytes()
+        if target == NATIVE:
+            exe = launch(root, "nested-run", nested)
+            execute(exe, 124)
+            execute(exe, 123, "extra")
+        host(NEW, *args, direct, image)
+        assert image.read_bytes() == nested, target
 
 
 def adjustments(root):

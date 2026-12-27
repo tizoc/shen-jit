@@ -1639,7 +1639,8 @@ a local, as `lower-binding` does.
 | macOS ARM64 | 436 → 372 | 79,464 → 79,147 |
 | Linux x86-64 | 435 → 372 | 112,231 → 111,778 |
 
-35 are still made and tested at once on each target. Not looked into.
+35 are still made and tested at once on each target. The next section
+looks into them.
 
 No time changed. Compiling the runtime and loading Datalog, SMT,
 `http/server` and Git took within 0.4% of the previous build's cycles on
@@ -1651,3 +1652,40 @@ collector's callback for files with 0 to learn whether they could call
 the C library, which test drivers without libc cannot. They now ask
 `io.available?`, for three more instructions in all on ARM64, seven
 without the rule, and none on x86-64.
+
+### The 35 that were left (2026-12-27)
+
+They are the same sites on ARM64 and x86-64: 14 arguments of inlined
+functions, nine conditionals that give a boolean, six bindings that
+compute a value, two locals used once, two sequences that end in a
+comparison and two float comparisons. Two rules and three edits leave 16:
+
+- `site-bind` in `inline.shen` puts a boolean argument straight into a
+  body that only branches on it. It is the last argument, so the order of
+  evaluation stays.
+- `edges-to` discards the start of a sequence and branches on its end.
+- Three tests in `decimal.shen0` say `and` and `or` where they had
+  `if` with `false` or another test in an arm.
+
+| Runtime | Booleans made | Instructions |
+| --- | --- | --- |
+| macOS ARM64 | 372 → 347 | 79,150 → 79,068 |
+| Linux x86-64 | 372 → 347 | 111,778 → 111,655 |
+
+Compiling the runtime and loading the four libraries took the same cycles
+on the M3 Max.
+
+The first form of the sequence rule went past the case in
+`lower-sequence` for a byte store in a leaf loop, and such a store in a
+loop's test then saved and reloaded the buffer and the index each turn.
+The runtime has no such loop, so its counts did not show it. The case is
+now in `discard-result`, which both use.
+
+Left out:
+
+- Writing out `Same` in `install.shen0` and `Read` in `scalar.shen0`,
+  which would leave 14: 13 instructions on ARM64 for two clear names.
+- Writing out a binding in `io.write-byte`: one boolean fewer, but six
+  more instructions on ARM64 and 22 on x86-64.
+- Rules for bindings that compute a value, for the other conditionals and
+  for float comparisons: more code for the compiler, and no time to gain.

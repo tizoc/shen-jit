@@ -234,6 +234,10 @@
 \\ Rename before binding to avoid capturing any later actual. Shadowing
 \\ within the body is preserved by the same renaming.
 (define site-bind
+  \\ The last argument runs just before the body, so a body that only
+  \\ branches on it can take its place as the test.
+  [X] [[boolean E]] [branch [local boolean X] A B] ->
+    [branch E A B] where (= (occurrences X [A B]) 0)
   [] [] Body -> Body
   [[]] [[i32 [literal 0]]] Body -> Body
   \\ Substitute a scalar literal only if every occurrence of the
