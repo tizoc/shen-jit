@@ -1,5 +1,6 @@
 (namespace binary
-  (export byte-data copy fits? load-field piece range? read str string transfer width write xxh64)
+  (export byte-data copy fits? from-string load-field new piece range? read str string transfer width write
+          xxh64)
   (import data heap (inventory prim) io message numbers objects pointer primitives runtime
           (storage state) (value vm type tag) xxhash))
 
@@ -293,19 +294,20 @@
              (wide-error VM Bits)
            true (shl Bits 2)))
 
+(define new {(handle state) --> value --> value}
+  VM N -> (if (data.length? N) (objects.new VM #type.bytes (shr N 2))
+              (message.message VM (bytes "shen-jit.bytes: ") N (bytes " is not a valid length"))))
+
+(define from-string {(handle state) --> value --> value}
+  VM S -> (if (primitives.is? S #type.string) (substring VM #type.bytes 0 (data.size S))
+              (message.message VM (bytes "shen-jit.string->bytes: ") S (bytes " is not a string"))))
+
 (define byte-data {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (let C (primitives.arg VM 2)
          I (shr B 2)
          N (width Id)
-      (cases (= Id #prim.bytes)
-               (if (data.length? A) (objects.new VM #type.bytes (shr A 2))
-                   (message.message VM (bytes "shen-jit.bytes: ") A (bytes " is not a valid length")))
-             (= Id #prim.bytesp) (primitives.bool (primitives.is? A #type.bytes))
-             (= Id #prim.string-bytes)
-               (if (primitives.is? A #type.string) (substring VM #type.bytes 0 (data.size A))
-                   (message.message VM (bytes "shen-jit.string->bytes: ") A (bytes " is not a string")))
-             (not (pointer.memory? A))
+      (cases (not (pointer.memory? A))
                (message.message VM (bytes "bytes: ") A (bytes " is not a byte buffer"))
              (= Id #prim.bytes-length) (shl (pointer.size A) 2)
              (= Id #prim.bytes-string)

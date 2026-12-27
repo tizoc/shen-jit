@@ -1,5 +1,6 @@
 (namespace numbers
-  (export box digits equal? invalid invoke number? parse popcount str value write)
+  (export bits box decimal digits divide equal? integer? invalid math number? parse popcount sqrt str to-float
+          truncate value write)
   (import binary data heap (inventory prim) message objects primitives runtime (storage state)
           (value type)))
 
@@ -216,17 +217,10 @@
                                  (= Id #prim.mul) (fl* X Y)
                                  true (fl/ X Y))))))
 
-(define invoke {(handle state) --> usize --> value --> value --> value}
-  VM Id A B ->
-    (cases (<= Id #prim.ge) (math VM Id A B)
-           (= Id #prim.decimal) (decimal VM A B)
-           (= Id #prim.integerp) (primitives.bool (integer? A))
-           (= Id #prim.float) (if (value.fix? A) (box VM (value A))
-                                  (if (number? A) A
-                                      (message.message VM (bytes "") A (bytes " is not a number"))))
-           (= Id #prim.sqrt) (if (number? A) (sqrt VM A)
-                                 (message.message VM (bytes "") A (bytes " is not a number")))
-           true (fix-op VM Id A B)))
+(define to-float {(handle state) --> value --> value}
+  VM X -> (cases (value.fix? X) (box VM (value X))
+                 (number? X) X
+                 true (message.message VM (bytes "") X (bytes " is not a number"))))
 
 \\ Order is -1, 0 or 1. Unordered comparisons return 2.
 \\ Shifting away the sign maps both infinities to 0xffe0000000000000.
@@ -324,11 +318,9 @@
                              Tagged (shl N 2)
                           (if (= (shr Bits 63) 0) Tagged (wrap- (usize.of 0) Tagged)))))))
 
-(define fix-op {(handle state) --> usize --> value --> value --> value}
+(define divide {(handle state) --> usize --> value --> value --> value}
   VM Op X Y ->
-    (cases (<= Op #prim.ctz) (bits VM Op X Y)
-           (= Op #prim.truncate) (truncate VM X)
-           (not (value.fix? X)) (message.message VM (bytes "") X (bytes " is not an integer"))
+    (cases (not (value.fix? X)) (message.message VM (bytes "") X (bytes " is not an integer"))
            (not (value.fix? Y)) (message.message VM (bytes "") Y (bytes " is not an integer"))
            (= Y 0) (runtime.error VM (bytes "division by zero"))
            (= Op #prim.remainder)
@@ -338,7 +330,8 @@
                (primitives.fix-result VM Q))))
 
 (define sqrt {(handle state) --> value --> value}
-  VM X -> (box VM (vm.sqrt (value X))))
+  VM X -> (if (number? X) (box VM (vm.sqrt (value X)))
+              (message.message VM (bytes "") X (bytes " is not a number"))))
 
 (namespace words
   (export invoke)

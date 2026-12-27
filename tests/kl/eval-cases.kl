@@ -940,6 +940,10 @@ has them."
 (error "shen-jit.bytes: " (shen-jit.bytes -1))
 (error "shen-jit.bytes: " (shen-jit.bytes a))
 (error "shen-jit.bytes: " (shen-jit.bytes 1.5))
+(error "shen-jit.bytes: -1 is not a valid length" (shen-jit.bytes -1))
+(error "shen-jit.bytes: a is not a valid length" (shen-jit.bytes a))
+(error "shen-jit.string->bytes: 1 is not a string" (shen-jit.string->bytes 1))
+(error "shen-jit.string->bytes: #<bytes> is not a string" (shen-jit.string->bytes (shen-jit.bytes 1)))
 (value "#<bytes>" (str (shen-jit.bytes 3)))
 "New buffers are zero, also a large one, whose block may be used again."
 (value 0 (t.u8 (shen-jit.bytes 3) 2))
@@ -1209,6 +1213,20 @@ and as a test: a negative one is past every other, and one that is not an intege
 (error "bit operation: " (shen-jit.clz 1.5))
 (error "bit operation: " (shen-jit.ctz a))
 (error "bit operation: " (shen-jit.bswap32 a))
+"Each of these checks its own arguments."
+(error "a is not a number" (shen-jit.float a))
+(error "a is not a number" (shen-jit.sqrt a))
+(error "a is not a number" (shen-jit.truncate a))
+(value (false 1.5) (cons (shen-jit.fixnum? (shen-jit.float 3)) (cons (shen-jit.float 1.5) ())))
+(value (false 1.5) (cons (shen-jit.fixnum? (shen-jit.sqrt 9)) (cons (shen-jit.sqrt 2.25) ())))
+(value (-3 -1 -1 3) (cons (shen-jit.quotient -7 2) (cons (shen-jit.remainder -7 2) (cons (shen-jit.quotient 7 -5) (cons (shen-jit.quotient -7 -2) ())))))
+(error "a is not an integer" (shen-jit.quotient a 1))
+(error "a is not an integer" (shen-jit.quotient 1 a))
+(error "1.5 is not an integer" (shen-jit.remainder 1.5 1))
+(error "division by zero" (shen-jit.quotient 1 0))
+(error "division by zero" (shen-jit.remainder 1 0))
+(error "integer overflow" (shen-jit.quotient -2305843009213693952 -1))
+(value 0 (shen-jit.remainder -2305843009213693952 -1))
 
 "Prolog variables are immediate values."
 (value true (shen-jit.pvar? (shen-jit.pvar 5)))

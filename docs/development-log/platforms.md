@@ -1875,3 +1875,40 @@ by 0, 11, 22, 37 and 50 bytes, loading Datalog, SMT, `http/server` and Git
 took 0 to 0.4% less CPU time over the five and compiling the runtime 0.4%
 less, but from 1.0% less to 0.6% more in single builds. The M3 Max took the
 same.
+
+### Numbers and new buffers straight from the jump table (2026-12-27)
+
+The table of primitives sent every operation on numbers to one function,
+which chose again, for some twice. `shen-jit.bytes`, `shen-jit.bytes?` and
+`shen-jit.string->bytes` went to the function that reads and writes buffers,
+though none of them does. The table now names the function for each, and each
+checks its own arguments. The three files have 3 fewer lines. The runtime
+has 8 fewer instructions on arm64, 28 on Linux x86-64 and 30 on Windows.
+
+In ns, the mean over five code offsets of the median of three runs, against
+the build before:
+
+| Primitive | M3 Max, macOS arm64 | Ryzen 5 5600X, Linux in a virtual machine |
+| --- | --- | --- |
+| `(shen-jit.quotient 123 7)` | 10.7 → 7.9 | 12.4 → 9.9 |
+| `(shen-jit.rotate32 123 3)` | 11.6 → 8.4 | 14.4 → 11.1 |
+| `(shen-jit.truncate 1.25)` | 11.8 → 8.7 | 15.4 → 11.7 |
+| `(shen-jit.sqrt 1.25)` | 12.5 → 10.7 | 17.4 → 15.5 |
+| `(integer? foo)` | 7.2 → 5.9 | 10.3 → 8.6 |
+| `(shen-jit.string->bytes "abcdefgh")` | 23.2 → 21.1 | 27.9 → 26.2 |
+| `(shen-jit.bytes 8)` | 19.2 → 16.9 | 24.9 → 22.9 |
+| `(buffer.new 16)` | 22.9 → 21.8 | 30.7 → 28.7 |
+
+The other primitives took the same, and so did loading Datalog, SMT,
+`http/server`, Git and regex. For 66 values and every pair of them, the 34
+primitives tried gave the results and the messages they gave before, inline
+or not, and those of the C runtime.
+
+Left out:
+
+- The checks of `shen-jit.float`, `shen-jit.sqrt` and the constructors in the
+  callback itself. It took 0.3 ns more to reach `errno`, `bytes->string` and
+  others on the M3 Max.
+- `shen-jit.truncate` of an integer inline, 8.7 → 0.6 ns for 8 instructions on
+  arm64. No call in the libraries or the port was found to pass it one. It
+  takes 5.5 now.
