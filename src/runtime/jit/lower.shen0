@@ -571,18 +571,23 @@
           (store E (vm.load P 1) #r.r0)
           true)))
 
+\\ An arity is beside the function. Other values and symbols without
+\\ one give -1.
 (define function {(handle build) --> usize --> boolean}
   E P ->
-    (let R (source E #r.r0 (vm.load P 4))
+    (let Arity (= (vm.load P 2) #prim.arity)
+         R (source E #r.r0 (vm.load P 4))
          Wrong (allocate.mask-miss E R 7 #tag.symbol)
          _ (emit.load E #r.r1 R (wrap- (shl #sym.cell 3) #tag.symbol))
          _ (emit.and-bits E #r.r1 #r.r1 #storage.sym-cell-mask)
          _ (emit.shift-left E #r.r1 #r.r1 4)
          _ (emit.imm E #r.r0 (storage.base (build.vm E) #space.cells))
          _ (emit.add E #r.r0 #r.r0 #r.r1)
-         _ (emit.load E #r.r0 #r.r0 0)
-         Missing (allocate.miss E 7 #tag.proc)
-      (do (decode.queue E #decode.slow.primitive P Wrong Missing 0 0 0)
+         _ (emit.load E #r.r0 #r.r0 (if Arity 8 0))
+      (do (if Arity
+              (let Known (emit.ne-imm E #r.r0 #value.vm.cleared)
+                (do (here E Wrong) (emit.imm E #r.r0 (value.fix -1)) (here E Known)))
+              (decode.queue E #decode.slow.primitive P Wrong (allocate.miss E 7 #tag.proc) 0 0 0))
           (store E (vm.load P 1) #r.r0)
           true)))
 
@@ -672,7 +677,7 @@
                  (do (decode.queue E #decode.slow.primitive P Other Bad 0 0 0)
                      (store E (vm.load P 1) #r.r0)
                      true))
-             (= Prim #prim.function) (function E P)
+             (or (= Prim #prim.function) (= Prim #prim.arity)) (function E P)
              (= Prim #prim.hash) (hash E P)
              (and (>= Prim #prim.bswap32) (<= Prim #prim.ctz)) (bits E P Prim)
              (= Prim #prim.quietp) (quiet-test E P)

@@ -1126,6 +1126,19 @@ slowdown. Keep the default alignment.
 
 ## Prolog and byte-buffer primitives
 
+- **`shen-jit.arity` inline** (2026-12-27, Apple M3 Max, macOS arm64, and a Ryzen 5 5600X, Linux in a virtual
+  machine, against the build before). A name's arity is the word after its function, which
+  `shen-jit.function` already read in place, so both share that code. A name with no arity and a value that is
+  no name give -1 there too. The cell is read each time, so an arity recorded later is seen. The mean over
+  five code offsets of the median of three runs, in ns:
+
+  | | M3 Max | Ryzen |
+  | --- | --- | --- |
+  | `(arity F)` | 11.8 → 0.8 | 15.6 → 1.1 |
+  | `(fn F)` | 18.3 → 7.7 | 23.5 → 9.8 |
+
+  Loading libraries does not show it. The runtime has 27 more instructions on arm64 and 37 on x86-64.
+
 - **`shen-jit.s32!` inline** (2026-12-27, Apple M3 Max, macOS arm64, and a Ryzen 5 5600X, Linux in a virtual
   machine, against the build before). Every other store of an integer was inline, and typed code's own signed
   store too. It takes the path of the unsigned stores: adding 2^31 to a copy of the value moves the signed

@@ -247,8 +247,8 @@ raises an error if invoked directly. Additional primitives are listed below.
   The port's file reading uses it.
 - `shen-jit.append`: arity 2, the port's `append` for a non-empty first list.
 - `shen-jit.arity?` and `shen-jit.inlined?`: arity 2, the tests in the rules below.
-- `shen-jit.arity` (arity 1) and `shen-jit.set-arity` (2): a name's arity, or -1, and
-  recording it, which only the builder may do. Arities are kept beside function cells,
+- `shen-jit.arity` (arity 1) and `shen-jit.set-arity` (2): a name's arity, or -1, read
+  inline, and recording it, which only the builder may do. Arities are kept beside function cells,
   outside the heap; the port's `arity` reads them.
 - `shen-jit.function` (arity 1): the procedure a name has now, read inline, or an error
   for a name with none. A primitive's is a definition made from a code object at
