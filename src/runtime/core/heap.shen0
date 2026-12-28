@@ -415,7 +415,7 @@
   VM -> (do (locals VM 0)
             (boxes VM 0)
             (scan VM (storage.base VM #space.tracks) 0 (storage.used VM #space.tracks))
-            (scan VM (storage.base VM #space.stack) 0 (state.top VM))
+            (scan VM (storage.base VM #space.stack) 0 (storage.stack-index VM (state.top VM)))
             (scan VM (storage.base VM #space.globals) 1 (globals VM))
             (scan VM (storage.base VM #space.roots) 0 (storage.used VM #space.roots))
             (scan VM (state.args VM) 0 (state.nargs VM))
@@ -602,9 +602,9 @@
   VM -> (storage.address VM #space.large (storage.used VM #space.large)))
 
 (define clear-stack {(handle state) --> i32}
-  VM -> (let Top (state.top VM)
+  VM -> (let Top (storage.stack-index VM (state.top VM))
              Mark (minimum (storage.used VM #space.stack)
-                           (wrap+ (state.fp VM) (state.max-frame VM)))
+                           (wrap+ (storage.stack-index VM (state.raw-fp VM)) (state.max-frame VM)))
              Next (if (> Mark Top) Mark Top)
              Stack (storage.base VM #space.stack)
              High (state.high VM)
@@ -746,8 +746,7 @@
     (and (if-guarded (and (storage.ensure VM (state.other VM) (state.capacity VM))
                            (symbols.prepare VM))
                       (symbols.prepare VM))
-         (do (clear-frames (storage.base VM #space.stack)
-                           (storage.address VM #space.stack (state.fp VM)))
+         (do (clear-frames (storage.base VM #space.stack) (state.raw-fp VM))
              (evacuate VM)
              (if-guarded (guarded-reset VM Need) (reset VM Need)))))
 

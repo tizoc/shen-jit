@@ -54,7 +54,7 @@
 (define apply {(handle state) --> value --> value --> value}
   VM X Args ->
     (let F (if (= (value.tag X) #tag.symbol) (function VM X) X)
-         Frame (storage.address VM #space.stack (state.top VM))
+         Frame (state.top VM)
       (if (= (value.tag F) #tag.proc) (apply-list VM Frame F Args Args 0)
           (if (= (value.tag X) #tag.symbol) (message.message VM (bytes "undefined function ") X (bytes ""))
               (message.message VM (bytes "") X (bytes " is not a function"))))))
@@ -123,6 +123,7 @@
 
 \\ Dispatch in the callback's frame. Keep the arguments rooted in the VM
 \\ until the handler returns, including when it reports an error.
+\\ Every primitive pays for its frame, so write runtime.note out.
 (define primitive {usize --> usize --> value}
   Address Request ->
     (let VM (state.make Address)
@@ -133,7 +134,10 @@
                _ (runtime.note VM (if Stack 2 Frame))
             (helper VM Id (if Stack Frame (storage.word (arg VM 0)))
                     (storage.word (arg VM 1))))
-          (let _ (runtime.note VM Frame)
+          (let FP (state.raw-fp VM)
+               Top (heap.after FP Frame)
+               _ (state.top-> VM Top)
+               _ (when (> Top (state.high VM)) (storage.mark VM Top))
                _ (state.nargs-> VM (bit-and (shr Request #runtime.request-bits) #runtime.request-mask))
                Args (state.args VM)
                A (vm.load Args 0)

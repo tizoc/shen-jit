@@ -577,8 +577,7 @@
 \\ Check the limits inside the null handler for that reason.
 (define nested {(handle state) --> value --> usize --> usize --> usize}
   VM F N Args ->
-    (let Top (state.top VM)
-         Frame (storage.address VM #space.stack Top)
+    (let Frame (state.top VM)
          Limit (state.c-limit VM)
       (cases (not (= (value.tag F) #tag.proc))
                (message.message VM (bytes "") F (bytes " is not a function"))

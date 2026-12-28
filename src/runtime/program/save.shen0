@@ -218,8 +218,8 @@
   VM N ->
     (do (track.end VM)
         (storage.state.nargs-> VM 0)
-        (storage.state.top-> VM 0)
-        (storage.state.fp-> VM 0)
+        (storage.state.raw-fp-> VM (storage.base VM #space.stack))
+        (runtime.note VM 0)
         (storage.publish VM #space.roots N)
         (storage.fill (storage.state.base VM) #storage.state.exception #storage.state.dead #vm.nil)
         (heap.collect VM 0)))

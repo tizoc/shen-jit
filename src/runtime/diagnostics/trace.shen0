@@ -277,7 +277,7 @@
   VM P Capture ->
     (let Shared (> (isolates.group-of VM) 0)
       (with-lock VM Shared
-        (walk VM (state.fp VM) (sites.get VM (state.site VM)) P 0 Capture))))
+        (walk VM (storage.stack-index VM (state.raw-fp VM)) (sites.get VM (state.site VM)) P 0 Capture))))
 
 \\ No site pointer or program lock crosses the private allocation.
 (define collect {(handle state) --> boolean --> value}
@@ -395,7 +395,7 @@
 (define invoke {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
     (cases (= Id #prim.mark-toplevel)
-             (do (state.floor-> VM (wrap+ (state.fp VM) 1))
+             (do (state.floor-> VM (wrap+ (storage.stack-index VM (state.raw-fp VM)) 1))
                  (state.trace-> VM #vm.nil)
                  (if-embedded #vm.false (interrupt.catch VM)))
            (and (>= Id #prim.track) (<= Id #prim.track-exit))
@@ -544,7 +544,7 @@
          N (storage.used VM #space.handlers)
       (if (and (> (tracking.base T) 0) (> N 0)
                (= (shr (vm.load (storage.base VM #space.handlers) (wrap- N 2)) 1)
-                  (state.fp VM))
+                  (storage.stack-index VM (state.raw-fp VM)))
                (= (vm.load (state.raw-fp VM) 1) (tracking.wrapper T)))
           (do (trace.through VM (wrap- N 2)) (tracking.body T))
           (runtime.error VM (bytes "missing tracking target")))))

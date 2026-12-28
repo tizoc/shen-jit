@@ -13,7 +13,8 @@ All notable changes to this project are documented in this file. The format is b
   of the time or less, as it no longer calls the runtime.
 - `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.
 - `shen-jit.quotient` and `shen-jit.remainder`, `integer?` of a value that is not an integer, and making a
-  byte buffer take 5 to 28% less time.
+  byte buffer take about 10 to 35% less time.
+- Every other primitive that calls the runtime takes about a nanosecond less a call.
 
 ## [0.23] - 2026-12-26
 

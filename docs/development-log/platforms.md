@@ -1970,3 +1970,42 @@ wait for it.
 `write-byte` still calls `fputc`. C writes out its own streams if a host exits
 without closing the runtime, and a buffer here would be lost. It takes 675 ms
 for 30,000,000 bytes on the M3 Max, and 526 in the C runtime.
+
+### A primitive's frame published as addresses (2026-12-28)
+
+Every primitive that compiled code does not run inline first publishes its
+frame, for the collector and backtraces. That turned the frame pointer into an
+index and stored it, worked out the top of the frame as another index, and then
+its address, to compare with the highest one used. The cheapest primitive took
+101 instructions, 30 more than in the C runtime, and most of the 30 were there.
+
+The top is an address now, and the index of the frame, which only repeated the
+frame pointer, is gone. The collector and backtraces work out the indices when
+they need them. The dispatcher does this itself and no longer calls
+`runtime.note`. The cheapest primitive takes 82 instructions. The runtime has
+18 more on arm64 and 23 on x86-64.
+
+In ns, the mean over five code offsets of the median of three runs, against
+the build before:
+
+| Primitive | M3 Max, macOS arm64 | Ryzen 5 5600X, Linux in a virtual machine |
+| --- | --- | --- |
+| `(shen-jit.errno)` | 4.5 → 3.5 | 6.8 → 5.8 |
+| `(integer? foo)` | 5.9 → 4.8 | 8.6 → 7.8 |
+| `(shen-jit.quotient 123 7)` | 7.9 → 6.8 | 9.7 → 8.8 |
+| `(shen-jit.bytes->string B 0 1)` | 8.8 → 7.7 | 14.4 → 12.9 |
+| `(shen-jit.sqrt 1.25)` | 10.7 → 9.6 | 15.5 → 14.6 |
+| `(shen-jit.arity? map 2)` | 12.2 → 10.0 | 16.5 → 15.4 |
+| `(shen-jit.bytes 8)` | 16.8 → 15.9 | 22.5 → 22.1 |
+
+`arity?`, `sealed?` and `printer` gain twice as much as the others on the M3
+Max, with the same 19 instructions fewer. The cause is not known. Primitives
+that run inline took the same. On the M3 Max, summing 30,000,000 bytes with
+`read-byte` went from 231 to 197 ms, and reading the made-up database above
+from 346 to 315. The kernel's tests, THORN and installing the standard library
+took the same or up to 0.7% less.
+
+Changing the index to an address without writing `runtime.note` out gave a
+quarter of the gain: 0.26 ns on the M3 Max. Of what the cheapest primitive
+still takes over C, 11 instructions, no part stands out. `quotient` takes
+about 2.4 ns more than in C, partly in checks of its own.

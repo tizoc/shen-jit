@@ -31,8 +31,8 @@
   (import data emit foreign heap isolates jit message objects outgoing profile sites
           (storage state space) stubs trace (value vm tag code exc) worker))
 
-\\ Native execution owns one adapter frame. FP and HP are addresses
-\\ while running. Collector boundaries use word indices from stack base.
+\\ Native execution owns one adapter frame. FP, HP and the published
+\\ top of the stack are addresses. Handlers keep FP as a word index.
 (enum helper
   (push 256) boolean bad-call resolve stack interrupt inline-guard equality-limit
   not-number not-integer too-big overflow divide shift fit double raw-memory)
@@ -43,13 +43,10 @@
 
 (define note {(handle state) --> usize --> i32}
   VM Size ->
-    (let Stack (storage.base VM #space.stack)
-         FP (shr (wrap- (state.raw-fp VM) Stack) 3)
-         Top (wrap+ FP Size)
-         End (heap.after Stack Top)
-      (do (state.fp-> VM FP)
-          (state.top-> VM Top)
-          (when (> End (state.high VM)) (storage.mark VM End)))))
+    (let FP (state.raw-fp VM)
+         Top (heap.after FP Size)
+      (do (state.top-> VM Top)
+          (when (> Top (state.high VM)) (storage.mark VM Top)))))
 
 (define window {(handle state) --> i32}
   VM -> (do (state.site-> VM 0)
@@ -148,6 +145,8 @@
          (storage.ensure VM #space.arguments #rt-arguments)
          (do (state.stack-max-> VM Words)
              (state.stack-end-> VM (storage.address VM #space.stack Words))
+             (state.raw-fp-> VM (storage.base VM #space.stack))
+             (note VM 0)
              (storage.mark VM (storage.address VM #space.stack #jit.leaf))
              (state.max-frame-> VM #jit.leaf)
              (state.args-> VM (storage.base VM #space.arguments))
@@ -169,7 +168,7 @@
          End (wrap+ I 2)
       (if (storage.ensure VM #space.handlers End)
           (let H (storage.address VM #space.handlers I)
-            (do (vm.store H 0 (bit-or (shl (state.fp VM) 1) Quiet))
+            (do (vm.store H 0 (bit-or (shl (storage.stack-index VM (state.raw-fp VM)) 1) Quiet))
                 (vm.store H 1 Catch)
                 (storage.publish VM #space.handlers End)
                 #vm.nil))
