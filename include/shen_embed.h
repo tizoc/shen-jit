@@ -9,7 +9,9 @@ extern "C" {
 
 /* Version 1 has one live instance per loaded library. Serialize all
    access on its owner thread, the one that opened it, including close.
-   Open measures that thread's stack: allow at least 1 MiB. */
+   Open measures that thread's stack: allow at least 1 MiB.
+   Shen writes its files without C's stream lock, so no other thread may
+   call fflush(NULL) or exit while Shen code runs. */
 #define SHEN_EMBED_VERSION 1
 typedef struct shen_runtime shen_runtime;
 typedef struct {

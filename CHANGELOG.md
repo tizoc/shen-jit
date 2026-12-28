@@ -10,7 +10,10 @@ All notable changes to this project are documented in this file. The format is b
 - `shen-jit.bytes?` compiles to a test of the value's header, as `string?` does, and no longer calls the runtime.
 - `=` is faster on byte buffers, and on vectors, tuples and lists with lists, strings, floats, buffers or other
   vectors in them, often by half or more.
-- `read-byte` from a file takes about a third of the time on macOS, and about a fifth less on Linux.
+- `read-byte` from a file takes a tenth of the time or less, as compiled code takes the byte from a buffer itself.
+- `write-byte` to a file takes less than half the time on macOS, and about the same on Linux, as it no longer
+  locks the file. A program that embeds Shen must not call `fflush(NULL)` or `exit` from another thread while
+  Shen code runs.
 - Storing a signed 32-bit integer in a buffer, with `shen-jit.s32!` or `buffer.s32-le->`, takes about a third
   of the time or less, as it no longer calls the runtime.
 - `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.

@@ -86,6 +86,7 @@
       (same? Name (bytes "readc#0;") 0) (ffi.symbol H (bytes "_readc#0;"))
       (same? Name (bytes "lseekc#0;") 0) (ffi.symbol H (bytes "_lseeki64c#0;"))
       (same? Name (bytes "fdopenc#0;") 0) (ffi.symbol H (bytes "_fdopenc#0;"))
+      (same? Name (bytes "putc_unlockedc#0;") 0) (ffi.symbol H (bytes "_fputc_nolockc#0;"))
       (same? Name (bytes "fseekc#0;") 0) (ffi.symbol H (bytes "_fseeki64c#0;"))
       (same? Name (bytes "ftellc#0;") 0) (ffi.symbol H (bytes "_ftelli64c#0;"))
       (same? Name (bytes "chmodc#0;") 0) (ffi.callback (fn mode))

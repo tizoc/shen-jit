@@ -334,7 +334,10 @@ reserve: on a smaller stack every call raises. Allow at least 1 MiB. On a
 fiber the bounds are unknown, so give it as much stack as the process's own
 limit, or 8 MiB on Windows. A second open or a close during entry returns
 `SHEN_BUSY`. The library uses the host's standard streams and leaves its
-signal dispositions in place. Use trusted code and images. File I/O remains
+signal dispositions in place. While Shen code runs, don't call `fflush(NULL)`
+or `exit` from another thread: both reach the files that Shen has open for
+output, which `write-byte` writes without a lock, and can leave wrong bytes in
+them. Flushing a stream of the host's own is safe. Use trusted code and images. File I/O remains
 available, and `SHEN_ALLOW_FOREIGN` in `flags` enables native calls. A C
 library named without a directory is looked for where the system looks, then
 beside the Shen/JIT library.

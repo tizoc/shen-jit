@@ -2010,6 +2010,21 @@ quarter of the gain: 0.26 ns on the M3 Max. Of what the cheapest primitive
 still takes over C, 11 instructions, no part stands out. `quotient` takes
 about 2.4 ns more than in C, partly in checks of its own.
 
+### `write-byte` calls `fputc` itself (2026-12-28)
+
+`write-byte` went through one more function to find `fputc`, as `read-byte`
+did for `fgetc`. It loads the address in place now, for no more instructions.
+In ms, writing 30,000,000 bytes to a file, the mean over five code offsets of
+the median of five runs:
+
+| M3 Max, macOS arm64 | Ryzen 5 5600X, Linux in a virtual machine |
+| --- | --- |
+| 650 → 633 | 463 → 436 |
+
+The byte has to be bound before the call. When it was computed inside, the
+compiler passed all seven arguments through the stack, with 14 loads and
+stores.
+
 ### Benchmark rows for bytes and nested vectors (2026-12-28)
 
 `make bench` and `make bench-legacy` had no row for `read-byte`, `write-byte`,
@@ -2067,6 +2082,37 @@ Looking up a float in a dictionary takes a third less, and a string, a pair or
 a vector up to a tenth less. That is still 1.3 to 1.8 times what the C runtime
 takes. Hashing is as fast, and buckets have the same shape. What is left is
 spread over many small functions, with no part that stands out.
+
+### Compiled code reads a byte itself, and files are written without a lock (2026-12-28)
+
+`read-byte` called the runtime for each byte. Compiled code now checks the
+stream and takes the byte from the reader's buffer, in 21 instructions, and
+calls the runtime for an empty buffer, standard input or an error.
+
+`write-byte` calls `putc_unlocked` for a file. The lock was kept earlier in
+case a host calls `fflush(NULL)` from another thread. The owner's decision is
+that this is the host's responsibility, as it is for ports in Shen/Scheme, and
+`docs/ffi.md` and `shen_embed.h` say so. Only a host can do it: a program that
+has started isolates flushes only its own files as it ends. Standard output
+and error keep the lock, as every isolate can write to them. Files are still C
+streams, so a host that exits without closing the runtime loses nothing.
+
+In ms for 30,000,000 bytes, the median of five runs:
+
+| | M3 Max, macOS arm64 | Ryzen 5 5600X, Linux in a virtual machine |
+| --- | --- | --- |
+| `read-byte` | 197 → 39 | 322 → 42 |
+| `write-byte` | 610 → 256 | 425 → 443 |
+
+`write-byte` gains nothing on Linux, since glibc already skipped the lock with
+one thread, and choosing the function costs six instructions. Choosing by the
+stream's kind and not by comparing with the standard streams was no faster.
+
+In the benchmark suite on the M3 Max, counting rows of 2 ms or more and leads
+of more than 4%, Shen/Scheme is ahead in none of 101 and the C runtime in 3 of
+103, each by less than 2 ms: `vector create (big)`, which moves with where the
+heap lies, `dict create` and `string (short) prepend long`. The kernel's tests
+and THORN took the same or up to 1% less.
 
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 

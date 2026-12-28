@@ -897,7 +897,9 @@ The [heap limit](cli.md#environment-variables) still counts every live word in f
   The sweep decides which symbols survive before sizing the replacement table. If that allocation
   fails it keeps the old table and forwards all its private names.
 - **Other weak things.** Streams nothing reaches are closed. A file opened for input has a buffer outside the heap,
-  freed with it, that only its isolate reaches, so `read-byte` takes no lock. The constant slots of dead code are reused,
+  freed with it, that only its isolate reaches, so `read-byte` takes no lock, and compiled code takes a byte from the
+  buffer itself. A file opened for output is a C stream, so that C writes out what is left if a host exits.
+  `write-byte` locks it only for standard output and error, which other threads share. The constant slots of dead code are reused,
   with a free tail excluded from scans and images. A guarded pointer nothing reaches has its value put on a list for Shen.
   That value is a root until then, so nothing has to come back
   from the dead, and what one value uses outlasts it. The list's pair takes less to-space than the pointer, which is not copied, leaves free.

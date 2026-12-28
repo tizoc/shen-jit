@@ -1,5 +1,5 @@
 (namespace io
-  (export available? close huge-pages copy exit exit-status file link one open path read-unit scratch
+  (export available? close huge-pages copy exit exit-status file link one open path reader read-unit scratch
           scratch-index service shut slurp stdio stream-kind-mask stack-margin stream-output suffix time whole
           worker-stack write-byte write-bytes)
   (import api binary entries foreign heap image interrupt isolates message
@@ -11,7 +11,7 @@
 (layout stdio words
   library fopen fclose open fputc fflush ferror fread fwrite
   memcpy memmove strlen clock gettimeofday realtime exit rb wb
-  sigaction feof strerror select read zero shut malloc free next end input)
+  sigaction feof strerror select read zero shut malloc free putc next end input)
 
 \\ A file opened for input is read through a buffer of its own. A C stream
 \\ would need its lock for each byte, as fflush(NULL) in another thread
@@ -59,6 +59,7 @@
          (link (stdio.base Table) #stdio.shut (bytes "closec#0;"))
          (link (stdio.base Table) #stdio.malloc (bytes "mallocc#0;"))
          (link (stdio.base Table) #stdio.free (bytes "freec#0;"))
+         (link (stdio.base Table) #stdio.putc (bytes "putc_unlockedc#0;"))
          (do (stdio.rb-> Table (if (or (= #outgoing.apple (usize.of 1))
                                        (= #outgoing.windows (usize.of 1))) (hex "6272") (hex "656272")))
              (stdio.wb-> Table (if (or (= #outgoing.apple (usize.of 1))
@@ -230,13 +231,17 @@
 (define byte? {value --> boolean}
   X -> (and (value.fix? X) (<= X (value.fix 255))))
 
+\\ Only its isolate uses a file's stream, so writing a byte takes no lock.
+\\ An embedding host must not flush every stream while Shen code runs.
 (define write-byte {(handle state) --> value --> value --> value}
   VM X S ->
     (let F (resource S #stream-output)
       (cases (= F 0) (message.message VM (bytes "write-byte: ") S (bytes " is not an open output stream"))
              (not (byte? X)) (message.message VM (bytes "write-byte: ") X (bytes " is not a byte"))
              (let Byte (shr X 2)
-               (< (i32.truncate-usize (ffi.call (service VM #stdio.fputc) Byte F 0 0 0 0)) 0))
+                  Table (stdio.make (storage.base VM #space.io))
+                  Put (if (or (= F (state.stdout VM)) (= F (state.stderr VM))) (stdio.fputc Table) (stdio.putc Table))
+               (< (i32.truncate-usize (ffi.call Put Byte F 0 0 0 0)) 0))
                (failed VM (bytes "write-byte: ") (foreign.errno VM))
              true X)))
 

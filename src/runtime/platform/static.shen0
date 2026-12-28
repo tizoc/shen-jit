@@ -363,6 +363,7 @@
       (same? Name (bytes "fclosec#0;") 0) (ffi.callback (fn streams.fclose))
       (same? Name (bytes "fflushc#0;") 0) (ffi.callback (fn streams.fflush))
       (same? Name (bytes "fputcc#0;") 0) (ffi.callback (fn streams.fputc))
+      (same? Name (bytes "putc_unlockedc#0;") 0) (ffi.callback (fn streams.putc))
       (same? Name (bytes "ferrorc#0;") 0) (ffi.callback (fn streams.ferror))
       (same? Name (bytes "feofc#0;") 0) (ffi.callback (fn streams.feof))
       (same? Name (bytes "freadc#0;") 0) (ffi.callback (fn streams.fread))

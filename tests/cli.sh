@@ -728,6 +728,25 @@ EOF
 awk 'BEGIN { for (i = 0; i < 2000; i++) printf "%05d", i }' > "$dir/long.txt"
 "$SHEN" eval -l "$dir/buffers.shen" -e "(rb.two \"$dir/long.txt\")" > "$dir/buffers.out" 2>&1
 check read-buffers "$dir/buffers.out" "[10000 true true]"
+# Compiled code takes a byte from the buffer itself, and leaves anything else to the runtime.
+cat > "$dir/bytes.shen" <<'EOF'
+(define by.read S -> (trap-error (read-byte S) (/. E (error-to-string E))))
+(define by.write S N N -> (close S)
+  S I N -> (do (write-byte (shen-jit.remainder I 256) S) (if (= (shen-jit.remainder I 1000) 0) (pr "pr" S) skip) (by.write S (+ I 1) N)))
+(define by.check S N N -> (by.read S)
+  S I N -> (let B (by.read S) P (if (= (shen-jit.remainder I 1000) 0) [(by.read S) (by.read S)] [112 114])
+             (if (and (= B (shen-jit.remainder I 256)) (= P [112 114])) (by.check S (+ I 1) N) [wrong I B P])))
+(define by.other File -> (let S (open File in) A (by.read S) _ (close S) Out (open "/dev/null" out) R [A (by.read S) (by.read Out) (by.read 7) (by.read "x")] _ (close Out) R))
+EOF
+"$SHEN" eval -l "$dir/bytes.shen" -e "(by.write (open \"$dir/written.bin\" out) 0 20000)" \
+    -e "(let S (open \"$dir/written.bin\" in) R (by.check S 0 20000) _ (close S) [end R])" > "$dir/bytes.out" 2>&1
+check write-then-read-bytes "$dir/bytes.out" "[end -1]"
+if [ "$posix" = yes ]; then
+    "$SHEN" eval -l "$dir/bytes.shen" -e "(output \"~S~%\" (by.other \"$dir/three.txt\"))" > "$dir/bytes.out" 2>&1
+    refused="is not an open input stream\""
+    contains read-byte-refused "$dir/bytes.out" \
+        "[97 \"read-byte: #<stream> $refused \"read-byte: #<stream> $refused \"read-byte: 7 $refused \"read-byte: \"x\" $refused]"
+fi
 if [ "$posix" = yes ]; then
     mkfifo "$dir/slow"
     (printf a; sleep 1; printf b) > "$dir/slow" &

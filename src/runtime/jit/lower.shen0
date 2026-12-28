@@ -3,8 +3,8 @@
           operand point register reload reload-slots request self? slow slow-prims? source spill
           store store-operand throw victim vm)
   (import allocate arithmetic bindings (decode build) dict (emit r machine) encoder heap
-          interrupt (inventory op prim) isolates jit liveness objects patch primitives runtime scalar
-          sites (storage state space) text (value type tag code sym clo exc) xxhash))
+          (image stream-kind) interrupt (inventory op prim) (io reader) isolates jit liveness objects patch primitives runtime scalar
+          sites (storage state space) text (value type tag code sym clo exc stream) xxhash))
 
 \\ Each slot lives in the guest frame. Even a permanent body reads
 \\ movable values through stable constant slots after a collection.
@@ -571,6 +571,28 @@
           (store E (vm.load P 1) #r.r0)
           true)))
 
+\\ Take a byte from the buffer of an open file. The primitive refills
+\\ it, and handles any other argument.
+(define byte {(handle build) --> usize --> boolean}
+  E P ->
+    (let _ (operand E #r.r0 (vm.load P 4))
+         Other (allocate.miss E 7 #tag.object)
+         Wrong (allocate.header E #r.r0 #type.stream)
+         _ (emit.load E #r.r1 #r.r0 (wrap- (shl #stream.flags 3) #tag.object))
+         Shut (emit.ne-imm E #r.r1 (bit-or (usize.of #stream-kind.file) #image.stream-open))
+         _ (emit.load E #r.r2 #r.r0 (wrap- (shl #stream.handle 3) #tag.object))
+         _ (emit.load E #r.r1 #r.r2 (shl #reader.next 3))
+         _ (emit.load E #r.r3 #r.r2 (shl #reader.end 3))
+         Empty (emit.eq E #r.r1 #r.r3)
+         _ (emit.add E #r.r0 #r.r2 #r.r1)
+         _ (encoder.op E #machine.load-byte #r.r0 #r.r0 (shl #reader.data 3))
+         _ (emit.offset E #r.r1 #r.r1 1)
+         _ (emit.store E #r.r2 (shl #reader.next 3) #r.r1)
+         _ (emit.shift-left E #r.r0 #r.r0 2)
+      (do (decode.queue E #decode.slow.primitive P Other Wrong Shut Empty 0)
+          (store E (vm.load P 1) #r.r0)
+          true)))
+
 \\ An arity is beside the function. Other values and symbols without
 \\ one give -1.
 (define function {(handle build) --> usize --> boolean}
@@ -679,6 +701,7 @@
                      true))
              (or (= Prim #prim.function) (= Prim #prim.arity)) (function E P)
              (= Prim #prim.hash) (hash E P)
+             (= Prim #prim.read-byte) (byte E P)
              (and (>= Prim #prim.bswap32) (<= Prim #prim.ctz)) (bits E P Prim)
              (= Prim #prim.quietp) (quiet-test E P)
              (or (= Prim #prim.raise-cond)

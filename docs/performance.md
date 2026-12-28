@@ -193,8 +193,9 @@ that the caller made once (`-m buffer`):
 
 ## Reading and writing files
 
-`read-byte` and `write-byte` call the runtime for every byte. That suits input that arrives a little at a time.
-A file is better moved whole, since compiled code reads and writes bytes in memory without a call:
+`read-byte` takes a byte of a file from a buffer without a call, so a loop over it is as fast as reading the file
+into a string and going over that. It calls the runtime for each byte of standard input, and `write-byte` calls C
+for every byte. Compiled code also reads and writes bytes in memory without a call:
 
 - **Read a file as one string.** `shen-jit.u8`, `s32`, `f64` and the other reads of [bytes](byte-operations.md)
   take a string as they take a byte buffer, so what `read-file-as-string` returns needs no copy.
@@ -219,10 +220,10 @@ of five runs, 2026-12-28:
 
 | Way | Apple M3 Max, macOS | Ryzen 5 5600X, Linux VM |
 | --- | ---: | ---: |
-| `read-byte` for each | 199 | 322 |
-| `read-file-as-string` and `shen-jit.u8` | 41 | 64 |
-| `mmap.read` and `shen-jit.u8` | 34 | 40 |
-| `write-byte` for each | 609 | 423 |
+| `read-byte` for each | 39 | 42 |
+| `read-file-as-string` and `shen-jit.u8` | 41 | 65 |
+| `mmap.read` and `shen-jit.u8` | 33 | 40 |
+| `write-byte` for each | 256 | 443 |
 | `shen-jit.u8!` and one `shen-jit.write-bytes` | 39 | 38 |
 
 ## Numbers and typed programs

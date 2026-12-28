@@ -1,5 +1,5 @@
 (namespace streams
-  (export standard flush fopen fdopen fclose fflush fputc ferror feof
+  (export standard flush fopen fdopen fclose fflush fputc putc ferror feof
           fread fwrite fseek ftell mkstemp)
   (import raw))
 
@@ -175,6 +175,9 @@
 (define fputc {usize --> usize --> usize}
   C P -> (let F (file.make P)
            (do (lock F) (unlock F (put F (bit-and C 255))))))
+
+(define putc {usize --> usize --> usize}
+  C P -> (put (file.make P) C))
 
 (define append {(handle file) --> usize --> usize --> usize}
   F Src N ->
