@@ -47,8 +47,8 @@
               fixed float flow.flow foreign.desc from ge globals gt guards handle heap.after heap.collect hp
               i32 i64 io.service isolates.builder kernel layout le limit-hp linux.syscall literal load-le
               local lt machine mapping mul natives ne next-hp nodes objects pair private props
-              published put-byte quot raw read-field ref rem report roots rotl rotr runtime.raise-root sar
-              save-word scan-large scratch second seq share shl shr size slots storage.space span stack state
+              published put-byte quot raw read-field ref rem report roots rotl rotr runtime.raise-root
+              runtime.silent sar save-word scan-large scratch second seq share shl shr size slots storage.space span stack state
               storage.address storage.base storage.contains? storage.publish storage.roots storage.state
               storage.used store sub symbols symbols.reset sys table tag tagged to tracks u8 usize value
               value.code value.ptr value.sym variant vm.load vm.store wide words work write-field])
@@ -572,7 +572,8 @@
 \\ What the walk knows by name.
 (define known-call?
   F -> (element? F [storage.base storage.address storage.used storage.publish storage.roots storage.contains?
-                    symbols.reset heap.collect heap.after runtime.raise-root ffi.call ffi.symbol]))
+                    symbols.reset heap.collect heap.after runtime.raise-root runtime.silent ffi.call
+                    ffi.symbol]))
 
 (define all?
   _ [] -> true
@@ -1048,6 +1049,7 @@
          S* (collected S)
       [[(number-word (cleared)) [true | (tl S)] | Env]
        [(number-word (cleared)) [true | (tl S*)] | (aged Env)]])
+  runtime.silent _ _ S Env -> [[(number-word (cleared)) [true | (tl S)] | Env]]
   stop _ _ _ _ -> []
   enter _ _ S Env -> (entered S Env)
   F _ Ws S Env -> (do (each (/. W (use W (make-string "an operand of ~A" F))) Ws)

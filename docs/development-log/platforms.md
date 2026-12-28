@@ -2114,6 +2114,51 @@ of more than 4%, Shen/Scheme is ahead in none of 101 and the C runtime in 3 of
 heap lies, `dict create` and `string (short) prepend long`. The kernel's tests
 and THORN took the same or up to 1% less.
 
+### Caught errors no longer go through the runtime where they need not (2026-12-28)
+
+Of the gaps left to the C runtime, errors of primitives caught by `trap-error`
+were the widest. The C compiler knew the innermost handler of the function it
+compiled, and jumped straight to a quiet one, which never reads its exception.
+The Shen/0 compiler called the runtime, which found the handler again.
+
+- The compiler now keeps the innermost handler as it goes, since handlers nest
+  in the order of the code, which the bytecode checker requires. A check that
+  can only fail pops the record and jumps, in four instructions.
+- The unwind stub finds the handler itself. It called the runtime for that.
+- Two counters of raised and caught errors are gone, as nothing read them.
+- The runtime tests once whether the handler is quiet, and not up to three
+  times. A value named in an error is nearly always an operand, which is a root
+  already, so it gets no second one.
+- The cached text of an error is found by the addresses of its literals. It was
+  found by lengths and then compared byte by byte.
+
+ns for each caught error, less the same loop without one, the median of three
+runs of 5,000,000:
+
+| | M3 Max, macOS arm64 | C runtime there | Ryzen 5 5600X, Linux in a virtual machine |
+| --- | --- | --- | --- |
+| `hd`, error not used | 11.5 → 0.7 | 0 | 17.9 → 0.6 |
+| `hd` in a called function, not used | 11.8 → 0.6 | 0.1 | 17.7 → 0 |
+| `value`, not used | 1.2 → 0.3 | 0.2 | 1.5 → 0.9 |
+| `+`, not used | 15.5 → 8.3 | 4.9 | 23.6 → 13.3 |
+| `tlstr`, not used | 14.2 → 7.3 | 4.5 | 22.3 → 11.9 |
+| `hd`, handler returns the error | 29.9 → 17.0 | 12.2 | 36.9 → 24.2 |
+| `+`, handler returns the error | 33.1 → 20.8 | 12.6 | 46.0 → 29.6 |
+| `hd`, handler takes its text | 70.6 → 56.4 | 40.5 | 93.1 → 77.7 |
+
+The runtime is 38 bytes larger. The benchmark suite and the independent
+workloads did not move: the mean of 69 rows is 0.998 of the time before, and no
+workload changed by more than 1%.
+
+The table of cached texts first had 64 entries of three words. With the heap
+nearly full there was then no room for it, and an isolate that ended said "out
+of memory" where it had named the error, which `tests/cli.sh` caught. It has 32
+entries now, 97 words where there were 65.
+
+What is left for `+` and the like is the call of the runtime, which has to look
+at both operands before it can say that they are no numbers. Testing that in
+compiled code would add code to every slow path for the sake of the errors.
+
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 
 A review of the work since 0.23 led to two mistakes in it. The commits that made

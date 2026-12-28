@@ -378,7 +378,8 @@
           (do (vm.store Root 0 (checked VM Value (bytes "shen_raise_value was given")))
               (with-roots VM I 1
                 (let-value Text (make VM Message (heap.minimum (get-length VM Message) 180) #type.string)
-                  (runtime.raise-root VM Text Root))))
+                  (if (runtime.quiet? VM) (runtime.silent VM)
+                      (runtime.raise-root VM Text Root)))))
           (runtime.raise VM #value.vm.nil))))
 
 (define exception {usize --> value}

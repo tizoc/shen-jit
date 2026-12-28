@@ -27,7 +27,7 @@
 (namespace runtime
   (export alloc arity bump call close error helper make note open own push quiet? raise
           raise-root request-bits request-mask request-shift reserve-stack rt-arguments
-          rt-stack-margin unsupported unwind window)
+          rt-stack-margin silent unsupported window)
   (import data emit foreign heap isolates jit message objects outgoing profile sites
           (storage state space) stubs trace (value vm tag code exc) worker))
 
@@ -175,51 +175,36 @@
                 #vm.nil))
           (error VM (bytes "out of memory")))))
 
-(define pop {(handle state) --> usize}
-  VM -> (let N (storage.used VM #space.handlers)
-          (if (< N 2) 0
-              (do (storage.publish VM #space.handlers (wrap- N 2))
-                  (storage.address VM #space.handlers (wrap- N 2))))))
-
-(define unwind {usize --> usize}
-  Address ->
-    (let VM (state.make Address)
-         H (pop VM)
-      (if (= H 0) 0
-          (let FP (shr (vm.load H 0) 1)
-            (do (bump VM #state.caught)
-                (state.raw-fp-> VM (storage.address VM #space.stack FP))
-                (vm.load H 1))))))
-
 (define quiet? {(handle state) --> boolean}
   VM -> (let N (storage.used VM #space.handlers)
           (and (> N 0) (= (bit-and (vm.load (storage.base VM #space.handlers) (wrap- N 2)) 1) 1))))
 
-(define raise {(handle state) --> value --> usize}
-  VM Message -> (raise-root VM Message 0))
+\\ Raise under a quiet handler, which needs no message.
+(define silent {(handle state) --> usize}
+  VM -> (do (state.exception-> VM #vm.nil) #vm.cleared))
 
-\\ Slot is zero or points to a published root. Read it after both
-\\ trace collection and allocation, either of which can move the value.
+(define raise {(handle state) --> value --> usize}
+  VM Message -> (if (quiet? VM) (silent VM) (raise-root VM Message 0)))
+
+\\ The innermost handler is not quiet. Slot is zero or points to a
+\\ published root. Read it after both trace collection and allocation,
+\\ either of which can move the value.
 (define raise-root {(handle state) --> value --> slots --> usize}
   VM Message Slot ->
-    (do (bump VM #state.raised)
-        (state.exception-> VM Message)
-        (trace.capture VM)
-        (if (or (= Message #vm.nil) (quiet? VM))
-            (state.exception-> VM #vm.nil)
-            (let A (heap.reserve-alloc VM #exc.words)
-              (if (= A 0)
-                  (state.exception-> VM #vm.nil)
-                  (do (vm.store A 0 (value.header #value.type.exception 0))
-                      (vm.store A #exc.message (state.exception VM))
-                      (vm.store A #exc.value (if (= Slot 0) #vm.cleared (vm.load Slot 0)))
-                      (state.exception-> VM (bit-or A #tag.object))))))
-        #vm.cleared))
+    (let _ (state.exception-> VM Message)
+         _ (trace.capture VM)
+         A (if (= Message #vm.nil) (usize.of 0) (heap.reserve-alloc VM #exc.words))
+      (if (= A 0) (silent VM)
+          (do (vm.store A 0 (value.header #value.type.exception 0))
+              (vm.store A #exc.message (state.exception VM))
+              (vm.store A #exc.value (if (= Slot 0) #vm.cleared (vm.load Slot 0)))
+              (state.exception-> VM (bit-or A #tag.object))
+              #vm.cleared))))
 
 (define error {(handle state) --> (slice u8) --> usize}
-  VM B -> (if (quiet? VM) (raise VM #vm.nil)
+  VM B -> (if (quiet? VM) (silent VM)
               (let-value Message (message.template VM B (bytes "") false)
-                (raise VM Message))))
+                (raise-root VM Message 0))))
 
 (define arity {usize --> usize}
   Address ->

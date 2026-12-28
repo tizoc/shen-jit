@@ -303,7 +303,7 @@
              (state.floor VM))))
 
 (define capture {(handle state) --> i32}
-  VM -> (if (or (caught? VM (storage.used VM #space.handlers)) (runtime.quiet? VM)
+  VM -> (if (or (caught? VM (storage.used VM #space.handlers))
                 (primitives.is? (state.trace VM) #type.vector))
             0
             (state.trace-> VM (collect VM true))))

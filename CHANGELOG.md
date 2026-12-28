@@ -19,6 +19,9 @@ All notable changes to this project are documented in this file. The format is b
 - `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.
 - `shen-jit.quotient` and `shen-jit.remainder`, `integer?` of a value that is not an integer, and making a
   byte buffer take about 10 to 35% less time.
+- Catching an error takes less time. When the handler does not use the error, as in
+  `(trap-error (hd X) (/. E default))`, one from `hd` or `tl` takes under a nanosecond, from 12 to 18, and one from
+  `+`, `<`, `cn`, `pos` or `tlstr` about half as long. When the handler uses it, it takes a fifth to two fifths less.
 - Every other primitive that calls the runtime takes about a nanosecond less a call.
 
 ## [0.23] - 2026-12-26

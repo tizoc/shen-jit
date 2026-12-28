@@ -242,7 +242,7 @@
 (namespace message
   (export argument atom copy exception message number raise string template text)
   (import binary data heap objects pointer primitives runtime (storage state space)
-          (value vm type exc)))
+          (value vm type tag exc)))
 
 \\ Match prims.c's bounded rendering of the offending value. Nothing
 \\ here allocates, as memory may be what the message is about. A piece
@@ -362,55 +362,72 @@
 \\ published primitive window until the exception can take ownership.
 (define raise {(handle state) --> usize --> (slice u8) --> usize --> usize}
   VM Cache Template Arg ->
-    (if (runtime.quiet? VM) (runtime.raise VM #vm.nil)
+    (if (runtime.quiet? VM) (runtime.silent VM)
         (let Old (vm.load (state.base VM) Cache)
           (let-value Text (if (= Old #vm.cleared) (objects.string (state.base VM) Template) Old)
             (do (vm.store (state.base VM) Cache Text)
                 (runtime.raise-root VM Text (wrap+ (state.args VM) (shl Arg 3))))))))
 
-\\ Cache immutable templates per VM. Lengths select a slot and the bytes
-\\ confirm a hit, so no address borrowed from a slice escapes the call.
+\\ Cache immutable templates per VM. Prefix and Suffix must be literals:
+\\ their addresses and lengths then identify the text, with no bytes to
+\\ compare. Saving an image leaves the table out.
+(constant template-slots 32)
+
 (define template {(handle state) --> (slice u8) --> (slice u8) --> boolean --> value}
   VM Prefix Suffix Value ->
     (let Old (state.templates VM)
-      (let-value Table (if (= Old #vm.nil) (objects.new VM #type.vector 64) Old)
+      (let-value Table (if (= Old #vm.nil) (objects.new VM #type.vector (wrap* 3 #template-slots)) Old)
         (let _ (state.templates-> VM Table)
+             From (vm.address Prefix)
+             To (vm.address Suffix)
              A (length Prefix)
              Start (if Value (wrap+ A 2) A)
              Size (wrap+ Start (length Suffix))
-             Slot (wrap+ 1 (bit-and (wrap+ Size (shl A 3)) 63))
-             Text (vm.load (value.ptr Table) Slot)
-          (if (and (primitives.is? Text #type.string) (= (data.size Text) Size)
-                   (objects.matches? Text 0 Prefix)
-                   (or (not Value) (and (= (objects.byte Text A) 126)
-                                        (= (objects.byte Text (wrap+ A 1)) 83)))
-                   (objects.matches? Text Start Suffix))
+             First (bit-or (shl From 16) (shl A 3) (if Value 4 0))
+             Second (shl To 2)
+             Slot (wrap+ 1 (wrap* 3 (bit-and (wrap+ From To) (wrap- #template-slots 1))))
+             P (heap.after (value.ptr Table) Slot)
+             Text (vm.load P 0)
+          (if (and (= (vm.load P 1) First) (= (vm.load P 2) Second)
+                   (= (value.tag Text) #tag.object) (= (data.size Text) Size))
               Text
               (let S (objects.new VM #type.string Size)
                 (do (unless (= S #vm.cleared)
-                      (do (copy S 0 Prefix 0 A)
-                          (if Value (copy S A (bytes "~S") 0 2) A)
-                          (copy S Start Suffix 0 (length Suffix))
-                          (vm.store (value.ptr (state.templates VM)) Slot S)))
+                      (let Q (heap.after (value.ptr (state.templates VM)) Slot)
+                        (do (copy S 0 Prefix 0 A)
+                            (if Value (copy S A (bytes "~S") 0 2) A)
+                            (copy S Start Suffix 0 (length Suffix))
+                            (vm.store Q 0 S)
+                            (vm.store Q 1 First)
+                            (vm.store Q 2 Second))))
                     S)))))))
 
 \\ The primitive window already roots this operand through allocation.
 (define argument {(handle state) --> (slice u8) --> (slice u8) --> usize}
   VM Prefix Suffix ->
-    (if (runtime.quiet? VM) (runtime.raise VM #vm.nil)
-        (let-value Text (template VM Prefix Suffix true)
-          (runtime.raise-root VM Text (state.args VM)))))
+    (if (runtime.quiet? VM) (runtime.silent VM)
+        (argument-at VM Prefix Suffix (state.args VM))))
+
+\\ Slot is a root that holds the value, and no quiet handler waits.
+(define argument-at {(handle state) --> (slice u8) --> (slice u8) --> slots --> usize}
+  VM Prefix Suffix Slot ->
+    (let-value Text (template VM Prefix Suffix true)
+      (runtime.raise-root VM Text Slot)))
 
 (define message {(handle state) --> (slice u8) --> value --> (slice u8) --> usize}
   VM Prefix X Suffix ->
-    (let I (storage.used VM #space.roots)
-         Root (storage.address VM #space.roots I)
-      (if (or (runtime.quiet? VM) (not (storage.roots VM #space.roots (wrap+ I 1))))
-          (runtime.raise VM #vm.nil)
-          (let _ (vm.store Root 0 X)
-               Text (template VM Prefix Suffix true)
-               Result (if (= Text #vm.cleared) Text (runtime.raise-root VM Text Root))
-            (do (storage.publish VM #space.roots I) Result)))))
+    (if (runtime.quiet? VM) (runtime.silent VM)
+        (let I (storage.used VM #space.roots)
+             Root (storage.address VM #space.roots I)
+             Args (state.args VM)
+             N (state.nargs VM)
+          \\ X is nearly always an operand, whose slot is a root already.
+          (cases (and (> N 0) (= X (vm.load Args 0))) (argument-at VM Prefix Suffix Args)
+                 (and (> N 1) (= X (vm.load Args 1))) (argument-at VM Prefix Suffix (heap.after Args 1))
+                 (not (storage.roots VM #space.roots (wrap+ I 1))) (runtime.raise VM #vm.nil)
+                 true (let _ (vm.store Root 0 X)
+                           Result (argument-at VM Prefix Suffix Root)
+                        (do (storage.publish VM #space.roots I) Result))))))
 
 (define placeholder {value --> usize --> usize --> usize}
   S I N ->

@@ -713,14 +713,19 @@ the new guest window before any collection on the successful path.
 ### Exceptions
 
 There is a handler stack with direct resumption. A handler record holds a frame offset and a catch address, and no
-managed values: the handler is code at a label of the same function, and H is evaluated only once something has raised. Raising goes through one shared stub: C
-makes the exception, pops the record, sets the frame pointer and returns the catch address, and the stub
-jumps there. Helpers that may raise return `V_CLEARED`, checked only at their call sites. Guest calls are never followed
+managed values: the handler is code at a label of the same function, and H is evaluated only once something has raised.
+The runtime makes the exception, and one shared stub pops the record, sets the frame pointer and jumps to the catch
+address. Helpers that may raise return `V_CLEARED`, checked only at their call sites. Guest calls are never followed
 by a status check, and `setjmp` and `longjmp` are not used.
 
 The kernel raises in ordinary control flow, so this stays cheap. A handler that never reads its exception is quiet, and
-an error raised while it is innermost builds no exception at all. Under a quiet handler of the same code, a primitive that would
-raise jumps to it directly, popping the record.
+an error raised while it is innermost builds no exception at all. Handlers nest in the order of the code, so the compiler
+knows which one of the function it compiles is innermost. When that one is quiet, a check that can only fail, as that of
+`hd` or `simple-error`, pops the record and jumps to the handler without a call. A slow path that may still succeed, as
+that of `+`, calls the runtime first.
+
+The text of an error that names a value starts from a template, such as `hd: ~S is not a pair`. Each VM keeps those it has
+used in a table, found by the addresses of the literals they are made of. An image leaves the table out.
 
 A primitive known to fail goes to a shared stub that tries the innermost handler before calling the runtime. The stub
 resumes at a quiet handler at once. For `simple-error` and an index out of bounds it also builds the exception for any

@@ -12,7 +12,7 @@
   code end labels fixes next scratch-end body cache dirty reserved caller handlers masks
   tail floats vectors integers homes kept0 kept1 following resident result
   ranges (slots 26) (modes 34) (sites 42)
-  chain marks site-error arity-miss lives stopped raw refresh spill resume words)
+  catch chain marks site-error arity-miss lives stopped raw refresh spill resume words)
 
 (constant edges 64)
 (constant facts 64)
@@ -141,6 +141,7 @@
                         (build.scratch-end-> E (heap.after (build.base E) Size))
                         (build.caller-> E 0)
                         (build.handlers-> E 0)
+                        (build.catch-> E 0)
                         (build.reserved-> E 0)
                         (build.resident-> E 1)
                         (build.tail-> E 0)
@@ -169,7 +170,7 @@
 (enum slow
   (stack 1) alloc primitive vector memory loop push resolve foreign raise exit
   pair bad-call shift pointer limit)
-(layout cold words kind param first second third fourth fifth back chain cache kept0 kept1 words)
+(layout cold words kind param first second third fourth fifth back catch chain cache kept0 kept1 words)
 
 \\ No helper on the fall-through. Remember where to rejoin and which
 \\ inline span owns the helper. An allocation may move cached values.
@@ -186,6 +187,7 @@
               (cold.fourth-> P D)
               (cold.fifth-> P F)
               (cold.back-> P (emit.label E))
+              (cold.catch-> P (lower.caught E))
               (cold.chain-> P (build.chain E))
               (cold.cache-> P (build.cache E))
               (cold.kept0-> P (build.kept0 E))
@@ -274,17 +276,25 @@
       (and (lower.args (build.base E) P 0 N)
            (> (lower.request E (lower.failing Id) Id N) 0))))
 
+\\ Whether nothing but an error can come of a slow path.
+(define raises? {(handle cold) --> boolean}
+  P -> (or (= (cold.kind P) #slow.raise) (= (cold.kind P) #slow.pair)
+           (and (= (cold.kind P) #slow.primitive)
+                (not (= (lower.failing (vm.load (cold.param P) 2)) #state.primitive)))))
+
 (define emit-cold {(handle build) --> (handle cold) --> boolean}
   E P ->
     (do (lower.forget E)
         (build.chain-> E (cold.chain P))
         (and (cold-edges (build.base E) (cold.base P) (emit.label E) #cold.first)
-             (cold-body E (cold.kind P) (cold.param P))
-             (or (>= (cold.kind P) #slow.raise)
-                 (do (restore-slot (build.base E) #r.cache (cold.cache P))
-                     (restore-slot (build.base E) #r.home0 (cold.kept0 P))
-                     (restore-slot (build.base E) #r.home1 (cold.kept1 P))
-                     (> (emit.bind E (emit.branch E) (cold.back P)) 0))))))
+             (if (and (> (cold.catch P) 0) (raises? P))
+                 (lower.leave E (cold.catch P))
+                 (and (cold-body E (cold.kind P) (cold.param P))
+                      (or (>= (cold.kind P) #slow.raise)
+                          (do (restore-slot (build.base E) #r.cache (cold.cache P))
+                              (restore-slot (build.base E) #r.home0 (cold.kept0 P))
+                              (restore-slot (build.base E) #r.home1 (cold.kept1 P))
+                              (> (emit.bind E (emit.branch E) (cold.back P)) 0))))))))
 
 (define fix {(handle build) --> usize --> usize --> boolean}
   E Jump K ->

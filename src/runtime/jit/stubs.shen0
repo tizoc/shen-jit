@@ -63,12 +63,9 @@
 (define unwind {(handle build) --> usize --> usize}
   E Failed ->
     (let Unwind (emit.label E)
-      (do (write E #state.raw-fp #r.fp)
-          (write E #state.hp #r.hp)
-          (emit.mov E #r.r0 #r.vm)
-          (emit.call1 E (ffi.callback (fn runtime.unwind)))
-          (read E #r.hp #state.hp)
-          (read E #r.fp #state.raw-fp)
+         Empty (lower.innermost E)
+      (do (emit.bind E Empty Failed)
+          (lower.catch E)
           (if-result E 0 Failed)
           (emit.jump E #r.r0)
           Unwind)))
