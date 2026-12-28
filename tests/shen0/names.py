@@ -124,7 +124,7 @@ def check(root, target, source, *flags):
         got = names[header + int(at)]
         bodies += 1
         if not name.startswith("["):
-            assert got[1].removesuffix(".c-entry") == name, (got, line)
+            assert got[1] in (name, name + ".c-entry"), (got, line)
         assert got[0] in (None, int(length)), (got, line)
     assert bodies == len(names) == len(found) > 1, (bodies, found)
     return [name for _, _, name in found], image, bare
