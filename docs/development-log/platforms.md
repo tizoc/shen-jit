@@ -2009,3 +2009,22 @@ Changing the index to an address without writing `runtime.note` out gave a
 quarter of the gain: 0.26 ns on the M3 Max. Of what the cheapest primitive
 still takes over C, 11 instructions, no part stands out. `quotient` takes
 about 2.4 ns more than in C, partly in checks of its own.
+
+### Benchmark rows for bytes and nested vectors (2026-12-28)
+
+`make bench` and `make bench-legacy` had no row for `read-byte`, `write-byte`,
+`shen-jit.bytes?` or a vector with a vector or a byte buffer in it, so nothing
+showed that 0.23 was slower there than the C runtime. They have now. The best
+of three in ms on the M3 Max:
+
+| Row | C runtime | 0.23 | Now |
+| --- | ---: | ---: | ---: |
+| `read-byte` (files) | 136 | 171 | 55 |
+| `write-byte` | 173 | 218 | 203 |
+| `shen-jit.bytes?` | 32 | 82 | 7.6 |
+| vector in a vector equality (true) | 128 | 385 | 144 |
+| byte buffer in a vector equality (true) | 109 | 249 | 132 |
+
+Shen/Scheme reads the bytes in 27 ms, writes them in 143 and compares the
+vectors with vectors in them in 246. The rows for `shen-jit.bytes?` and
+buffers run only under Shen/JIT.

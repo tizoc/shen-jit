@@ -289,7 +289,7 @@ make test-core test-libs
 | `make test-ctrlc-windows` | A real Ctrl-C to the REPL on Windows, through a console |
 | `make test-linux` | Every suite on Linux arm64 and x86-64, in Docker, from a source tarball. Needs pandoc, as `make dist` does |
 | `make deps` | Fetches the kernel, the Shen/JIT bootstrap and shen-compose |
-| `make bench` | The kernel's benchmarks and Shen/Scheme's realistic ones, under Shen/JIT and Shen/Scheme, compared. `make bench SEAL=1` runs Shen/JIT sealed |
+| `make bench` | The kernel's benchmarks, Shen/Scheme's realistic ones and a few for bytes and vectors, under Shen/JIT and Shen/Scheme, compared. `make bench SEAL=1` runs Shen/JIT sealed |
 | `make bench-numeric` | Numeric programs and a path tracer, in C and in Shen with raw registers, and the same as typed programs, the numeric ones with boxed floats too |
 | `make bench-independent` | Workloads never used for tuning (the kernel's test suite, installing the standard library, a prover), to check that gains are not fitted to the benchmarks |
 | `make clean` | Removes what `make` builds in `build/`, keeping the generated files |
