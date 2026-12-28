@@ -2351,6 +2351,59 @@ What is still slower than in C, and why it stays:
 - `gensym`, about 700 cycles against 400, mostly two lookups of the new name.
 - An error from `+` that is caught, 35 cycles against 22.
 
+## String primitives out of the runtime's way (2026-12-28, Ryzen 5 5600X and Apple M3 Max)
+
+A nightly run on a GitHub machine had string patterns 23 and 31% slower than
+the C runtime on Linux x86-64. The Ryzen did not show that: patterns were
+already level there, or ahead. It had another gap. Loops around `hdstr`, `pos`
+and a false `=` took one cycle more than in C, about 20%. The baseline is
+`c7cfb9cf`.
+
+- **Slow paths out of line.** `pos`, `string->n`, `n->string` and
+  `shen-jit.deref` were the last common primitives with the call to their
+  helper in the middle of the fast code, which jumped over it. They now queue it
+  as the others do.
+- **A constant index.** `pos` tested at run time whether its index was a whole
+  number, though most patterns give 0. An index known when compiling, below
+  256, is now compared with the length and goes into the load.
+- **The header of `tlstr`.** It was made from the new length in four steps, each
+  waiting for the last, and the next `tlstr` waits for it. It is now the old
+  header less one byte.
+- **A string literal in a test** jumps straight to where a mismatch goes, and
+  not to a jump.
+- **Shifts on x86-64.** A variable shift saved and restored `rcx` even where the
+  count was already in it. `=` now puts it there, which removes four moves.
+- `=` on two strings makes one jump and one test fewer.
+
+ns for each call on the Ryzen, Linux in a virtual machine, less an empty loop,
+the best of three runs:
+
+| | Before | After | C runtime |
+| --- | --- | --- | --- |
+| `hdstr`, or `pos` | 0.87 | 0.65 | 0.66 |
+| `n->string` | 0.45 | 0.22 | 5.0 |
+| `=`, a string and a list | 0.86 | 0.65 | 0.66 |
+| a pattern of seven characters | 40.7 | 35.4 | 37.6 |
+| `cn`, two short strings | 3.9 | 3.7 | 6.2 |
+| `tlstr` | 3.0 | 3.0 | 3.8 |
+| `=`, two strings of one length | 4.3 | 4.1 | 3.1 |
+
+In the benchmark suite the mean of 75 rows on the Ryzen is 0.982 of the time
+before. Reading a character and a false `=` take 17% less, and the string
+patterns that match 12% less. "match string (multiple clauses, not matching)"
+went from 5.5 to 6.6 ms, which is what C and the single clause take: its code is
+the same, and moved. On the M3 Max the mean of 69 rows is 0.993, with 8 to 11%
+less for the same rows. The independent workloads, and THORN on both machines,
+take the same time. The executable is 48 bytes smaller.
+
+Still slower than in C:
+
+- `=` on two strings of one length, 10 cycles against 6 on the M3 Max. The
+  shared stub tests again the tags and headers that its caller just compared. A
+  second way in would avoid it, for one more call sequence at each `=`.
+- `write-byte` to a file on Linux, 14 ns against 8. The entry above on files
+  without a lock has what was tried.
+
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 
 A review of the work since 0.23 led to two mistakes in it. The commits that made

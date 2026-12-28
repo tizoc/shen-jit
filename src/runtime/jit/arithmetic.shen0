@@ -272,20 +272,20 @@
 
 (define structural {(handle build) --> usize}
   E ->
-    (do (emit.and-bits E #r.r2 #r.r0 7)
-        (emit.shift-left E #r.r2 #r.r2 3)
-        (emit.and-bits E #r.r3 #r.r1 7)
-        (emit.or-bits E #r.r2 #r.r2 #r.r3)
-        (emit.imm E #r.r3 #eq-mask)
-        (emit.lshr E #r.r3 #r.r3 #r.r2)
-        (encoder.op E #machine.bits-set #r.r3 1 0)))
+    (do (emit.and-bits E #r.r3 #r.r0 7)
+        (emit.shift-left E #r.r3 #r.r3 3)
+        (emit.and-bits E #r.r2 #r.r1 7)
+        (emit.or-bits E #r.r3 #r.r3 #r.r2)
+        (emit.imm E #r.r2 #eq-mask)
+        (emit.lshr E #r.r2 #r.r2 #r.r3)
+        (encoder.op E #machine.bits-set #r.r2 1 0)))
 
 \\ Avoid calling the shared stub to materialize false. The matrix
 \\ leaves only matching tags (8*T + T), or one object and one fixnum.
 (define headers {(handle build) --> usize --> usize --> usize}
   E Back Dest ->
-    (let Pair (emit.eq-imm E #r.r2 (wrap* 9 #tag.pair))
-         Objects (emit.eq-imm E #r.r2 (wrap* 9 #tag.object))
+    (let Pair (emit.eq-imm E #r.r3 (wrap* 9 #tag.pair))
+         Objects (emit.eq-imm E #r.r3 (wrap* 9 #tag.object))
          Left (encoder.op E #machine.bits-set #r.r0 1 0)
          _ (float-header E #r.r1)
          Test (emit.branch E)

@@ -463,13 +463,12 @@
          _ (operand E #r.r2 (vm.load P 6))
          Unbound (emit.eq E #r.r1 #r.r2)
          _ (emit.mov E #r.r0 #r.r1)
-         _ (emit.bind E (emit.branch E) Loop)
-         _ (here E Bad)
-         _ (here E Wrong)
-         _ (here E Outside)
-      (and (allocate.slow E P Plain)
-           (do (here E Unbound)
-               (store E (vm.load P 1) #r.r0) true))))
+      (do (emit.bind E (emit.branch E) Loop)
+          (here E Plain)
+          (here E Unbound)
+          (decode.queue E #decode.slow.primitive P Bad Wrong Outside 0 0)
+          (store E (vm.load P 1) #r.r0)
+          true)))
 
 \\ A ticket is a tagged fixnum. The pvar keeps the same offset in
 \\ the high 56 bits and replaces the two fixnum bits with a byte.

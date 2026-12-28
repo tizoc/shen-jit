@@ -15,15 +15,23 @@
   E P -> (or (> (literal E (vm.load P 4)) 0)
              (> (literal E (vm.load P 5)) 0)))
 
-\\ String headers never carry the shared bit. Compare the whole header and then each
-\\ padded word. On any mismatch jump directly to the false result.
-(define match {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize}
+\\ String headers never carry the shared bit. Compare the whole header and
+\\ then each padded word, from I to Last. A mismatch jumps to the label K.
+(define match {(handle build) --> usize --> usize --> usize --> usize --> usize --> boolean}
+  E Base R I Last K ->
+    (or (> I Last)
+        (do (emit.load E #r.r1 R (wrap- (shl I 3) #tag.object))
+            (and (decode.fix E (emit.ne-imm E #r.r1 (vm.load Base I)) K)
+                 (match E Base R (wrap+ I 1) Last K)))))
+
+\\ The same for a Boolean, which goes to Dest.
+(define matches {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize}
   E Base R I Last Dest ->
     (if (> I Last)
-        (do (if (= Dest 0) (usize.of 0) (emit.imm E Dest #vm.true)) (emit.branch E))
+        (do (emit.imm E Dest #vm.true) (emit.branch E))
         (let _ (emit.load E #r.r1 R (wrap- (shl I 3) #tag.object))
              Miss (emit.ne-imm E #r.r1 (vm.load Base I))
-             Done (match E Base R (wrap+ I 1) Last Dest)
+             Done (matches E Base R (wrap+ I 1) Last Dest)
           (do (lower.here E Miss) Done))))
 
 (define equal {(handle build) --> usize --> boolean}
@@ -31,74 +39,81 @@
     (let A (literal E (vm.load P 4))
          S (if (= A 0) (literal E (vm.load P 5)) A)
          R (lower.source E #r.r0 (vm.load P (if (= A 0) 4 5)))
+         Last (shr (wrap+ (data.size S) 7) 3)
          Other (allocate.mask-miss E R 7 #tag.object)
          Branch (arithmetic.branch E P)
-         Dest (if (= Branch 0) (arithmetic.dest E P) (usize.of 0))
-         Done (match E (value.ptr S) R 0 (shr (wrap+ (data.size S) 7) 3) Dest)
-         _ (lower.here E Other)
-      (if (= Branch 0)
-          (do (emit.imm E Dest #vm.false)
-              (lower.here E Done)
-              (arithmetic.finish (build.base E) P Dest))
-          (and (decode.fix E (emit.branch E) (vm.load Branch 2))
-               (do (lower.here E Done) true)))))
+      (if (> Branch 0)
+          (and (decode.fix E Other (vm.load Branch 2))
+               (match E (value.ptr S) R 0 Last (vm.load Branch 2)))
+          (let Dest (arithmetic.dest E P)
+               Done (matches E (value.ptr S) R 0 Last Dest)
+            (do (lower.here E Other)
+                (emit.imm E Dest #vm.false)
+                (lower.here E Done)
+                (arithmetic.finish (build.base E) P Dest))))))
 
-\\ R0 holds the first string and R2 its byte count.
-(define index {(handle build) --> usize --> usize}
-  E P ->
-    (let _ (lower.operand E #r.r1 (vm.load P 5))
-         _ (emit.and-bits E #r.r3 #r.r1 3)
-         _ (emit.imm E #r.r4 0)
-         Fraction (emit.ne E #r.r3 #r.r4)
-         _ (emit.shift-right E #r.r1 #r.r1 2)
-         Inside (emit.gt E #r.r2 #r.r1)
-         _ (lower.here E Fraction)
-         Bad (emit.branch E)
-      (do (lower.here E Inside)
-          (emit.add E #r.r0 #r.r0 #r.r1)
-          Bad)))
-
-\\ R0 holds a byte from pos or a tagged byte from n->string.
-\\ On a cold cache the ordinary helper builds and roots the vector.
+\\ R0 holds a byte from pos or a tagged byte from n->string. Return
+\\ the edge for a cold cache, which the helper builds and roots.
 (define cached {(handle build) --> usize --> usize}
   E Shift ->
     (let _ (lower.vm E #r.r1 #state.chars)
          Cold (emit.eq-imm E #r.r1 #vm.nil)
-         _ (emit.shift-left E #r.r0 #r.r0 Shift)
-         _ (emit.add E #r.r0 #r.r0 #r.r1)
-         _ (emit.load E #r.r0 #r.r0 (wrap- 8 #tag.object))
-         End (emit.branch E)
-      (do (lower.here E Cold) End)))
+      (do (emit.shift-left E #r.r0 #r.r0 Shift)
+          (emit.add E #r.r0 #r.r0 #r.r1)
+          (emit.load E #r.r0 #r.r0 (wrap- 8 #tag.object))
+          Cold)))
 
 (define character {(handle build) --> usize --> boolean}
   E P ->
     (let _ (lower.operand E #r.r0 (vm.load P 4))
          \\ Only bits 2 through 9 can be set in a fixnum from 0 to 255.
          Other (allocate.miss E (wrap- 0 (usize.of 1021)) 0)
-         Done (cached E 1)
-      (do (lower.here E Other)
-          (and (allocate.slow E P Done)
-               (do (lower.store E (vm.load P 1) #r.r0) true)))))
+         Cold (cached E 1)
+      (do (decode.queue E #decode.slow.primitive P Other Cold 0 0 0)
+          (lower.store E (vm.load P 1) #r.r0)
+          true)))
 
-(define byte {(handle build) --> usize --> usize}
-  E P ->
+\\ A constant index of pos that fits every load, or this limit.
+(constant near 256)
+(define position {(handle build) --> usize --> usize}
+  E X ->
+    (if (= (shr X 31) 0) #near
+        (let I (vm.load (lower.constant E (bit-and X 2147483647)) 0)
+          (if (and (value.fix? I) (< I (value.fix #near))) (shr I 2) #near))))
+
+\\ R0 holds the string and R2 its header. string->n reads the first
+\\ byte, and so does the pos of most patterns.
+(define byte {(handle build) --> usize --> usize --> usize --> i32}
+  E P Other Wrong ->
     (let Pos (= (vm.load P 2) #prim.pos)
-         Bad (if Pos (index E P)
-                 (do (emit.imm E #r.r3 0) (emit.eq E #r.r2 #r.r3)))
-         _ (encoder.op E #machine.load-byte #r.r0 #r.r0 (wrap- 8 #tag.object))
-         Done (if Pos
-                  (cached E 3)
-                  (do (emit.shift-left E #r.r0 #r.r0 2) (emit.branch E)))
-      (do (lower.here E Bad) Done)))
+         _ (emit.shift-right E #r.r2 #r.r2 8)
+         I (if Pos (position E (vm.load P 5)) (usize.of 0))
+         Far (= I #near)
+         Fraction (if Far
+                      (do (lower.operand E #r.r1 (vm.load P 5))
+                          (encoder.op E #machine.bits-set #r.r1 3 0)) (usize.of 0))
+         _ (if Far (emit.shift-right E #r.r1 #r.r1 2) (usize.of 0))
+         Outside (cases Far (encoder.op E #machine.ge #r.r1 #r.r2 0)
+                        (= I 0) (emit.eq-imm E #r.r2 0)
+                        true (encoder.op E #machine.sle-imm #r.r2 I 0))
+         _ (if Far (emit.add E #r.r0 #r.r0 #r.r1) (usize.of 0))
+         _ (encoder.op E #machine.load-byte #r.r0 #r.r0 (wrap+ (if Far (usize.of 0) I) (wrap- 8 #tag.object)))
+         Cold (if Pos (cached E 3) (do (emit.shift-left E #r.r0 #r.r0 2) (usize.of 0)))
+      (do (decode.queue E #decode.slow.primitive P Other Wrong Fraction Outside Cold) 0)))
 
-\\ Return a jump to the slow path, leaving R2 = result length.
+\\ Return a jump to the slow path, leaving R2 = result length. For
+\\ tlstr R1 is the new header, straight from the old one: a loop over a
+\\ string waits for each header in turn.
 (define get-length {(handle build) --> usize --> usize --> usize}
   E _ #prim.tlstr ->
-    (do (emit.offset E #r.r2 #r.r2 (wrap- 0 (usize.of 1)))
+    (do (emit.offset E #r.r1 #r.r2 (wrap- 0 (usize.of 256)))
+        (emit.shift-right E #r.r2 #r.r2 8)
+        (emit.offset E #r.r2 #r.r2 (wrap- 0 (usize.of 1)))
         (emit.imm E #r.r3 (shl (wrap- #heap.large 2) 3))
         (emit.gt E #r.r2 #r.r3))
   E B _ ->
-    (let _ (lower.operand E #r.r1 B)
+    (let _ (emit.shift-right E #r.r2 #r.r2 8)
+         _ (lower.operand E #r.r1 B)
          _ (emit.and-bits E #r.r3 #r.r1 7)
          Other (emit.ne-imm E #r.r3 #tag.object)
          _ (emit.load E #r.r3 #r.r1 (wrap- 0 #tag.object))
@@ -237,7 +252,7 @@
 
 \\ Reserve at least two words for forwarding, clearing the padding
 \\ before copying the payload. All guards precede the cache write.
-(define make {(handle build) --> usize --> usize --> usize --> boolean}
+(define make {(handle build) --> usize --> usize --> usize --> i32}
   E P Other Wrong ->
     (let Id (vm.load P 2)
          Bad (get-length E (if (= Id #prim.cn) (vm.load P 5) 0) Id)
@@ -247,20 +262,20 @@
          _ (emit.imm E #r.r3 16)
          _ (lower.here E Nonempty)
          _ (emit.add E #r.r3 #r.r3 #r.hp)
-         _ (lower.vm E #r.r4 #state.limit-hp)
-         Full (emit.gt E #r.r3 #r.r4)
+         Full (emit.above-limit E #r.r3 #state.limit-hp)
          _ (emit.mov E #r.r4 #r.hp)
          _ (emit.mov E #r.hp #r.r3)
-         _ (emit.imm E #r.r3 0)
-         _ (emit.store E #r.hp (wrap- 0 (usize.of 8)) #r.r3)
-         _ (emit.shift-left E #r.r3 #r.r2 8)
-         _ (emit.offset E #r.r3 #r.r3 (value.header #type.string 0))
-         _ (emit.store E #r.r4 0 #r.r3)
+         _ (encoder.op E #machine.store-imm #r.hp (wrap- 0 (usize.of 8)) 0)
+         _ (if (= Id #prim.tlstr) (usize.of 0)
+               (do (emit.shift-left E #r.r3 #r.r2 8)
+                   (emit.offset E #r.r3 #r.r3 (value.header #type.string 0))))
+         _ (emit.store E #r.r4 0 (if (= Id #prim.tlstr) (usize.of #r.r1) #r.r3))
          _ (emit.offset E #r.cache #r.r4 #tag.object)
          _ (if (= Id #prim.cn) (concat E) (tail E))
       \\ CACHE holds the new string, no longer the source slot.
       (do (lower.forget E)
-          (> (decode.queue E #decode.slow.primitive P Other Wrong Bad Full 0) 0))))
+          (decode.queue E #decode.slow.primitive P Other Wrong Bad Full 0)
+          0)))
 
 (define primitive {(handle build) --> usize --> boolean}
   E P ->
@@ -270,11 +285,6 @@
          _ (emit.load E #r.r2 #r.r0 (wrap- 0 #tag.object))
          _ (emit.and-bits E #r.r1 #r.r2 255)
          Wrong (emit.ne-imm E #r.r1 (value.header #type.string 0))
-         _ (emit.shift-right E #r.r2 #r.r2 8)
-      (and (if (or (= Id #prim.pos) (= Id #prim.string-n))
-               (let Done (byte E P)
-                 (do (lower.here E Other)
-                     (lower.here E Wrong)
-                     (allocate.slow E P Done)))
-               (make E P Other Wrong))
-           (do (lower.store E (vm.load P 1) #r.r0) true))))
+      (do (if (or (= Id #prim.pos) (= Id #prim.string-n)) (byte E P Other Wrong) (make E P Other Wrong))
+          (lower.store E (vm.load P 1) #r.r0)
+          true)))

@@ -112,14 +112,17 @@
         (if (= V 1) (rr H 8 209 Kind A)
             (do (rr H 8 193 Kind A) (machine.put H V 1)))))
 
+\\ The count of a variable shift goes in RCX. Nothing moves when it
+\\ is there and the shift is in place.
 (define variable {(handle cursor) --> usize --> usize --> usize --> usize --> usize}
   H Kind A B C ->
-    (do (mov H #xg.r9 B)
-        (mov H #xg.dx #xg.cx)
-        (mov H #xg.cx C)
-        (rr H 8 211 Kind #xg.r9)
-        (mov H #xg.cx #xg.dx)
-        (mov H A #xg.r9)))
+    (if (and (= A B) (= C #xg.cx) (> (bit-xor A C) 0)) (rr H 8 211 Kind A)
+        (do (mov H #xg.r9 B)
+            (mov H #xg.dx #xg.cx)
+            (mov H #xg.cx C)
+            (rr H 8 211 Kind #xg.r9)
+            (mov H #xg.cx #xg.dx)
+            (mov H A #xg.r9))))
 
 (define set {(handle cursor) --> usize --> usize --> usize}
   H A CC -> (do (rr H 64 (wrap+ (hex "900F") (shl CC 8)) 0 A)

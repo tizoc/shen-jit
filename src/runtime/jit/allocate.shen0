@@ -1,5 +1,5 @@
 (namespace allocate
-  (export after bump clear fact-fixnum get handles? header mask-miss miss prim short slow type)
+  (export after bump clear fact-fixnum get handles? header mask-miss miss prim short type)
   (import arithmetic (decode build) (emit r machine) encoder heap (inventory op prim) jit
           lower (storage state) (value vm tag)))
 
@@ -15,15 +15,6 @@
       (do (if Base (emit.mov E #r.r0 #r.hp) (usize.of 0))
           (emit.mov E #r.hp #r.r1)
           (decode.queue E #decode.slow.alloc Words Full 0 0 0 0))))
-
-\\ Each primitive leaves its result in R0. Reuse the full helper on
-\\ failure, including its allocation, root publication and diagnostics.
-(define slow {(handle build) --> usize --> usize --> boolean}
-  E P Done ->
-    (and (lower.args (build.base E) P 0 (vm.load P 3))
-         (do (lower.helper E (vm.load P 2) (vm.load P 3))
-             (lower.here E Done)
-             true)))
 
 (define put {(handle build) --> usize --> usize --> usize --> usize}
   E P I Bytes ->
