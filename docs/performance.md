@@ -191,6 +191,40 @@ that the caller made once (`-m buffer`):
   unboxed, 8 bytes each, and [`words`](words.md) 64-bit words, though untyped code that reads one gets a new
   float or word.
 
+## Reading and writing files
+
+`read-byte` and `write-byte` call the runtime for every byte. That suits input that arrives a little at a time.
+A file is better moved whole, since compiled code reads and writes bytes in memory without a call:
+
+- **Read a file as one string.** `shen-jit.u8`, `s32`, `f64` and the other reads of [bytes](byte-operations.md)
+  take a string as they take a byte buffer, so what `read-file-as-string` returns needs no copy.
+- **Or map it.** [`mmap.read`](memory.md#files-as-memory) gives the file as memory outside the heap, and the
+  system reads only the parts that are touched.
+- **Write from a buffer.** Fill a byte buffer and write it with one `shen-jit.write-bytes`.
+
+This adds up the bytes of a file:
+
+```shen
+(define sum-bytes
+  _ I I N -> N
+  B I End N -> (sum-bytes B (+ I 1) End (+ N (shen-jit.u8 B I))))
+
+(define sum-file
+  Path -> (let B (read-file-as-string Path)
+            (sum-bytes B 0 (shen-jit.bytes-length B) 0)))
+```
+
+Milliseconds for a file of 30,000,000 bytes in the system's cache, and to write as many to `/dev/null`, medians
+of five runs, 2026-12-28:
+
+| Way | Apple M3 Max, macOS | Ryzen 5 5600X, Linux VM |
+| --- | ---: | ---: |
+| `read-byte` for each | 199 | 322 |
+| `read-file-as-string` and `shen-jit.u8` | 41 | 64 |
+| `mmap.read` and `shen-jit.u8` | 34 | 40 |
+| `write-byte` for each | 609 | 423 |
+| `shen-jit.u8!` and one `shen-jit.write-bytes` | 39 | 38 |
+
 ## Numbers and typed programs
 
 In untyped code a fixnum is unboxed, and its arithmetic is inline, overflow checked. A float is an object, so
