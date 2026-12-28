@@ -2262,6 +2262,95 @@ its five arguments. Ending the hash outside the function for the last bytes, so
 that it would call nothing, saved no cycles: that function then took its
 arguments on the stack.
 
+## More number primitives inline (2026-12-28, Apple M3 Max and Ryzen 5 5600X)
+
+A comparison of about 220 operations with the C runtime and Shen/Scheme left a
+list of primitives that were slower here. The baseline is `4b1ef84f`.
+
+- **Inline.** `shen-jit.sqrt` and `shen-jit.float` of an integer or a float,
+  `shen-jit.rotate32`, `shen-jit.truncate` of an integer, and
+  `shen-jit.quotient` and `shen-jit.remainder` of two integers that are not
+  negative. One test finds a negative operand or one that is no integer, and
+  the remainder of two tagged words is already tagged.
+- **An integer stored as a float.** `shen-jit.f32!` and `shen-jit.f64!` convert
+  it out of line and rejoin the store. They used to call the helper.
+- **Calls without the dispatcher.** `integer?` of a value that is no integer and
+  `shen-jit.truncate` of a float neither allocate nor fail, so compiled code
+  calls them itself. Where no fixnum holds the float, `truncate` answers with
+  the cleared value and the ordinary path makes the error.
+- **Operations named by a symbol.** `shen-jit.word-op` compared the name with up
+  to nineteen strings through a call for each. A name of up to seven bytes and
+  its length fit one word, so each comparison is now one of words. `get-time`
+  uses it too.
+- **Smaller ones.** The dispatcher keeps the services of compiled code, such as a
+  full stack, out of the path of a primitive. `bytes->string` copies more than
+  48 bytes with `memmove`. A float key of a dictionary is hashed without the
+  state for hashing a structure.
+
+Cycles for each call on the M3 Max, less an empty loop, from the processor's
+counters:
+
+| | Before | After | C runtime |
+| --- | --- | --- | --- |
+| `f32!` of an integer | 82 | 3 | 17 |
+| `f64!` of an integer | 78 | 3 | 23 |
+| `rotate32` | 26 | 3 | 17 |
+| `quotient` | 24 | 2 | 16 |
+| `sqrt` | 34 | 7 | 21 |
+| `float` of an integer | 29 | 6 | 24 |
+| `truncate` | 27 | 13 | 12 |
+| `integer?` of a string | 17 | 9 | 11 |
+| `integer?` of a float | 21 | 13 | 13 |
+| `word-op`, `w+` | 155 | 48 | 57 |
+| `word-op`, `w*` | 209 | 52 | 102 |
+| `get-time` | 109 | 89 | 61 |
+| `bytes->string`, 200 bytes | 61 | 51 | 39 |
+| `hash` or lookup of a float key | 46 | 38 | 29 |
+| `str` of 19 digits | 98 | 87 | 65 |
+
+ns for each call on the Ryzen, Linux in a virtual machine, less an empty loop,
+the mean of two runs:
+
+| | Before | After |
+| --- | --- | --- |
+| `f32!` of an integer | 28.6 | 0.8 |
+| `f64!` of an integer | 27.1 | 0.6 |
+| `rotate32` | 9.6 | 0.8 |
+| `quotient` | 7.3 | 0.7 |
+| `sqrt` | 11.8 | 0.8 |
+| `float` of an integer | 10.7 | under 0.1 |
+| `truncate` | 10.1 | 4.9 |
+| `integer?` of a string | 6.1 | 3.5 |
+| `word-op`, `w+` | 54.0 | 16.2 |
+| `word-op`, `w*` | 69.8 | 16.0 |
+| `get-time` | 37.6 | 32.7 |
+| `bytes->string`, 200 bytes | 21.8 | 17.8 |
+| lookup of a float key | 15.8 | 13.4 |
+| `str` of 19 digits | 29.4 | 30.1 |
+
+The executable is 88 bytes larger. The mean of 69 rows of the benchmark suite is
+0.999 of the time before, and the independent workloads take the same time or
+up to 2% less.
+
+Tried and dropped:
+
+- **An epilogue for each function on ARM64**, where functions that restore the
+  same registers now share one. It saved one to three cycles a call, and 12 for
+  `str` of 19 digits, for 4% more machine code: 310,692 to 323,720 bytes.
+- **Walking a dictionary's buckets by address** when it grows or lists its
+  entries. It saved about 4% of `dict-entries`, and made two loops harder to read.
+
+What is still slower than in C, and why it stays:
+
+- The call into the runtime, about 45 instructions where C's compiler needs
+  about 25, since the Shen/0 compiler saves every register that a function uses
+  anywhere, at its start. `get-time`, `str` of a string and `dict-remove` are
+  mostly this. Saving them only on the paths that use them would need a new pass
+  in the compiler.
+- `shen-jit.xxh64` of a short key, mostly checks of its five arguments.
+- `gensym`, about 700 cycles against 400, mostly two lookups of the new name.
+- An error from `+` that is caught, 35 cycles against 22.
+
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 
 A review of the work since 0.23 led to two mistakes in it. The commits that made
@@ -2304,6 +2393,17 @@ the list, so every nested value went to the runtime until the list next moved. O
 M3 Max, `=` on vectors of 10 strings took 7.3 ns for each string in every worker after
 the first, from 2.4. The reset now keeps the word, and they take 2.4 again. The
 results were right all along, so `publication.py` checks the word itself.
+
+## Storing an integer with `f32!` and `f64!` calls the runtime again (2026-12-29, Apple M3 Max)
+
+For a day compiled code converted the integer itself, out of line. That record
+of a slow path stood between a pointer's and the primitive's, and the pointer's had to
+know when to skip it. It helped only untyped code that stores an integer as a float,
+which nothing in the repository was found to need, so it is gone. Such a store takes
+20 ns, from 1, where the C runtime takes 6. Storing a float is inline as before, at 1 ns.
+
+Both came out in a review of what the speed work since 0.23 had added: 2% more lines
+in the runtime, for 3 to 6% less time on the independent workloads on the M3 Max.
 
 ## An object type that does not exist has no words (2026-12-29, Apple M3 Max)
 

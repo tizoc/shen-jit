@@ -17,8 +17,11 @@ All notable changes to this project are documented in this file. The format is b
 - Storing a signed 32-bit integer in a buffer, with `shen-jit.s32!` or `buffer.s32-le->`, takes about a third
   of the time or less, as it no longer calls the runtime.
 - `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.
-- `shen-jit.quotient` and `shen-jit.remainder`, `integer?` of a value that is not an integer, and making a
-  byte buffer take about 10 to 35% less time.
+- `shen-jit.quotient` and `shen-jit.remainder` of integers that are not negative, `shen-jit.sqrt`,
+  `shen-jit.float` and `shen-jit.rotate32` take a fifth of the time or less, as they no longer call the runtime.
+- `integer?` of a value that is not an integer and `shen-jit.truncate` of a float take about half as long, and
+  `shen-jit.word-op` a third or less.
+- Making a byte buffer takes about 10 to 35% less time.
 - Catching an error takes less time. When the handler does not use the error, as in
   `(trap-error (hd X) (/. E default))`, one from `hd` or `tl` takes under a nanosecond, from 12 to 18, and one from
   `+`, `<`, `cn`, `pos` or `tlstr` about half as long. When the handler uses it, it takes a fifth to two fifths less.

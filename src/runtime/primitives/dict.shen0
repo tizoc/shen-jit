@@ -121,9 +121,13 @@
   Address X ->
     (cases (= (bit-and X 3) 0) (mix (usize.bits-i64 (value.fixval X)))
            (= (value.tag X) #tag.symbol) (sym.hash (sym.make (wrap- X #tag.symbol)))
-           (and (= (value.tag X) #tag.object) (= (value.type (vm.load (value.ptr X) 0)) #type.string))
-             (bytes-hash (state.make Address) (wrap- X #tag.object) (data.size X))
-           true (composite (state.make Address) X)))
+           true
+             (let H (header X)
+               (cases (= (value.type H) #type.string)
+                        (bytes-hash (state.make Address) (wrap- X #tag.object) (value.size H))
+                      (= (value.type H) #type.float)
+                        (mix (float (vm.load (wrap- X #tag.object) #value.float.value)))
+                      true (composite (state.make Address) X)))))
 
 (define composite {(handle state) --> value --> usize}
   VM X -> (let H (stack-record hash-state)
@@ -270,7 +274,7 @@
                     (usize.of 0))
       (cases (= Status #data.different) (bad VM)
              (= Status #vm.cleared) (immutable VM)
-             (or (data.shared? B) (storage.permanent? VM (value.ptr B))) (immutable VM)
+             (or (data.shared? B) (storage.contains? VM #space.objects (value.ptr B))) (immutable VM)
              true
                (let P (heap.alloc VM 4)
                     D (primitives.arg VM 0)
@@ -283,7 +287,7 @@
 
 (define unlink {(handle state) --> value --> usize --> value --> value}
   VM B Slot Link ->
-    (if (or (storage.permanent? VM Link)
+    (if (or (storage.contains? VM #space.objects Link)
             (and (= Link (heap.after (value.ptr B) Slot)) (data.shared? B)))
         (immutable VM)
         (let D (table.make (value.ptr (primitives.arg VM 0)))
@@ -318,7 +322,7 @@
              (and (data.shared? D) (or (= Id #prim.dict-put) (= Id #prim.dict-remove)))
                (immutable VM)
              true (let Slot (index B (word (state.base VM) K))
-                       E (walk VM Id K (heap.after (value.ptr B) Slot))
+                       E (walk VM Id K (wrap+ (value.ptr B) (shl Slot 3)))
                     (cases (= E #vm.cleared) #vm.cleared
                            (= Id #prim.dict-find) E
                            (= Id #prim.dict-remove) (if (= E #vm.nil) K (unlink VM B Slot E))

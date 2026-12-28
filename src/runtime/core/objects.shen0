@@ -100,7 +100,7 @@
 
 (namespace objects
   (export boolean-name byte byte-data find fresh global global-index hash-bytes intern kind lookup
-          matches? name? new oom pair prefix put set string symbol zeroed)
+          matches? name? new oom pair prefix put set short-name string symbol zeroed)
   (import data heap io isolates message primitives runtime (storage state space) symbols
           (value vm type tag sym) xxhash))
 
@@ -216,6 +216,17 @@
 
 (define name? {value --> (slice u8) --> boolean}
   X B -> (and (= (value.tag X) #tag.symbol) (text? (sym.name (sym.make (value.ptr X))) B)))
+
+\\ A symbol's name of up to seven bytes, above their count, so that one
+\\ comparison tells it from every other. Zero stands for a longer name
+\\ and for a value that is no symbol.
+(define short-name {value --> usize}
+  X ->
+    (if (= (value.tag X) #tag.symbol)
+        (let P (value.ptr (sym.name (sym.make (value.ptr X))))
+             N (value.size (vm.load P 0))
+          (if (<= (wrap- N 1) 6) (bit-or (shl (vm.load P 1) 8) N) 0))
+        0))
 
 (define hash-bytes {usize --> value --> usize --> usize}
   _ P N -> (xxhash.bytes-hash P N))

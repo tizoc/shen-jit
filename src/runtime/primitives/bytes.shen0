@@ -66,7 +66,8 @@
           (let To (state.hp VM)
                From (wrap+ P 8 I)
             (do (vm.store To 0 (value.header #type.string N))
-                (words (wrap+ To 8) From Whole)
+                (if (> Whole 6) (transfer VM (wrap+ To 8) From (shl Whole 3))
+                    (words (wrap+ To 8) From Whole))
                 (when (> Rest 0)
                   (vm.store To (wrap+ Whole 1)
                     (usize.bits-word.t
@@ -148,7 +149,7 @@
 
 (define quote {(handle state) --> usize --> value}
   VM N ->
-    (let-value S (objects.new VM #type.string (wrap+ N 2))
+    (let-value S (objects.fresh VM #type.string (wrap+ N 2))
       (do (objects.put S 0 34)
           (transfer VM (wrap+ (value.ptr S) 9)
                     (wrap+ (value.ptr (primitives.arg VM 0)) 8) N)
@@ -157,9 +158,10 @@
 
 (define str {(handle state) --> value --> value}
   VM A ->
-    (cases (or (value.fix? A) (primitives.is? A #type.float)) (numbers.str VM A)
+    (cases (value.fix? A) (numbers.str VM A)
            (= (value.tag A) #tag.symbol) (data.get A #value.sym.name)
            (primitives.is? A #type.string) (quote VM (data.size A))
+           (primitives.is? A #type.float) (numbers.str VM A)
            true (let B (stack-bytes 72)
                      N (message.atom B 0 A)
                   (objects.prefix VM (read-only B) N))))

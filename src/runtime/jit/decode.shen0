@@ -273,8 +273,10 @@
   E _ P ->
     (let Id (vm.load P 2)
          N (vm.load P 3)
+         Answered (lower.leaf E P Id)
       (and (lower.args (build.base E) P 0 N)
-           (> (lower.request E (lower.failing Id) Id N) 0))))
+           (> (lower.request E (lower.failing Id) Id N) 0)
+           (or (= Answered 0) (> (lower.here E Answered) 0)))))
 
 \\ Whether nothing but an error can come of a slow path.
 (define raises? {(handle cold) --> boolean}

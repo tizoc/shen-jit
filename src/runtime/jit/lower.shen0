@@ -1,9 +1,9 @@
 (namespace lower
   (export arg args arity? catch caught constant continue failing flush forget helper here indirect
-          innermost leave literal load op operand point register reload reload-slots request self? slow
-          slow-prims? source spill store store-operand throw victim vm)
+          innermost leaf leave literal load op operand point register reload reload-slots request self?
+          slow slow-prims? source spill store store-operand throw victim vm)
   (import allocate arithmetic bindings (decode build) dict (emit r machine) encoder heap
-          (image stream-kind) interrupt (inventory op prim) (io reader) isolates jit liveness objects patch primitives runtime scalar
+          (image stream-kind) interrupt (inventory op prim) (io reader) isolates jit liveness numbers objects patch primitives runtime scalar
           sites (storage state space) text (value type tag code sym clo exc stream) xxhash))
 
 \\ Each slot lives in the guest frame. Even a permanent body reads
@@ -566,6 +566,68 @@
           (store E (vm.load P 1) #r.r0)
           true)))
 
+\\ A primitive that neither allocates nor fails can answer without the
+\\ frame of the dispatcher. It returns the cleared value to decline.
+(define leaf {(handle build) --> usize --> usize --> usize}
+  E P Id ->
+    (let Fn (cases (= Id #prim.integerp) (ffi.callback (fn numbers.integer?))
+                   (= Id #prim.truncate) (ffi.callback (fn numbers.whole))
+                   true (usize.of 0))
+      (if (or (= Fn 0) (slow-prims? E)) 0
+          (do (operand E #r.r0 (vm.load P 4))
+              (scalar.save E true)
+              (emit.call1 E Fn)
+              (scalar.save E false)
+              (reload E)
+              (emit.ne-imm E #r.r0 #value.vm.cleared)))))
+
+\\ A number as a float, or the square root of one. An integer joins
+\\ the way of a float once it is converted.
+(define real {(handle build) --> usize --> boolean}
+  E P ->
+    (let Root (= (vm.load P 2) #prim.sqrt)
+         Value (shl (usize.of #value.float.value) 3)
+         _ (operand E #r.r0 (vm.load P 4))
+         Integer (encoder.op E #machine.bits-clear #r.r0 3 0)
+         Other (allocate.miss E 7 #tag.object)
+         Bad (allocate.header E #r.r0 #type.float)
+         _ (if Root
+               (encoder.op E #machine.load-float #arithmetic.f0 #r.r0 (wrap- Value #tag.object))
+               (usize.of 0))
+         Float (emit.branch E)
+         _ (here E Integer)
+         _ (emit.ashr E #r.r2 #r.r0 2)
+         _ (encoder.op E #machine.f-integer #arithmetic.f0 #r.r2 0)
+         _ (if Root
+               (do (here E Float)
+                   (encoder.op E #machine.f-sqrt #arithmetic.f0 #arithmetic.f0 0)) (usize.of 0))
+         _ (emit.offset E #r.r3 #r.hp (shl #value.float.words 3))
+         Full (emit.above-limit E #r.r3 #state.limit-hp)
+         _ (encoder.op E #machine.store-imm #r.hp 0 (value.header #type.float 0))
+         _ (encoder.op E #machine.store-float #r.hp Value #arithmetic.f0)
+         _ (emit.offset E #r.r0 #r.hp #tag.object)
+         _ (emit.mov E #r.hp #r.r3)
+         _ (if Root (usize.of 0) (here E Float))
+      (do (decode.queue E #decode.slow.primitive P Other Bad Full 0 0)
+          (store E (vm.load P 1) #r.r0)
+          true)))
+
+\\ Two fixnums that are not negative. The remainder of the tagged words
+\\ is itself tagged.
+(define divide {(handle build) --> usize --> boolean}
+  E P ->
+    (let _ (operand E #r.r0 (vm.load P 4))
+         _ (operand E #r.r1 (vm.load P 5))
+         _ (emit.or-bits E #r.r2 #r.r0 #r.r1)
+         Bad (encoder.op E #machine.bits-set #r.r2 (bit-or (shl (usize.of 1) 63) 3) 0)
+         Zero (emit.eq-imm E #r.r1 0)
+         _ (encoder.op E #machine.div-mod 0 0 0)
+      (do (if (= (vm.load P 2) #prim.quotient) (emit.shift-left E #r.r0 #r.r0 2)
+              (emit.mov E #r.r0 #r.r1))
+          (decode.queue E #decode.slow.primitive P Bad Zero 0 0 0)
+          (store E (vm.load P 1) #r.r0)
+          true)))
+
 \\ Symbols already carry their hash. For other keys the noncollecting
 \\ callback returns the full word. Both paths use unsigned reduction.
 (define hash {(handle build) --> usize --> boolean}
@@ -704,7 +766,7 @@
                  (= Prim #prim.s32) (= Prim #prim.s64) (= Prim #prim.f32) (= Prim #prim.f64))
                (scalar.tagged-read E P)
              (= Prim #prim.copy-bytes) (scalar.copy E P)
-             (or (= Prim #prim.integerp)
+             (or (= Prim #prim.integerp) (= Prim #prim.truncate) (= Prim #prim.rotate32)
                  (and (>= Prim #prim.bit-and) (<= Prim #prim.shift-right))) (arithmetic.bits E P)
              (and (or (= Prim #prim.pvar) (= Prim #prim.pvar-offset)) (= (vm.load P 3) 1))
                (pvar E P)
@@ -721,13 +783,8 @@
                      (decode.queue E #decode.slow.primitive P Other 0 0 0 0)
                      (store E (vm.load P 1) #r.r0)
                      true))
-             (= Prim #prim.float)
-               (let _ (operand E #r.r0 (vm.load P 4))
-                    Other (allocate.miss E 7 #tag.object)
-                    Bad (allocate.header E #r.r0 #type.float)
-                 (do (decode.queue E #decode.slow.primitive P Other Bad 0 0 0)
-                     (store E (vm.load P 1) #r.r0)
-                     true))
+             (or (= Prim #prim.float) (= Prim #prim.sqrt)) (real E P)
+             (or (= Prim #prim.quotient) (= Prim #prim.remainder)) (divide E P)
              (or (= Prim #prim.function) (= Prim #prim.arity)) (function E P)
              (= Prim #prim.hash) (hash E P)
              (= Prim #prim.read-byte) (byte E P)

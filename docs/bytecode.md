@@ -263,17 +263,20 @@ raises an error if invoked directly. Additional primitives are listed below.
   `shen-jit.bswap32`, `shen-jit.popcount`, `shen-jit.clz` and `shen-jit.ctz` (1): bit
   operations, below.
 - `shen-jit.float`: arity 1, a number as a float: an integer converted, a float as it is, and anything
-  else raising "X is not a number". Compiled code passes a float on at once, and of a number literal
-  the lowerer makes the float a constant. The module `numbers`
+  else raising "X is not a number". Compiled code passes a float on at once and converts an integer
+  inline, and of a number literal the lowerer makes the float a constant. The module `numbers`
   defines `float`, `fx->fl` and its float operators with it, which unboxed code reads into a float
   register (see the lowering rules).
 - `shen-jit.truncate`: arity 1, a number truncated towards zero, as a fixnum: a fixnum is itself, and a float
-  outside the fixnums, a NaN or an infinity among them, raises "integer overflow". The module `numbers`
+  outside the fixnums, a NaN or an infinity among them, raises "integer overflow". Compiled code passes a
+  fixnum on inline, and calls the conversion of a float itself, without the dispatcher, as it does the
+  test of `integer?`. The module `numbers`
   defines `fl->fx` as it; unboxed code computes it with `fix-from-float` (see the lowering rules).
 - `shen-jit.quotient` and `shen-jit.remainder`: arity 2, of two fixnums, truncating towards zero, the
   remainder having the dividend's sign; zero as divisor raises "division by zero", and the least fixnum
-  by -1 "integer overflow". The module `numbers` defines `fxquotient` and `fxremainder` as them.
-- `shen-jit.sqrt`: arity 1, a number's square root, a float, raising as `shen-jit.float` does. The
+  by -1 "integer overflow". Two that are not negative divide inline, and the helper takes the rest. The
+  module `numbers` defines `fxquotient` and `fxremainder` as them.
+- `shen-jit.sqrt`: arity 1, a number's square root, a float, inline, raising as `shen-jit.float` does. The
   module `numbers` defines `flsqrt` as it; unboxed code computes it with `float-sqrt`.
 - `shen-jit.word-op`: arity 3, a symbol naming an operation on 64-bit words, which wraps, and its two
   operands, the second ignored by those of one. A word is a byte buffer of 8 bytes, little-endian, and the
@@ -359,7 +362,7 @@ one with no fraction.
 | `(shen-jit.popcount X)`, `clz`, `ctz` | The bits set, and the leading and trailing zeros, of the 62 bits; `clz` and `ctz` of 0 are 62. |
 
 The JIT inlines the accesses named above, and `bit-and`, `bit-or`, `bit-xor`, `bit-not`, the
-shifts, `bswap32`, `clz` and `ctz`. The others call runtime helpers.
+shifts, `rotate32`, `bswap32`, `clz` and `ctz`. The others call runtime helpers.
 
 ## Lowering rules
 

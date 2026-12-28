@@ -58,11 +58,9 @@
             B (p3 (bit-xor A (shr A 29)))
          (bit-xor B (shr B 32))))
 
-(define round {usize --> usize --> usize}
-  Acc X -> (p1 (rot (wrap+ Acc (p2 X)) 31)))
-
 (define merge {usize --> usize --> usize}
-  Acc X -> (wrap+ (p1 (bit-xor Acc (round 0 X))) (p4 1)))
+  Acc X -> (let A (p2 X) B (rot A 31) C (p1 B) D (bit-xor Acc C)
+             (wrap+ (p1 D) (p4 1))))
 
 \\ Four lanes over the whole 32-byte blocks from P to E. K and M are the
 \\ two multipliers of a round: as arguments they stay in registers on
