@@ -1,5 +1,5 @@
 (namespace data
-  (export address append buffer? compare-values different equal get length? number? related? shared?
+  (export address append buffer? different equal get length? more number? related? resume room shared?
           size tagged? triple vector vector? word-equal?)
   (import binary dict heap (inventory prim) message numbers objects primitives runtime
           (storage state space) (value vm type tag pointer)))
@@ -22,7 +22,7 @@
   X -> (or (primitives.is? X #type.string) (primitives.is? X #type.bytes)))
 
 \\ Only objects and pairs can equal another word. Both tags are odd.
-\\ A procedure can pass this filter too, but will fail data.compare.
+\\ A procedure can pass this filter too, but will fail data.more.
 (define related? {value --> value --> boolean}
   A B -> (> (bit-and (bit-or A B) 1) 0))
 
@@ -85,53 +85,52 @@
               (vm.store S 1 (vm.load Q 1))
               (wrap+ I 2)))))
 
-(define vector-equal {(handle state) --> usize --> usize --> usize --> usize --> usize}
-  VM P Q N I ->
-    (let J (wrap- N (remaining P Q N))
-      (cases (= J N) I
-             (related? (vm.load P J) (vm.load Q J))
-               (pending VM (heap.after P J) (heap.after Q J) (wrap- N J) I)
-             true #different)))
-
-(define compare {(handle state) --> value --> value --> usize --> usize}
-  VM A B I ->
-    (cases (and (= (value.tag A) #tag.object) (= (value.tag B) #tag.object))
-             (let P (wrap- A #tag.object) Q (wrap- B #tag.object) H (vm.load P 0) Other (vm.load Q 0)
-                  T (value.type H)
-               (cases (not (= (bit-or H #value.vm-shared) (bit-or Other #value.vm-shared))) #different
-                      (= T #type.vector) (vector-equal VM (wrap+ P 8) (wrap+ Q 8) (value.size H) I)
-                      (or (= T #type.string) (= T #type.bytes))
-                        (if (word-equal? P Q (shr (wrap+ (value.size H) 7) 3)) I #different)
-                      (and (= T #type.float) (numbers.equal? A B)) I
-                      (and (= T #type.pointer) (= H Other)
-                           (= (vm.load P #pointer.kind) (vm.load Q #pointer.kind))
-                           (= (vm.load P #pointer.address) (vm.load Q #pointer.address))) I
-                      true #different))
-           (or (= (value.tag A) #tag.pair) (= (value.tag B) #tag.pair)) #different
-           (and (related? A B) (numbers.equal? A B)) I
-           true #different))
-
-\\ Equal heads can advance together without pushing a tail comparison.
-\\ Keep charging the usual comparison budget on cyclic lists.
+\\ Equal heads can advance together without pushing a tail comparison,
+\\ and the first fields that differ in a vector without pushing theirs.
+\\ Keep charging the usual comparison budget on cyclic terms.
 (define more {(handle state) --> value --> value --> usize --> usize --> usize}
   VM A B I Left ->
-    (if (and (not (= A B)) (= (value.tag A) #tag.pair) (= (value.tag B) #tag.pair))
-        (let P (wrap- A #tag.pair) Q (wrap- B #tag.pair)
-             X (vm.load P 0) Y (vm.load Q 0)
-          (cases (= Left 0) #vm.cleared
-                 (= X Y) (more VM (vm.load P 1) (vm.load Q 1) I (wrap- Left 1))
-                 (not (related? X Y)) #vm.false
-                 (= (vm.load P 1) (vm.load Q 1)) (more VM X Y I (wrap- Left 1))
-                 true (let Next (defer VM P Q I)
-                        (if (= Next #too-large) #vm.cleared
-                            (more VM X Y Next (wrap- Left 1))))))
-        (let Next (if (= A B) I (compare VM A B I))
-          (cases (= Next 0) #vm.true
-                 (= Next #different) #vm.false
-                 (or (= Next #too-large) (= Left 0))
-                   #vm.cleared
-                 true (let Q (storage.base VM #space.equals) J (wrap- Next 2)
-                        (more VM (vm.load Q J) (vm.load Q (wrap+ J 1)) J (wrap- Left 1)))))))
+    (cases (= A B)
+             (cases (= I 0) #vm.true
+                    (= Left 0) #vm.cleared
+                    true (let Q (storage.base VM #space.equals) J (wrap- I 2)
+                           (more VM (vm.load Q J) (vm.load Q (wrap+ J 1)) J (wrap- Left 1))))
+           (and (= (value.tag A) #tag.pair) (= (value.tag B) #tag.pair))
+             (let P (wrap- A #tag.pair) Q (wrap- B #tag.pair)
+                  X (vm.load P 0) Y (vm.load Q 0)
+               (cases (= Left 0) #vm.cleared
+                      (= X Y) (more VM (vm.load P 1) (vm.load Q 1) I (wrap- Left 1))
+                      (not (related? X Y)) #vm.false
+                      (= (vm.load P 1) (vm.load Q 1)) (more VM X Y I (wrap- Left 1))
+                      true (let Next (defer VM P Q I)
+                             (if (= Next #too-large) #vm.cleared
+                                 (more VM X Y Next (wrap- Left 1))))))
+           (and (= (value.tag A) #tag.object) (= (value.tag B) #tag.object))
+             (let P (wrap- A #tag.object) Q (wrap- B #tag.object) H (vm.load P 0) T (value.type H)
+               (cases (not (= (bit-or H #value.vm-shared) (bit-or (vm.load Q 0) #value.vm-shared))) #vm.false
+                      (= T #type.vector)
+                        (let N (value.size H) Rest (remaining (wrap+ P 8) (wrap+ Q 8) N)
+                             J (wrap+ 1 (wrap- N Rest))
+                          (if (= Rest 0) (more VM #vm.nil #vm.nil I Left)
+                              (let X (vm.load P J) Y (vm.load Q J)
+                                (cases (not (related? X Y)) #vm.false
+                                       (= Left 0) #vm.cleared
+                                       true (let K (wrap+ J 1)
+                                                 Next (pending VM (heap.after P K) (heap.after Q K) (wrap- Rest 1) I)
+                                              (if (= Next #too-large) #vm.cleared
+                                                  (more VM X Y Next (wrap- Left 1))))))))
+                      (cases (or (= T #type.string) (= T #type.bytes))
+                               (word-equal? P Q (shr (wrap+ (value.size H) 7) 3))
+                             (= T #type.float)
+                               (= (numbers.order (float.bits-usize (vm.load P #value.float.value))
+                                                 (float.bits-usize (vm.load Q #value.float.value))) 0)
+                             true (and (= T #type.pointer) (= H (vm.load Q 0))
+                                       (= (vm.load P #pointer.kind) (vm.load Q #pointer.kind))
+                                       (= (vm.load P #pointer.address) (vm.load Q #pointer.address))))
+                        (more VM #vm.nil #vm.nil I Left)
+                      true #vm.false))
+           (and (related? A B) (numbers.equal? A B)) (more VM #vm.nil #vm.nil I Left)
+           true #vm.false))
 
 (define equal {(handle state) --> value --> value --> fixed}
   VM A B ->
@@ -140,32 +139,16 @@
           (runtime.error VM (bytes "=: cyclic or oversized term"))
           Result)))
 
-\\ No guest allocation or collection here. Let the published primitive
-\\ path report an exhausted comparison budget or workspace.
-\\ The fourth callback argument starts at zero. Charge the flat prefix
-\\ against the same comparison budget when transferring to data.more.
-(define compare-values {value --> value --> usize --> usize --> usize}
-  A B VM Seen ->
-    (cases (= A B) #vm.true
-           (and (= (value.tag A) #tag.pair) (= (value.tag B) #tag.pair))
-             (let X (vm.load (wrap- A #tag.pair) 0) Y (vm.load (wrap- B #tag.pair) 0)
-               (cases (= Seen (shl 1 31)) #vm.cleared
-                      (= X Y) (compare-values (vm.load (wrap- A #tag.pair) 1)
-                                              (vm.load (wrap- B #tag.pair) 1) VM (wrap+ Seen 1))
-                      (= (bit-and (bit-or X Y) 1) 0) #vm.false
-                      true (more (state.make VM) A B 0 (wrap- (shl 1 31) Seen))))
-           (and (= (value.tag A) #tag.object) (= (value.tag B) #tag.object))
-             (let P (wrap- A #tag.object) Q (wrap- B #tag.object) H (vm.load P 0)
-               (cases (and (= (value.type H) #type.string) (= H (vm.load Q 0)))
-                        (if (word-equal? P Q (shr (wrap+ (value.size H) 7) 3)) #vm.true #vm.false)
-                      (and (= (value.type H) #type.vector) (= H (vm.load Q 0)))
-                        (let N (value.size H) I (wrap- N (remaining (wrap+ P 8) (wrap+ Q 8) N))
-                          (cases (= I N) #vm.true
-                                 (not (related? (vm.load P (wrap+ I 1)) (vm.load Q (wrap+ I 1)))) #vm.false
-                                 true (more (state.make VM) A B 0 (wrap- (shl 1 31) Seen))))
-                      true (more (state.make VM) A B 0 (wrap- (shl 1 31) Seen))))
-           (related? A B) (more (state.make VM) A B 0 (wrap- (shl 1 31) Seen))
-           true #vm.false))
+\\ Compiled code compares nearly all terms itself. It keeps its pending
+\\ comparisons in the same place, with room for this many words at first,
+\\ and hands them over with their end when it cannot go on. No collection
+\\ here.
+(constant room 512)
+
+(define resume {value --> value --> usize --> usize --> usize}
+  A B VM Top ->
+    (let S (state.make VM)
+      (more S A B (shr (wrap- Top (storage.base S #space.equals)) 3) (shl 1 31))))
 
 (define list-size {value --> usize --> usize}
   #vm.nil N -> N

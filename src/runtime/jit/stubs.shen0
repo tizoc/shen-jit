@@ -1,7 +1,7 @@
 (namespace stubs
   (export close open)
   (import api arithmetic data (decode build) (emit r machine) encoder foreign jit lower machine
-          (inventory prim) primitives runtime scalar (storage state) text (value vm type tag)))
+          (inventory prim) primitives runtime scalar (storage space state) text (value vm type tag)))
 
 \\ All guest bodies and shared stubs run in the adapter's frame.
 \\ Preserve raw FP and HP across the callback boundary. The helpers
@@ -153,10 +153,23 @@
           Entry)))
 
 \\ The tag matrix admits two pairs, two objects or a fixnum and a
-\\ possible float. Keep common failures out of the callback. No GC.
+\\ possible float. Pending comparisons go where data.more keeps them, up
+\\ to R5, so that it can take over from any point. No GC.
+
+\\ Add the words in A and B. Jump when there is no room for two more.
+\\ The walker then makes room, and it stays for the next comparison.
+(define later {(handle build) --> usize --> usize --> usize}
+  E A B ->
+    (do (emit.store E #r.r5 0 A)
+        (emit.store E #r.r5 8 B)
+        (emit.offset E #r.r5 #r.r5 16)
+        (emit.above-limit E #r.r5 #state.equal-last)))
+
 (define equal {(handle build) --> usize}
   E ->
     (let Entry (emit.label E)
+         _ (read E #r.r5 (wrap+ #state.bases #space.equals))
+         Again (emit.label E)
          _ (emit.and-bits E #r.r2 #r.r0 7)
          Pair (emit.eq-imm E #r.r2 #tag.pair)
          Object (emit.eq-imm E #r.r2 #tag.object)
@@ -176,7 +189,9 @@
          _ (emit.and-bits E #r.r3 #r.r2 127)
          Floats (emit.eq-imm E #r.r3 (value.header #type.float 0))
          Vector (emit.eq-imm E #r.r3 (value.header #type.vector 0))
-         Other (emit.ne-imm E #r.r3 (value.header #type.string 0))
+         String (emit.eq-imm E #r.r3 (value.header #type.string 0))
+         Other (emit.ne-imm E #r.r3 (value.header #type.bytes 0))
+         _ (lower.here E String)
          _ (emit.shift-right E #r.r2 #r.r2 8)
          _ (emit.offset E #r.r2 #r.r2 7)
          _ (emit.shift-right E #r.r2 #r.r2 3)
@@ -189,8 +204,6 @@
          _ (emit.offset E #r.r1 #r.r1 8)
          _ (emit.offset E #r.r2 #r.r2 (wrap- 0 1))
          _ (emit.bind E (emit.branch E) Word)
-         \\ Keep both original vectors for the first non-identical
-         \\ element and let the walker respect traversal order.
          _ (lower.here E Vector)
          _ (emit.shift-right E #r.r2 #r.r2 8)
          _ (emit.shift-left E #r.r2 #r.r2 3)
@@ -202,7 +215,11 @@
          _ (emit.load E #r.r4 #r.r4 (wrap- 0 #tag.object))
          _ (emit.offset E #r.r2 #r.r2 (wrap- 0 8))
          _ (emit.bind E (emit.eq E #r.r3 #r.r4) Flat)
-         Nested (emit.branch E)
+         Nested (encoder.op E #machine.bits-set #r.r3 1 0)
+         Atoms (encoder.op E #machine.bits-clear #r.r4 1 0)
+         _ (lower.here E Nested)
+         Full (later E #r.r3 #r.r4)
+         _ (emit.bind E (emit.branch E) Flat)
          \\ R0 is boxed, R1 a fixnum. Conversion is exact up to
          \\ 2^53 inclusive. Preserve both operands beyond that.
          _ (lower.here E Mixed)
@@ -237,19 +254,42 @@
          _ (emit.and-bits E #r.r2 #r.r1 7)
          _ (emit.bind E (emit.eq-imm E #r.r2 #tag.pair) Spine)
          Tail (emit.branch E)
-      (do (lower.here E Diff) (lower.here E DifferentHeads)
-          (lower.here E NotFloat) (lower.here E Different) (lower.here E Mismatch)
-          (emit.imm E #r.r0 #vm.false)
-          (emit.jump E #r.cache)
-          (lower.here E End) (lower.here E Same) (lower.here E Equal) (lower.here E Tie)
-          (emit.imm E #r.r0 #vm.true)
-          (emit.jump E #r.cache)
-          (lower.here E Wide) (lower.here E Nested) (lower.here E Other)
-          (emit.imm E #r.r4 0)
-          (lower.here E Complex) (lower.here E Limit) (lower.here E EndA) (lower.here E Tail)
+         \\ Compare two heads before their tails.
+         _ (lower.here E Complex)
+         _ (emit.load E #r.r2 #r.r0 (wrap- 8 #tag.pair))
+         _ (emit.load E #r.r3 #r.r1 (wrap- 8 #tag.pair))
+         Deep (later E #r.r2 #r.r3)
+         _ (emit.load E #r.r0 #r.r0 (wrap- 0 #tag.pair))
+         _ (emit.load E #r.r1 #r.r1 (wrap- 0 #tag.pair))
+         _ (lower.here E EndA)
+         _ (lower.here E Tail)
+         Check (emit.label E)
+         _ (emit.bind E (arithmetic.structural E) Again)
+         _ (lower.here E Diff) _ (lower.here E DifferentHeads) _ (lower.here E Atoms)
+         _ (lower.here E NotFloat) _ (lower.here E Different) _ (lower.here E Mismatch)
+         _ (emit.imm E #r.r0 #vm.false)
+         _ (emit.jump E #r.cache)
+         _ (lower.here E End) _ (lower.here E Same) _ (lower.here E Equal) _ (lower.here E Tie)
+         Next (emit.label E)
+         More (emit.above-limit E #r.r5 (wrap+ #state.bases #space.equals))
+         _ (emit.imm E #r.r0 #vm.true)
+         _ (emit.jump E #r.cache)
+         _ (lower.here E More)
+         _ (emit.offset E #r.r5 #r.r5 (wrap- 0 16))
+         _ (emit.load E #r.r0 #r.r5 0)
+         _ (emit.load E #r.r1 #r.r5 8)
+         _ (emit.bind E (emit.eq E #r.r0 #r.r1) Next)
+         \\ A cyclic term comes here for ever. Now and then let the walker
+         \\ take over, which counts from there.
+         _ (read E #r.r3 #state.equal-steps)
+         _ (emit.offset E #r.r3 #r.r3 1)
+         _ (write E #state.equal-steps #r.r3)
+         _ (emit.bind E (encoder.op E #machine.bits-set #r.r3 16777215 0) Check)
+      (do (lower.here E Wide) (lower.here E Full) (lower.here E Deep)
+          (lower.here E Other) (lower.here E Limit)
           (emit.mov E #r.r2 #r.vm)
-          (emit.mov E #r.r3 #r.r4)
-          (encoder.op E #machine.call4 (ffi.callback (fn data.compare-values)) 0 0)
+          (emit.mov E #r.r3 #r.r5)
+          (encoder.op E #machine.call4 (ffi.callback (fn data.resume)) 0 0)
           (emit.jump E #r.cache)
           Entry)))
 

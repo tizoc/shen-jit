@@ -837,10 +837,13 @@ executable memory. Installed bodies stay in the program. The profiler
 and perf map can also keep code addresses alive. Enabling interrupt checks
 keeps the old bodies because active frames can still be running them.
 
-`=` walks pair tails in a loop of its own and enters it directly for a head that is a pair; other heads and
-vector elements go through the general comparator. The recursion depth is an argument, so no state is shared
-between calls or threads. A fixnum equals a float when the float, in range, truncates to it and converts back to
-itself. Strings and buffers compare whole words, as padding is always 0.
+`=` of two objects or two pairs calls a shared stub, which compares nearly every term without the runtime. It walks a
+list's tails in a loop, and keeps the pairs of values still to compare in a list of its own, outside the heap. Atoms
+that differ end it before anything nested is looked at. `data.more` in the runtime keeps the same list, so the stub
+can hand over at any point: when the list has no room left, for a fixnum beyond 2^53 beside a float, for a rare type,
+and now and then in a long comparison, as only the runtime counts steps and so ends on a cyclic term. The list starts
+with room for 256 pairs of values. The runtime makes it longer, up to a limit, and it stays so for later comparisons,
+until `shen-jit.trim-heap`. Strings and buffers compare whole words, as padding is always 0.
 
 ## Collection
 

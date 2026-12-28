@@ -810,7 +810,7 @@ test-kernel-stress: test-isolates-stress test-stage1-stress
 
 # What a change to the runtime, the JIT, the lowerer or the port must pass (about 20 s).
 test-core: test check-lowerer check-generated test-kernel test-stlib test-thorn \
-  test-native test-ffi test-overrides test-structs test-frames test-isolates test-modules test-type-errors test-closed test-typed
+  test-native test-ffi test-overrides test-equality test-structs test-frames test-isolates test-modules test-type-errors test-closed test-typed
 
 # Shen values held across calls that may collect in src/runtime, for each target and kind of runtime (tools/check-values.shen).
 .PHONY: check-values
@@ -873,6 +873,13 @@ FRAME_TESTS = SHEN_JIT_MAX_HEAP=32M $(1) eval -e '(set *fr.n* 15000)' -l tests/f
   SHEN_JIT_MAX_HEAP=32M SHEN_JIT_GC_STRESS=1 $(1) eval -e '(set *fr.n* 300)' -l tests/frames.shen | $(FFI_RESULT)
 test-frames: $(BUILD)/shen-jit
 	$(call FRAME_TESTS,$(BUILD)/shen-jit)
+
+# = on random terms, in compiled code and then in the runtime alone.
+.PHONY: test-equality
+EQUALITY_TEST = $(1) eval -l tests/equality.shen -e '(eq.run 3000 7)' | $(FFI_RESULT)
+test-equality: $(BUILD)/shen-jit
+	$(call EQUALITY_TEST,$(BUILD)/shen-jit)
+	$(call EQUALITY_TEST,SHEN_JIT_SLOW_PRIMS=1 $(BUILD)/shen-jit)
 
 # Isolates (src/runtime/concurrency/), and the same with a collection at every allocation.
 test-isolates: $(BUILD)/shen-jit

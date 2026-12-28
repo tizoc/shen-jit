@@ -2117,12 +2117,17 @@ cat > "$dir/deep.shen" <<'SHEN'
 (output "both ~S ~S~%" (= (deep-both 16 x) (deep-both 16 x)) (= (deep-both 16 x) (deep-both 16 y)))
 (define deep-wide 0 Leaf -> [] N Leaf -> [(deep-heads 1000 Leaf) | (deep-wide (- N 1) Leaf)])
 (output "wide ~S ~S~%" (= (deep-wide 300 x) (deep-wide 300 x)) (= (deep-wide 300 x) (deep-wide 300 y)))
+(define deep-row V N N _ _ -> V V I N At X -> (deep-row (address-> V I [(if (= I At) X I)]) (+ I 1) N At X))
+(define deep-rows N At X -> (= (deep-row (absvector N) 0 N At same) (deep-row (absvector N) 0 N At X)))
+(define deep-row-tests N -> [(deep-rows N 0 same) (deep-rows N 0 x) (deep-rows N (- N 1) x) (deep-rows N 0 same)])
+(output "rows ~S~%" (map (fn deep-row-tests) [255 256 257 3000 20000 257]))
 SHEN
 "$SHEN" eval -l "$dir/deep.shen" 2>&1 > "$dir/deep.out"
 check deep-equal-heads "$dir/deep.out" "heads true false"
 check deep-equal-vectors "$dir/deep.out" "vectors true false"
 check deep-equal-both "$dir/deep.out" "both true false"
 check deep-equal-wide "$dir/deep.out" "wide true false"
+check deep-equal-rows "$dir/deep.out" "rows [[true false false true] [true false false true] [true false false true] [true false false true] [true false false true] [true false false true]]"
 # Cyclic terms raise a catchable error instead of overflowing or terminating the process.
 "$SHEN" eval -e '(let A (absvector 2) B (absvector 2) _ (address-> A 0 A) _ (address-> A 1 A) _ (address-> B 0 B) _ (address-> B 1 B) (output "~A~%" (trap-error (= A B) (/. E (error-to-string E)))))' \
     > "$dir/cyclic-equal.out" 2>&1

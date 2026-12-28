@@ -1,6 +1,6 @@
 (namespace arithmetic
   (export arith-fix bind bits boolean branch dest emit exit? f0 f1 finish identity jump
-          next same target-dead? unused?)
+          next same structural target-dead? unused?)
   (import allocate (decode build slow) (emit r machine) encoder heap (inventory op prim) liveness lower
           numbers runtime scalar (storage state) (value vm type tag)))
 

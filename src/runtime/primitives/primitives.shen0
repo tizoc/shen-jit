@@ -264,7 +264,7 @@
     (and (storage.resize VM #space.private (storage.used VM #space.private))
          (storage.resize VM #space.buffer 18)
          (storage.resize VM #space.borrowed 0)
-         (storage.resize VM #space.equals 0)
+         (storage.resize VM #space.equals #data.room)
          \\ Keep the DLL name and its UTF-16 copy together across trim.
          (storage.resize VM #space.convert 1536)
          (storage.resize VM #space.share 0)

@@ -1,5 +1,5 @@
 (namespace numbers
-  (export bits box decimal digits divide equal? integer? invalid math number? parse popcount sqrt str to-float
+  (export bits box decimal digits divide equal? integer? invalid math number? order parse popcount sqrt str to-float
           truncate value write)
   (import binary data heap (inventory prim) message objects primitives runtime (storage state)
           (value type)))

@@ -502,6 +502,49 @@ Lowering rules, the collector and the kernel port have their own sections.
 
 ## Equality
 
+- **Vectors in structural `=`** (2026-12-27, Apple M3 Max, macOS arm64, and a Ryzen 5 5600X, Linux in a
+  virtual machine, against the build before). A vector with a field that was equal but not identical went to the
+  general walk, which scanned it again, saved every pair of fields that differed and read the first one
+  back. Now the walk goes on with the first pair and saves only the later ones. Before that, compiled
+  code's own helper goes on without the walk where a single field differs, and compares buffers as it did
+  strings. The walk's helper for two objects returns a boolean instead of a stack index or a code, which
+  paid for most of it: the runtime has 1 more instruction on arm64 and 63 on x86-64.
+
+  Times in ms from `tests/bench/equality-structure.shen` and loops like its own, the mean over five code
+  offsets of the median of two runs:
+
+  | Compared | M3 Max | Ryzen |
+  | --- | --- | --- |
+  | Three fields, one a buffer | 188.5 → 95.0 | 252.7 → 108.7 |
+  | The same inside another | 280.9 → 131.1 | 378.5 → 151.5 |
+  | List of tuples of integers | 65.7 → 51.9 | 72.0 → 61.9 |
+  | List of tuples with a list and a string | 89.1 → 67.4 | 124.1 → 92.1 |
+  | List of records, two fields differing | 74.1 → 62.4 | 95.0 → 78.6 |
+  | `mixed`, vectors and pairs in turn | 80.2 → 42.2 | 89.8 → 68.1 |
+  | `bytes-33` | 26.0 → 19.0 | 28.8 → 18.8 |
+  | `vector-of-bytes`, eight buffers | 34.2 → 33.7 | 46.6 → 46.1 |
+  | `binary`, pairs alone | 28.8 → 30.8 | 35.4 → 34.9 |
+  | `nested`, pairs alone | 53.2 → 53.9 | 62.5 → 61.8 |
+
+  `bytes-last-mismatch` gains as `bytes-33` does and `bytes-1024` takes a tenth less. The other rows of the
+  benchmark, flat vectors and loading Datalog, SMT, `http/server` and Git take the same.
+
+  The order of comparisons, the budget and the errors are as before. 12,000 random pairs of terms, with
+  shared copies, floats against integers and vectors of other lengths among them, gave the same answer or
+  error as the old code at each of 20 budgets, compiled and through the primitive, and the answer of a
+  comparison written in Shen. Six planted mistakes were caught. A vector holding only itself now takes
+  8.7 s to reach the limit, against 33.5.
+
+  **Tried and left out:**
+  - The same without changing the walk. It took 47 more instructions on arm64 and gained on the first two
+    rows, but 7% on `mixed` and nothing on the lists.
+  - Testing for a pair before testing for the same word. `binary` took 27.4 ms on the M3 Max, but
+    `vector-of-bytes` 37.4 and the list of tuples 57.1. The Ryzen took the same.
+  - Going from the helper into the walk at the first pair, without scanning the start of the vector again.
+    It took 38 more instructions on arm64 for 5% on `vector-of-bytes`.
+  - Looking for a single differing field however long the vector. With 1,000 fields that differ at both
+    ends it took a third longer on the Ryzen and 40% on the M3 Max. The helper looks at 32.
+
 - **Which specializations pay for themselves** (2026-12-16, Apple M3 Max, macOS arm64, against
   the preceding build, rotating order). After identity and tag tests, calling the primitive
   dispatcher for structural equality added 35% to parsing this project's design document as

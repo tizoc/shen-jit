@@ -2028,3 +2028,85 @@ of three in ms on the M3 Max:
 Shen/Scheme reads the bytes in 27 ms, writes them in 143 and compares the
 vectors with vectors in them in 246. The rows for `shen-jit.bytes?` and
 buffers run only under Shen/JIT.
+
+### `=` keeps its own list of what is left to compare (2026-12-28)
+
+The shared stub for `=` finished only flat vectors, strings, floats and list
+spines. Anything nested went to the runtime's walk, which cost a call and its
+saved registers. The stub now keeps the pairs of values still to compare in
+the walk's own scratch area, in the walk's format, so it finishes nearly every
+term, and can hand over at any point when it cannot go on. The runtime's
+separate comparison of two objects went away, so the change adds ten lines.
+Cycles for one `=` on the M3 Max:
+
+| Terms | C runtime | Before | Now |
+| --- | ---: | ---: | ---: |
+| Lists of 4 strings | 64 | 136 | 70 |
+| Lists of 4 vectors | 88 | 130 | 78 |
+| Lists of 4 lists | 54 | 87 | 64 |
+| Tuples with a string | 58 | 115 | 49 |
+| Vectors of 2 floats | 48 | 159 | 41 |
+| Vectors of 4 vectors | 106 | 149 | 79 |
+| Vectors with a list | 36 | 50 | 33 |
+| Vectors of 4 numbers | 24 | 18 | 18 |
+| Strings | 9.6 | 14 | 14 |
+
+On the Ryzen 5 5600X, in a Linux virtual machine, tuples with a string went
+from 36 to 12 ns and vectors of 2 floats from 57 to 11. Vectors of 4 and 16
+numbers took 0.1 and 0.5 ns more there. Timings of one binary moved by as much
+as 0.9 ns between sessions.
+
+Only the runtime counts steps, so the stub hands over once in 2^24 comparisons,
+and a cyclic term still ends in the same error after 1.4 s. `make test-equality`
+compares `=` on random terms with a plain definition of it.
+
+A recursive comparison in Shen/0 was tried first, in three versions. Every call
+saved 10 to 12 registers, so terms that the stub used to finish got slower.
+
+Looking up a float in a dictionary takes a third less, and a string, a pair or
+a vector up to a tenth less. That is still 1.3 to 1.8 times what the C runtime
+takes. Hashing is as fast, and buckets have the same shape. What is left is
+spread over many small functions, with no part that stands out.
+
+## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+A review of the work since 0.23 led to two mistakes in it. The commits that made
+them now have the corrections, so "before" is a state that is not in the history.
+
+- **Files open for input reached child processes on Linux.** The reader behind
+  `read-byte` calls `open`, where `fopen` had been given a mode that sets
+  close-on-exec. A program started by C's `system` had the file open. `lib/process`
+  closes what it does not pass on, so its children did not. The static build adds
+  the flag to every `open`, and macOS never set it for `fopen` either.
+- **`=` on vectors with 256 nested values or more.** The shared stub had room for 256
+  pairs of values still to compare. At the next one it handed the whole term to
+  the runtime, which scanned the vector again from the start. Vectors of 256 to
+  1,000 strings took longer than in 0.23.
+
+The runtime already makes the list longer when it needs to, and keeps it so, but the
+stub went on testing against the first size. The end of the list is now a word in the
+VM's state, set where the list moves, so the stub's test is one comparison with
+memory. Working the end out in the stub from the address and the size took 0.2 ns
+more for each nested value on the Ryzen, at every length.
+
+ns for each element of two equal vectors, best of 15:
+
+| | M3 0.23 | M3 before | M3 after | M3 C | Ryzen before | Ryzen after | Ryzen C |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 strings | 5.8 | 2.5 | 2.5 | 4.7 | 3.2 | 3.2 | 4.9 |
+| 256 strings | 5.6 | 9.6 | 2.4 | 4.4 | 10.7 | 3.1 | 4.8 |
+| 1,000 strings | 6.0 | 6.1 | 2.3 | 4.4 | 6.9 | 3.1 | 4.8 |
+| 100,000 strings | 5.0 | 4.9 | 2.4 | 3.8 | 5.7 | 3.1 | 4.8 |
+| 100 lists of one | 3.2 | 2.1 | 2.0 | 2.0 | 2.5 | 2.5 | 3.4 |
+| 256 lists of one | 3.1 | 5.3 | 2.0 | 1.9 | 7.7 | 2.4 | 3.3 |
+| 1,000 lists of one | 3.0 | 3.4 | 1.9 | 1.9 | 5.0 | 2.4 | 3.3 |
+
+The equality test now trims the heap now and then, which makes the list short again.
+Without that, a stub that kept the longer limit passed every case.
+
+A second review found that this made `=` slower in isolates on macOS. A worker that
+ends there is kept for the next isolate, and its reset cleared the new word but kept
+the list, so every nested value went to the runtime until the list next moved. On the
+M3 Max, `=` on vectors of 10 strings took 7.3 ns for each string in every worker after
+the first, from 2.4. The reset now keeps the word, and they take 2.4 again. The
+results were right all along, so `publication.py` checks the word itself.

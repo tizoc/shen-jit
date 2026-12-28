@@ -8,6 +8,8 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - `shen-jit.bytes?` compiles to a test of the value's header, as `string?` does, and no longer calls the runtime.
+- `=` is faster on byte buffers, and on vectors, tuples and lists with lists, strings, floats, buffers or other
+  vectors in them, often by half or more.
 - `read-byte` from a file takes about a third of the time on macOS, and about a fifth less on Linux.
 - Storing a signed 32-bit integer in a buffer, with `shen-jit.s32!` or `buffer.s32-le->`, takes about a third
   of the time or less, as it no longer calls the runtime.

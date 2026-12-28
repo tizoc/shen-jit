@@ -84,8 +84,9 @@
                Empty))))
 
 \\ A cached worker has never evacuated. Clear the allocation area
-\\ and private tables before publishing a new actor. Keep only bases
-\\ and capacities. Include the stack beyond its initial active prefix.
+\\ and private tables before publishing a new actor. Keep only bases,
+\\ capacities and equal-last, which follows from them. Include the
+\\ stack beyond its initial active prefix.
 (define clear {(handle state) --> usize --> usize --> i32}
   _ _ #space.count -> 0
   VM Zero I ->
@@ -98,8 +99,10 @@
 (define reset {(handle state) --> i32}
   VM ->
     (let End (wrap+ (usize.of #state.bases) (wrap* 3 #space.count))
+         Last (state.equal-last VM)
       (do (clear VM (io.service (state.make (state.program VM)) #io.stdio.zero) 0)
           (vm.fill (state.base VM) 0 #state.bases)
+          (state.equal-last-> VM Last)
           (storage.fill (state.base VM) End (storage.header 0) 0))))
 
 (define start {(handle actor) --> (handle state) --> usize --> usize --> i32}

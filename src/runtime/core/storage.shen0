@@ -49,7 +49,7 @@
   stats-clock gc-time longest peak large-at-peak append-stub equal-stub join-stub
   profile threads mutex
   group actor program spare-words shared-index globals-end heap-map reserved spare-worker
-  check-limit slow-prims perf-map
+  check-limit slow-prims perf-map equal-steps equal-last
   win-error win-get win-set win-main chunks next-pinned end-pinned bases)
 
 \\ Publish the watermark before rechecking the flag. A signal either
@@ -335,6 +335,8 @@
              true (do (when (and (> Old 0) (> N 0)) (vm.copy Q P (if (< Old N) Old N)))
                       (set-base VM Area Q)
                       (when (> P 0) (if-guarded (guarded-free P Old) (vm.free-pages P (pages Old))))
+                      \\ Compiled code adds pairs up to the last that fits.
+                      (when (= Area #space.equals) (state.equal-last-> VM (address VM Area (wrap- N 2))))
                       (forget VM Area N)))))
 
 (define grow {(handle state) --> usize --> usize --> usize --> boolean}

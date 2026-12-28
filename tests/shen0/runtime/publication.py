@@ -1,4 +1,4 @@
-"""Exercise publication through a foreign reader on the host architecture."""
+"""Exercise publication through a foreign reader on the host architecture, and the reset of a kept worker."""
 from pathlib import Path
 import runpy
 import subprocess
@@ -35,6 +35,17 @@ DRIVER = """
       18 -> (encoder.op (decode.build.make E) #emit.machine.eq #emit.r.r0 #emit.r.r0 0)
       _ -> 0))
 
+\\\\ Only macOS keeps a worker. Its reset leaves each area's room, and so the word that says where the room for = ends.
+(define probe.reset? {(handle storage.state) --> boolean}
+  VM ->
+    (and (io.open VM) (storage.ensure VM #storage.space.equals #data.room)
+         (do (storage.state.program-> VM (storage.state.base VM))
+             (worker.reset VM)
+             (and (= (storage.state.program VM) 0)
+                  (= (storage.state.equal-last VM)
+                     (storage.address VM #storage.space.equals
+                                      (wrap- (storage.capacity VM #storage.space.equals) 2)))))))
+
 (define launch.storage-run {(handle storage.state) --> i32}
   VM ->
     (if (and (machine.open VM) (storage.ensure VM #storage.space.compiler 2))
@@ -44,7 +55,8 @@ DRIVER = """
              F (if (> Lib 0) (ffi.symbol Lib (bytes "exercisec#0;")) 0)
              R (if (> F 0) (ffi.call F E
                                     (ffi.callback (fn probe.write)) 0 0 0 0) 1)
-          (do (if (> Lib 0) (ffi.close Lib) 0) (machine.shutdown VM) (i32.truncate-usize R)))
+          (do (if (> Lib 0) (ffi.close Lib) 0) (machine.shutdown VM)
+              (if (and (= R 0) (= #outgoing.apple (usize.of 1)) (not (probe.reset? VM))) 2 (i32.truncate-usize R))))
         1))
 """
 

@@ -1048,6 +1048,20 @@ has them."
 (value false (= (shen-jit.string->bytes "abc") (shen-jit.string->bytes "abd")))
 (value false (= (shen-jit.string->bytes "abc") (shen-jit.string->bytes "abcd")))
 (value false (= (shen-jit.string->bytes "abc") "abc"))
+"Vectors that differ in one field, in several, at both ends of a long one, or
+in length, and copies shared between isolates."
+(value t.eq (defun t.eq (A B) (cons (= A B) (cons (= B A) ()))))
+(value t.vec (defun t.vec (N I X) (address-> (shen-jit.filled-vector N x) I X)))
+(value t.ends (defun t.ends (N X Y) (address-> (t.vec N 0 (cons X ())) (- N 1) (cons Y ()))))
+(value t.wrap (defun t.wrap (N X) (if (= N 0) X (t.wrap (- N 1) (t.vec 3 1 X)))))
+(value ((true true) (true true) (true true)) (cons (t.eq (t.vec 3 0 (cons 1 ())) (t.vec 3 0 (cons 1.0 ()))) (cons (t.eq (t.vec 3 1 (shen-jit.bytes 9)) (t.vec 3 1 (shen-jit.bytes 9))) (cons (t.eq (t.vec 3 2 (cn "a" "b")) (t.vec 3 2 "ab")) ()))))
+(value ((false false) (false false) (false false)) (cons (t.eq (t.vec 3 0 (cons 1 ())) (t.vec 3 0 (cons 2 ()))) (cons (t.eq (t.vec 3 1 (shen-jit.bytes 9)) (t.vec 3 1 (shen-jit.bytes 8))) (cons (t.eq (t.vec 3 2 (cn "a" "b")) (t.vec 3 2 y)) ()))))
+(value ((true true) (true true) (true true)) (cons (t.eq (t.ends 2 1 2) (t.ends 2 1 2)) (cons (t.eq (t.ends 6 1 2) (t.ends 6 1 2)) (cons (t.eq (t.ends 40 1 2) (t.ends 40 1 2)) ()))))
+(value ((false false) (false false) (false false)) (cons (t.eq (t.ends 2 1 2) (t.ends 2 1 3)) (cons (t.eq (t.ends 6 1 2) (t.ends 6 1 3)) (cons (t.eq (t.ends 40 1 2) (t.ends 40 3 2)) ()))))
+(value ((true true) (false false)) (cons (t.eq (t.wrap 50 (t.ends 6 1 2)) (t.wrap 50 (t.ends 6 1 2))) (cons (t.eq (t.wrap 50 (t.ends 6 1 2)) (t.wrap 50 (t.ends 6 1 3))) ())))
+(value ((true true) (false false)) (cons (t.eq (cons (t.ends 6 1 2) (t.wrap 2 "a")) (cons (t.ends 6 1 2) (t.wrap 2 "a"))) (cons (t.eq (cons (t.ends 6 1 2) (t.wrap 2 "a")) (cons (t.ends 6 1 2) (t.wrap 2 "b"))) ())))
+(value ((false false) (false false)) (cons (t.eq (shen-jit.filled-vector 2 x) (shen-jit.filled-vector 3 x)) (cons (t.eq (cons (t.vec 2 0 "a") ()) (cons (t.vec 3 0 "a") ())) ())))
+(value ((true true) (false false)) (cons (t.eq (isolate.share (t.wrap 2 (t.ends 6 1 2))) (t.wrap 2 (t.ends 6 1 2))) (cons (t.eq (isolate.share (t.wrap 2 (t.ends 6 1 2))) (t.wrap 2 (t.ends 6 1 3))) ())))
 "Unsigned hash reduction, including a high-bit hash and a zero remainder."
 (value 106604 (shen-jit.hash 1 1000000))
 (value 339302739773382436 (shen-jit.hash -1 2305843009213693951))
