@@ -13,9 +13,8 @@ All notable changes to this project are documented in this file. The format is b
 - `=` takes about a tenth to a quarter less time on lists, strings, vectors and floats, and the code compiled for it
   is smaller.
 - `read-byte` from a file takes a tenth of the time or less, as compiled code takes the byte from a buffer itself.
-- `write-byte` to a file takes less than half the time on macOS, and about the same on Linux, as it no longer
-  locks the file. A program that embeds Shen must not call `fflush(NULL)` or `exit` from another thread while
-  Shen code runs.
+- `write-byte` to a file takes less than half the time on macOS, as it no longer locks the file. A program that
+  embeds Shen must not call `fflush(NULL)` or `exit` from another thread while Shen code runs.
 - Storing a signed 32-bit integer in a buffer, with `shen-jit.s32!` or `buffer.s32-le->`, takes about a third
   of the time or less, as it no longer calls the runtime.
 - `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.
@@ -36,6 +35,8 @@ All notable changes to this project are documented in this file. The format is b
 - `shen-jit.xxh64` takes less than half the time on keys of 200 bytes, about a quarter on 4 KB and about half on
   many keys of 8 bytes.
 - Every other primitive that calls the runtime takes about a nanosecond less a call.
+- On Linux, compiled code lies near the runtime's own code. On a Ryzen 5 5600X this takes about a nanosecond off each
+  `=` that compares more than a word, up to a fifth off `cn` with a long string, and a sixth off `write-byte`.
 
 ## [0.23] - 2026-12-26
 

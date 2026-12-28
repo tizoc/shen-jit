@@ -710,6 +710,11 @@ It drops them on return, including an error. The one primitive that calls Shen,
 `shen-jit.apply`, gives up those slots before re-entry. Its arguments pass into
 the new guest window before any collection on the successful path.
 
+On Linux the stubs and each slab of compiled code ask for addresses near the program (`pages` in
+`src/runtime/platform/linux.shen0`). Otherwise the heap's reservation, 192 GiB by default, lies between the
+stubs and compiled code, and some x86-64 processors take longer over a jump that far. If the addresses are taken, Linux
+picks others, which costs only time.
+
 ### Exceptions
 
 There is a handler stack with direct resumption. A handler record holds a frame offset and a catch address, and no

@@ -31,8 +31,17 @@
             (io.link (cursor.base H) #cursor.truncate (bytes "ftruncatec#0;"))
             (io.link (cursor.base H) #cursor.close (bytes "closec#0;"))
             (io.link (cursor.base H) #cursor.protect (bytes "mprotectc#0;"))
+            (= (cursor.near-> H (near (ffi.callback (fn answer)))) 0)
             (= (cursor.flush-> H (if (= (usize.of #outgoing.sysv) 1) (stale H)
                                      (linux.cache-policy (cursor.base H)))) 0)))
+
+\\ Some x86-64 processors take longer over a branch that goes far. The
+\\ heap's reservation would part compiled code from the shared code, so
+\\ ask for addresses by the program P, each slab after the last. Linux
+\\ picks another place when the range is taken. It loads a static
+\\ program above every other mapping, with room before the stack.
+(define near {usize --> usize}
+  P -> (if-static (wrap+ P (shl 1 24)) (wrap- P (shl 1 30))))
 
 \\ An x86-64 processor sees code changed through the other alias. Rosetta
 \\ can keep running its old translation. Change a function that has run
@@ -78,10 +87,12 @@
     (let Map (cursor.map H)
          RW (ffi.call Map 0 N 3 1 Fd 0)
       (if (= RW (wrap- 0 1)) 0
-          (let RX (ffi.call Map 0 N 5 1 Fd 0)
+          (let RX (ffi.call Map (cursor.near H) N 5 1 Fd 0)
             (if (= RX (wrap- 0 1))
                 (do (vm.free-pages RW N) (usize.of 0))
-                (do (slab.code-slab.delta-> (slab.code-slab.make RW) (wrap- RX RW)) RW))))))
+                (do (cursor.near-> H (wrap+ RX N))
+                    (slab.code-slab.delta-> (slab.code-slab.make RW) (wrap- RX RW))
+                    RW))))))
 
 (define open-slab {(handle cursor) --> usize --> usize}
   H N ->

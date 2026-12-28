@@ -38,6 +38,9 @@ static void permissions(Word address)
         if (sscanf(line, "%lx-%lx %4s", &start, &end, mode) == 3 &&
             start <= address && address < end) {
             assert(strcmp(mode, "r-xs") == 0);
+            /* Generated code lies by the program, whose callback this is. */
+            Word program = (Word)writer;
+            assert((address > program ? address - program : program - address) >> 32 == 0);
             fclose(maps);
             return;
         }

@@ -116,7 +116,7 @@
 \\ scratch and relocations down from the end. Keep labels and patch addresses
 \\ in scratch until publication translates labels to executable addresses.
 (layout cursor words
-  library map create truncate close protect flush name next top error origin wide bins)
+  library map create truncate close protect flush name next top error origin wide near bins)
 (constant scratch 4096)
 (constant space 134217728)
 (layout relocation words at kind label)

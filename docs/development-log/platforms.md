@@ -2455,10 +2455,53 @@ so they are 192 GB apart by default and 3 GB with a limit of 1 GB. With that lim
 every call to a stub and back takes about 1.2 ns less, before and after this
 change. The suite takes 1.2% less, "string (short) prepend long" 15% and
 `write-byte` 8%. The M3 Max shows no difference. The table has the default, and a
-comparison should use one setting throughout. Not changed yet.
+comparison should use one setting throughout. The next entry changes this.
 
 A worker thread kept copies of the addresses of four stubs, which only the
 builder's compiler reads. They are gone.
+
+## Compiled code near the program on Linux (2026-12-28, Ryzen 5 5600X)
+
+The entry above found that by default the heap's reservation of 192 GB lay
+between the shared stubs and compiled code, and that a jump across it and back
+took about 1.2 ns more than a short one. The baseline is `ff1a4266`.
+
+Two ways were tried, each a few lines:
+
+- **Reserve the heap before the stubs.** The suite's mean of 71 rows was 0.987. But
+  the heap's size depends on the image and on `SHEN_JIT_MAX_HEAP`, which are read
+  after the stubs are made, so startup would need another order.
+- **Ask for addresses near the program,** as a hint to `mmap` for each slab. The
+  mean was 0.986 in the same run, and rows that also call the runtime gained a
+  little more. This one is kept.
+
+The hint starts 1 GiB below the program, clear of the C heap above it, and moves up
+with each slab. Linux loads a static program at the top of the other mappings,
+where the space below is taken, so there it starts 16 MiB above. When the
+addresses are taken, as after 1 GiB of compiled code or in a shared library below
+which the heap lies, Linux picks others, as before. A build that left room for
+only a few slabs passed the eval cases with the rest elsewhere.
+
+ns for each turn of a loop on the Ryzen, with an empty loop at 0.72:
+
+| | before | after | C |
+| --- | --- | --- | --- |
+| `=`, strings of 16 bytes, value | 4.6 | 3.8 | 3.6 |
+| `=`, strings of 16 bytes, test | 4.6 | 3.6 | 4.4 |
+| `=`, lists of three, test | 5.7 | 4.0 | 3.2 |
+| `=`, lists of eight, test | 7.5 | 6.3 | 5.3 |
+| `=`, nested lists, test | 11.6 | 10.1 | 15.0 |
+| `=`, floats, test | 4.9 | 3.6 | 6.6 |
+
+In the benchmark suite, "string (short) prepend long" went from 6.1 to 4.9 ms, with
+C at 5.5, "string (long) prepend one" and "string (long) prepend long" take 14%
+less, `write-byte` 16% and "vector equality (true)" 8%. The mean of 71 rows is
+0.985. "absvector create (big)" took 3% more in the suite and the same alone.
+THORN, stage 1 and type checking five libraries take the same time or up to 1%
+less, and starting takes the same 2 ms.
+
+macOS and Windows still choose where compiled code goes. On the M3 Max the
+distance made no difference. Windows was not measured.
 
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 
