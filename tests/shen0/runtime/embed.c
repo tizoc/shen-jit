@@ -39,6 +39,38 @@ static void nested(void)
     assert(shen_close(&api, rt) == SHEN_OK);
 }
 
+/* read-byte must not share a C stream with a host's fflush(NULL). */
+static volatile int reading = 1;
+
+static void *flusher(void *unused)
+{
+    while (reading) fflush(NULL);
+    return unused;
+}
+
+static void flushed(const char *base)
+{
+    char path[1024], source[1100];
+    assert(snprintf(path, sizeof path, "%s.bytes", base) < (int)sizeof path);
+    FILE *f = fopen(path, "wb");
+    assert(f);
+    for (int i = 0; i < 1000000; i++) assert(putc(i % 251, f) != EOF);
+    assert(!fclose(f));
+    shen_runtime *rt;
+    shen_config cfg = {sizeof cfg, NULL, 0, 1048576, "lib", 0};
+    assert(shen_open(&api, &cfg, &rt) == SHEN_OK);
+    shen_vm *vm = shen_enter(&api, rt);
+    assert(vm && shen_load(&api, vm, "tests/shen0/runtime/embed.shen") != SHEN_ERROR);
+    snprintf(source, sizeof source, "(embedded.in-order (open \"%s\" in) 0)", path);
+    pthread_t id;
+    assert(!pthread_create(&id, NULL, flusher, NULL));
+    for (int i = 0; i < 3; i++) assert(shen_eval(&api, vm, source) == shen_make_fixnum(1000000));
+    reading = 0;
+    assert(!pthread_join(id, NULL));
+    shen_leave(&api, vm);
+    assert(shen_close(&api, rt) == SHEN_OK && !remove(path));
+}
+
 static void use_stack(size_t bytes)
 {
     volatile char page[4096];
@@ -232,6 +264,7 @@ int main(int argc, char **argv)
     printf("open, eval and close %.2f ms\n", (clock() - start) * 1000.0 / (11 * CLOCKS_PER_SEC));
     assert(signal(SIGINT, SIG_DFL) == handler);
     free(image);
+    flushed(argv[1]);
 #ifndef _WIN32
     stressed();
     repl();

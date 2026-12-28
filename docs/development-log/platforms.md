@@ -1876,6 +1876,30 @@ took 0 to 0.4% less CPU time over the five and compiling the runtime 0.4%
 less, but from 1.0% less to 0.6% more in single builds. The M3 Max took the
 same.
 
+### `read-byte` calls `fgetc` itself (2026-12-27)
+
+On a file, `read-byte` went through `io.one`, and that through `io.service`,
+to find and call `fgetc`. It now loads the address from the same table and
+makes the call. The test of the stream, standard input, the lock that `fgetc`
+takes, the end of the file and errors are as before. The runtime has 8 more
+instructions on arm64 and on Linux x86-64, and 15 on Windows.
+
+Summing the 30,000,000 bytes of a file, from opening to closing it, mean over
+five code offsets of the median of three runs, against the build before:
+
+| Machine | Before | After |
+| --- | --- | --- |
+| M3 Max, macOS arm64 | 646.8 ms | 615.3 ms |
+| Ryzen 5 5600X, Linux in a virtual machine | 434.2 ms | 376.9 ms |
+
+A C loop over `fgetc` takes 407 ms on the M3 Max but 67 on the Ryzen, so there
+most of what is left is the call of the primitive and its checks. Reading the
+whole file as a string and then its bytes takes 44 and 64 ms.
+
+Tried on the M3 Max and left out: writing the stream's type check out in place,
+for another 17 ms, and `getc_unlocked`, which took 246 ms in all but needs the
+caller to hold the stream's lock.
+
 ### Numbers and new buffers straight from the jump table (2026-12-27)
 
 The table of primitives sent every operation on numbers to one function,
@@ -1912,3 +1936,37 @@ Left out:
 - `shen-jit.truncate` of an integer inline, 8.7 → 0.6 ns for 8 instructions on
   arm64. No call in the libraries or the port was found to pass it one. It
   takes 5.5 now.
+
+### A buffer of its own for each input file (2026-12-27)
+
+`fgetc` takes the stream's lock for each byte, which was most of the time of
+`read-byte` on macOS. A file opened for input no longer has a C stream. It has
+a descriptor and a buffer of 4 KiB outside the heap, filled with `read`, and
+`close` or the collector frees both. A stream stays in one isolate, so nothing
+else reaches the buffer. The static Linux build already read files this way.
+A pipe still gives a byte as soon as it has one, the end of a file is still
+final, and the messages are the same. The runtime has 147 more instructions
+on arm64, 229 on Linux x86-64 and 252 on Windows.
+
+In ms, the median of seven runs, against the build before. The second row
+reads a made-up database of 30 MB: nested vectors, integers and byte buffers.
+
+| Workload | M3 Max, macOS arm64 | C runtime there | Ryzen 5 5600X, Linux in a virtual machine |
+| --- | --- | --- | --- |
+| Sum 30,000,000 bytes | 614 → 228 | 509 | 409 → 351 |
+| Read the database | 795 → 345 | 687 | 542 → 483 |
+
+Linux gains less, since glibc takes no lock in a process with one thread.
+
+`getc_unlocked` and `putc_unlocked` are not safe here, though no other isolate
+has the stream: `fflush(NULL)`, which a host may call from any thread, reaches
+all of them. With a thread calling it, a C program writing 5,000,000 bytes
+with `putc_unlocked` left a wrong file on both systems, and reading them with
+`getc_unlocked` had not ended after 15 seconds on macOS. The embedding test
+now reads a file beside such a thread, and fails with `getc_unlocked` there.
+Holding the lock while a file is open would make the host's `fflush` or `exit`
+wait for it.
+
+`write-byte` still calls `fputc`. C writes out its own streams if a host exits
+without closing the runtime, and a buffer here would be lost. It takes 675 ms
+for 30,000,000 bytes on the M3 Max, and 526 in the C runtime.

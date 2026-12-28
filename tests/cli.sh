@@ -708,6 +708,38 @@ check read-empty-string "$dir/empty.out" "empty-string: true"
 check read-empty-bytes "$dir/empty.out" "empty-bytes: true"
 check read-empty-stream "$dir/empty.out" "[-1 -1]"
 
+# Each input file has a buffer. Two streams on one file longer than it keep
+# their own places. A pipe gives a byte once it has one, without waiting to
+# fill the buffer. Closing a file, or collecting its stream, frees it.
+cat > "$dir/buffers.shen" <<'EOF'
+(define rb.all S L -> (let B (read-byte S) (if (= B -1) (reverse L) (rb.all S [B | L]))))
+(define rb.two
+  F -> (let S (open F in) T (open F in) A (read-byte T) L (rb.all S []) M [A | (rb.all T [])] _ (close S) _ (close T)
+         [(length L) (= L M) (= L (read-file-as-bytelist F))]))
+(define rb.pipe
+  F -> (let S (open F in) A (read-byte S) T (get-time unix) B (read-byte S) U (get-time unix)
+         [A B (read-byte S) (> (- U T) 0.4)]))
+(define rb.many
+  _ _ 0 -> true
+  F Close N -> (let S (open F in) _ (read-byte S) _ (if Close (close S) skip)
+                    _ (if (= (shen-jit.remainder N 50) 0) (shen-jit.collect) skip)
+                 (rb.many F Close (- N 1))))
+EOF
+awk 'BEGIN { for (i = 0; i < 2000; i++) printf "%05d", i }' > "$dir/long.txt"
+"$SHEN" eval -l "$dir/buffers.shen" -e "(rb.two \"$dir/long.txt\")" > "$dir/buffers.out" 2>&1
+check read-buffers "$dir/buffers.out" "[10000 true true]"
+if [ "$posix" = yes ]; then
+    mkfifo "$dir/slow"
+    (printf a; sleep 1; printf b) > "$dir/slow" &
+    (ulimit -n 200; exec "$SHEN" eval -l "$dir/buffers.shen" -e "(rb.pipe \"$dir/slow\")" \
+        -e "[closed (rb.many \"$dir/long.txt\" true 1000)]" \
+        -e "[collected (rb.many \"$dir/long.txt\" false 1000)]") > "$dir/buffers.out" 2>&1
+    wait $!
+    check read-pipe "$dir/buffers.out" "[97 98 -1 true]"
+    check read-closed "$dir/buffers.out" "[closed true]"
+    check read-collected "$dir/buffers.out" "[collected true]"
+fi
+
 # A directory opens on POSIX, but the read fails. Check the read's message,
 # so an open failure or a silently empty result cannot pass.
 if [ "$posix" = yes ]; then
@@ -1882,6 +1914,20 @@ EOF
 EOF
         "$SHEN" eval -m ffi -l "$dir/child.shen" > /dev/null 2>&1 < /dev/null
         check child-sigpipe "$dir/child.out" "141"
+    fi
+
+    # On Linux a file that Shen has open does not reach a child of C code.
+    if [ "$(uname -s)" = Linux ]; then
+        cat > "$dir/inherit.shen" <<EOF
+(shen-jit.library inherit.libc ["libc.so.6"])
+(define-foreign inherit.system inherit.libc "system" (string) --> int32)
+(set inherit.files [(open "$dir/child.shen" in) (open "$dir/inherit.bin" out)])
+(inherit.system "ls -l /proc/self/fd > $dir/inherit.out")
+EOF
+        "$SHEN" eval -m ffi -l "$dir/inherit.shen" > /dev/null 2>&1 < /dev/null
+        contains child-files "$dir/inherit.out" "-> /dev/null"
+        absent child-input "$dir/inherit.out" "child.shen"
+        absent child-output "$dir/inherit.out" "inherit.bin"
     fi
 
     # Shen called from C without end stops before the C stack does, as an error any code can

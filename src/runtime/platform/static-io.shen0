@@ -1,5 +1,5 @@
 (namespace streams
-  (export standard flush fopen fdopen fclose fflush fgetc fputc ferror feof
+  (export standard flush fopen fdopen fclose fflush fputc ferror feof
           fread fwrite fseek ftell mkstemp)
   (import raw))
 
@@ -138,15 +138,6 @@
   F ->
     (let N (fetch F (data F) #capacity)
       (do (file.next-> F 0) (file.end-> F N) N)))
-
-(define fgetc {usize --> usize}
-  P ->
-    (let F (file.make P)
-      (if (or (< (file.next F) (file.end F))
-              (and (= (file.eof F) 0) (> (refill F) 0)))
-          (let I (file.next F)
-            (do (file.next-> F (wrap+ I 1)) (vm.load-byte (wrap+ (data F) I))))
-          (minus-one 0))))
 
 (define receive {(handle file) --> usize --> usize --> usize --> usize}
   F P N Done ->

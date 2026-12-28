@@ -8,6 +8,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - `shen-jit.bytes?` compiles to a test of the value's header, as `string?` does, and no longer calls the runtime.
+- `read-byte` from a file takes about a third of the time on macOS, and about a fifth less on Linux.
 - Storing a signed 32-bit integer in a buffer, with `shen-jit.s32!` or `buffer.s32-le->`, takes about a third
   of the time or less, as it no longer calls the runtime.
 - `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.

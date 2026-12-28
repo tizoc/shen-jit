@@ -9,9 +9,15 @@
 \\ C streams stay outside the moving heap. The per-VM table also
 \\ owns two mode strings and scratch for a path, file or timeval.
 (layout stdio words
-  library fopen fclose fgetc fputc fflush ferror fread fwrite
+  library fopen fclose open fputc fflush ferror fread fwrite
   memcpy memmove strlen clock gettimeofday realtime exit rb wb
-  sigaction feof strerror select read zero next end input)
+  sigaction feof strerror select read zero shut malloc free next end input)
+
+\\ A file opened for input is read through a buffer of its own. A C stream
+\\ would need its lock for each byte, as fflush(NULL) in another thread
+\\ reaches every stream. Unread bytes are at [next,end).
+(layout reader words fd next end eof data)
+(constant reader-size 4096)
 
 (define scratch-index {usize --> usize}
   _ -> (wrap+ #stdio.input 552))
@@ -27,7 +33,6 @@
   VM Table ->
     (and (link (stdio.base Table) #stdio.fopen (bytes "fopenc#0;"))
          (link (stdio.base Table) #stdio.fclose (bytes "fclosec#0;"))
-         (link (stdio.base Table) #stdio.fgetc (bytes "fgetcc#0;"))
          (link (stdio.base Table) #stdio.fputc (bytes "fputcc#0;"))
          (link (stdio.base Table) #stdio.fflush (bytes "fflushc#0;"))
          (link (stdio.base Table) #stdio.ferror (bytes "ferrorc#0;"))
@@ -50,6 +55,10 @@
          (or (= (usize.of #outgoing.windows) 1)
              (link (stdio.base Table) #stdio.select (bytes "selectc#0;")))
          (link (stdio.base Table) #stdio.read (bytes "readc#0;"))
+         (link (stdio.base Table) #stdio.open (bytes "openc#0;"))
+         (link (stdio.base Table) #stdio.shut (bytes "closec#0;"))
+         (link (stdio.base Table) #stdio.malloc (bytes "mallocc#0;"))
+         (link (stdio.base Table) #stdio.free (bytes "freec#0;"))
          (do (stdio.rb-> Table (if (or (= #outgoing.apple (usize.of 1))
                                        (= #outgoing.windows (usize.of 1))) (hex "6272") (hex "656272")))
              (stdio.wb-> Table (if (or (= #outgoing.apple (usize.of 1))
@@ -124,8 +133,16 @@
 (define scratch {(handle state) --> usize}
   VM -> (storage.base VM #space.buffer))
 
+\\ Close a file by its stream's handle. The caller reads errno,
+\\ so free the buffer first.
+(define release {(handle state) --> usize --> boolean --> i32}
+  VM F Out ->
+    (if Out (one VM #stdio.fclose F)
+        (let Fd (vm.load F #reader.fd)
+          (do (one VM #stdio.free F) (one VM #stdio.shut Fd)))))
+
 \\ Each entry is the raw address of a movable stream. Closing a file
-\\ clears its open bit. Only dead objects still open need an fclose.
+\\ clears its open bit. Only dead objects still open need closing.
 (define reap {(handle state) --> usize --> usize --> boolean --> usize}
   VM I Kept All ->
     (if (= I (storage.used VM #space.files))
@@ -139,7 +156,8 @@
           (cases (not Open) (reap VM Next Kept All)
                  Live (do (vm.store Files Kept P)
                           (reap VM Next (wrap+ Kept 1) All))
-                 true (do (one VM #stdio.fclose (vm.load P #stream.handle))
+                 true (do (release VM (vm.load P #stream.handle)
+                                   (> (bit-and (vm.load P #stream.flags) #stream-output) 0))
                           (reap VM Next Kept All))))))
 
 (define sweep {usize --> usize}
@@ -163,13 +181,13 @@
   VM X ->
     (if (primitives.is? X #type.stream)
         (let P (value.ptr X)
+             F (vm.load P #stream.handle)
              Flags (vm.load P #stream.flags)
-             Op (if (= (bit-and Flags #stream-kind-mask) #image.stream-kind.file)
-                    (usize.of #stdio.fclose) #stdio.fflush)
           (if (= (bit-and Flags #image.stream-open) 0) #vm.nil
               (do (vm.store P #stream.flags (bit-xor Flags #image.stream-open))
-                  (if (= (one VM Op (vm.load P #stream.handle)) 0) #vm.nil
-                      (failed VM (bytes "close: ") (foreign.errno VM))))))
+                  (if (= (if (= (bit-and Flags #stream-kind-mask) #image.stream-kind.file)
+                             (release VM F (> (bit-and Flags #stream-output) 0)) (one VM #stdio.fflush F)) 0)
+                      #vm.nil (failed VM (bytes "close: ") (foreign.errno VM))))))
         (message.message VM (bytes "close: ") X (bytes " is not a stream"))))
 
 \\ Preserve errno across fclose. Build the message only on failure.
@@ -183,6 +201,20 @@
             (copy VM (wrap+ (value.ptr Message) 8 (length Prefix)) Text N)
             (runtime.raise VM Message)))))
 
+(define take {(handle reader) --> usize --> fixed}
+  F I -> (do (reader.next-> F (wrap+ I 1))
+             (shl (vm.load-byte (wrap+ (reader.data-address F) I)) 2)))
+
+\\ The end of a file is final, as in C.
+(define refill {(handle state) --> (handle reader) --> fixed}
+  VM F ->
+    (let N (if (> (reader.eof F) 0) (i32.of 0)
+               (i32.truncate-usize (ffi.call (service VM #stdio.read) (reader.fd F) (reader.data-address F)
+                                             #reader-size 0 0 0)))
+      (cases (> N 0) (do (reader.end-> F (usize.from-u32 (u32.bits-i32 N))) (take F 0))
+             (= N 0) (do (reader.eof-> F 1) (value.fix -1))
+             true (failed VM (bytes "read-byte: ") (foreign.errno VM)))))
+
 (define read-unit {(handle state) --> value --> fixed}
   VM X ->
     (let F (resource X 0)
@@ -191,10 +223,9 @@
                (do (one VM #stdio.fflush (state.stdout VM))
                    (interrupt.read VM))
              true
-               (let C (one VM #stdio.fgetc F)
-                 (cases (>= C 0) (shl (usize.from-u32 (u32.bits-i32 C)) 2)
-                        (= (one VM #stdio.ferror F) 0) (value.fix -1)
-                        true (failed VM (bytes "read-byte: ") (foreign.errno VM)))))))
+               (let Reader (reader.make F)
+                    I (reader.next Reader)
+                 (if (< I (reader.end Reader)) (take Reader I) (refill VM Reader))))))
 
 (define byte? {value --> boolean}
   X -> (and (value.fix? X) (<= X (value.fix 255))))
@@ -238,6 +269,11 @@
                (numbers.box VM (fl/ (float.from-i64 (i64.bits-usize T)) (float.from-i64 1000000))))
            true (message.message VM (bytes "get-time: ") X (bytes " is not run or unix"))))
 
+\\ Linux's O_CLOEXEC, as the e in the modes for fopen. A static program
+\\ always adds it, and Windows ignores the flags.
+(constant input-flags 524288)
+
+\\ Mode 0 opens for read-byte, and another is a mode for fopen.
 \\ Both source strings stay rooted while the scratch region grows.
 \\ The last word is zeroed before copying to ensure a terminator.
 (define path {(handle state) --> value --> usize --> usize}
@@ -252,10 +288,22 @@
           (do (vm.store P (shr Size 3) 0)
               (if (> H 0) (copy VM P (wrap+ (value.ptr Home) 8) H) (usize.of 0))
               (copy VM (wrap+ P H) (wrap+ (value.ptr Path) 8) N)
-              (if (= (ffi.call (service VM #stdio.strlen) P 0 0 0 0 0) Size)
-                  (ffi.call (service VM #stdio.fopen) P (storage.address VM #space.io Mode) 0 0 0 0)
-                  0))
+              (cases (not (= (ffi.call (service VM #stdio.strlen) P 0 0 0 0 0) Size)) (usize.of 0)
+                     (= Mode 0) (input VM P)
+                     true (ffi.call (service VM #stdio.fopen) P (storage.address VM #space.io Mode)
+                                    0 0 0 0)))
           0)))
+
+(define input {(handle state) --> usize --> usize}
+  VM Path ->
+    (let P (ffi.call (service VM #stdio.malloc) (wrap+ (shl (usize.of #reader.data) 3) #reader-size) 0 0 0 0 0)
+         F (reader.make P)
+      (if (= P 0) 0
+          (let Fd (i32.truncate-usize (ffi.call (service VM #stdio.open) Path
+                                              (if (= #outgoing.apple (usize.of 1)) (usize.of 0) #input-flags) 0 0 0 0))
+            (if (< Fd 0) (do (one VM #stdio.free P) 0)
+                (do (reader.fd-> F (usize.from-u32 (u32.bits-i32 Fd)))
+                    (reader.next-> F 0) (reader.end-> F 0) (reader.eof-> F 0) P))))))
 
 (define file {(handle state) --> value --> value --> value}
   VM Path Direction ->
@@ -264,7 +312,7 @@
              (not (or Out (objects.name? Direction (bytes "in"))))
                (message.message VM (bytes "open: the direction ") Direction (bytes " is not in or out"))
              true
-               (let F (path VM Path (if Out #stdio.wb #stdio.rb))
+               (let F (path VM Path (if Out #stdio.wb 0))
                  (if (= F 0) (message.message VM (bytes "open: cannot open ")
                                               (primitives.arg VM 0) (bytes ""))
                      (let P (heap.alloc VM #stream.words)
@@ -278,7 +326,7 @@
                                (vm.store (storage.base VM #space.files) I P)
                                (storage.publish VM #space.files (wrap+ I 1))
                                (bit-or P #value.tag.object))
-                           (do (one VM #stdio.fclose F)
+                           (do (release VM F Out)
                                (runtime.error VM (bytes "out of memory"))))))))))
 
 (define slurp {(handle state) --> usize --> usize --> usize}
