@@ -531,6 +531,11 @@
         #machine.load-float -> (do (machine.put H 242 1) (mem H 0 (hex "100F") (freg A) X D))
         #machine.store-float -> (do (machine.put H 242 1) (mem H 0 (hex "110F") (freg D) R B))
         #machine.float-bits -> (bits H (hex "7E0F") (fr A) X)
+        \\ cvtss2sd and cvtsd2ss in xmm4. Storing a single reads its low half.
+        #machine.widen -> (do (bits H (hex "6E0F") 4 X) (machine.put H 243 1) (rr H 0 (hex "5A0F") 4 4)
+                              (bits H (hex "7E0F") 4 R))
+        #machine.narrow -> (do (bits H (hex "6E0F") 4 X) (sse H 242 (hex "5A0F") 4 4)
+                               (bits H (hex "7E0F") 4 R))
         #machine.f-read -> (bits H (hex "7E0F") (freg B) R)
         #machine.f-write -> (bits H (hex "6E0F") (freg A) X)
         #machine.f-integer -> (real H A X)

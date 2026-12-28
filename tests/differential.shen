@@ -679,6 +679,48 @@
                      (shen-jit.f64! B I 2.5) (d.prop (freeze (= (shen-jit.f64 B I) 2.5)) Text))
                  (d.prop (freeze (= (trap-error (shen-jit.s64 B I) (/. Ignored none)) none)) Text)))))
 
+\\ Single floats by their bits P, over every exponent, against their value by arithmetic. A store rounds
+\\ to the nearest, and halfway to the even one: V and W are P and the next, D what the sign adds.
+(define d.singles
+  -> (do (d.for-each (/. P (do (d.single-one P 0) (d.single-one P 2147483648)))
+                     (append [0 1 2 3 8388606 8388607 8388608 8388609 2139095038 2139095039]
+                             (append (d.single-range 1234567 2139095039) (d.single-range 4194303 2139095039))))
+         (d.for-each (/. P (d.prop (freeze (= (d.single-again (hd P)) (hd (tl P)))) (freeze (make-string "single ~A" (hd P)))))
+                     [[2139095040 2139095040] [4286578688 4286578688] [2143289345 2143289345]
+                      [2139095041 2143289345] [4286578699 4290773003]])))
+
+(define d.single-range
+  P End -> [] where (> P End)
+  P End -> [P | (d.single-range (+ P 8347201) End)])
+
+(define d.single-again
+  Bits -> (let B (shen-jit.u32! (shen-jit.bytes 4) 0 Bits)
+            (shen-jit.u32 (shen-jit.f32! B 0 (shen-jit.f32 B 0)) 0)))
+
+(define d.single
+  P -> (let E (shen-jit.shift-right P 23)
+            F (shen-jit.bit-and P 8388607)
+         (if (= E 0) (d.scaled (shen-jit.float F) -149) (d.scaled (shen-jit.float (+ F 8388608)) (- E 150)))))
+
+(define d.scaled
+  X 0 -> X
+  X K -> (d.scaled (* X 0.5) (+ K 1)) where (< K 0)
+  X K -> (d.scaled (* X 2) (- K 1)))
+
+(define d.single-one
+  P D -> (let B (shen-jit.bytes 4)
+              Sign (if (= D 0) 1 -1)
+              V (* Sign (d.single P))
+              Step (- (* Sign (d.single (+ P 1))) V)
+              Even (+ P (shen-jit.bit-and P 1))
+              Store (/. X (shen-jit.u32 (shen-jit.f32! B 0 X) 0))
+              Text (freeze (make-string "single ~A" (+ P D)))
+           (do (d.prop (freeze (= (shen-jit.f32 (shen-jit.u32! B 0 (+ P D)) 0) V)) Text)
+               (d.prop (freeze (= (Store V) (+ P D))) Text)
+               (d.prop (freeze (= (Store (+ V (* 0.499 Step))) (+ P D))) Text)
+               (d.prop (freeze (= (Store (+ V (* 0.5 Step))) (+ Even D))) Text)
+               (d.prop (freeze (= (Store (+ V (* 0.501 Step))) (+ P D 1))) Text))))
+
 \\ Copies within a buffer and between two, overlapping or not, against what each byte should become. One
 \\ that does not fit raises and changes nothing.
 (define d.copies
@@ -900,6 +942,7 @@
                      (d.stores)
                      (d.sizes)
                      (d.texts)
+                     (d.singles)
                      (d.copies)
                      (if (= (value d.*blocks*) []) skip (d.pointers))
                      (d.bits Few)))

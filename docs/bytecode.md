@@ -305,10 +305,10 @@ does not scan. It lives in the heap like a string, so:
 
 A pointer with a length is memory outside the heap ([ffi.md](ffi.md)), and all of these except
 `bytes?` and `string->bytes` take one in place of a buffer, with the same checks against its
-length. `u8`, `u16`, `u32`, `s32`, `s64`, `f64`, `bytes-length` and the stores `u8!`, `u16!`, `u32!`, `s32!`, `s64!`
-and `f64!` compile inline for both, and `copy-bytes` checks its operands inline and calls `memmove` itself, without the dispatcher;
-the others call a runtime helper for both. `f64` allocates where it reads, and its float holds the word as it
-is in memory, so it takes no floating point. `f64!` takes a float inline, and leaves an integer to the helper. A read-only
+length. `u8`, `u16`, `u32`, `s32`, `s64`, `f32`, `f64`, `bytes-length` and the stores `u8!`, `u16!`, `u32!`, `s32!`,
+`s64!`, `f32!` and `f64!` compile inline for both, and `copy-bytes` checks its operands inline and calls `memmove` itself, without the dispatcher;
+the others call a runtime helper for both. `f32` and `f64` allocate where they read. The float of `f64` holds the word as it
+is in memory, so it takes no floating point, and `f32` converts with one instruction. `f32!` and `f64!` take a float inline, and leave an integer to the helper. A read-only
 pointer differs in its header, which a store tests whole, so no other access pays for it. So does a shared buffer
 or vector (`isolate.share`), by a bit of its header's type field: a store tests the whole byte and sends one to the helper,
 which refuses it, and a read masks the bit out, as it masks a string's type, with no more instructions. Only

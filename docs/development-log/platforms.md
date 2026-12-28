@@ -2216,6 +2216,52 @@ differ only in a number at their end into the same few places.
 What is left for the buffers is the call: about 90 of 215 instructions save the
 registers of compiled code, find the primitive and return.
 
+## 32-bit floats inline and a tighter XXH64 (2026-12-28, Apple M3 Max and Ryzen 5 5600X)
+
+`shen-jit.f32`, `shen-jit.f32!` and `shen-jit.xxh64` still took two to six times as
+long as in the C runtime.
+
+- **Single floats.** Both went to the runtime, which converted them with integer
+  arithmetic. The JIT now compiles them as it does `f64` and `f64!`, with one more
+  machine operation each, `widen` and `narrow`: `fcvt` on ARM64, `cvtss2sd` and
+  `cvtsd2ss` on x86-64. The runtime keeps its own conversion for a call through
+  a name, an integer to store, and errors. The inline code, the runtime's and C
+  gave the same bits for 1.5 million single patterns, for the double of each,
+  the halfway point after it and one bit either side, and for 1.5 million random
+  doubles.
+- **XXH64's blocks.** Each word was read through a slice with its bounds checked,
+  and each round was a call with an argument on the stack: 181 instructions for
+  32 bytes. The loop now takes addresses, names each step so that the compiler
+  does it in place, and takes the two multipliers as arguments, which keeps them
+  in registers on ARM64: 56 instructions. Without those arguments it is 90, and
+  4 KB took 30% more cycles on the M3 Max. They make no difference on the Ryzen.
+- **Rotations.** Shen/0 compiles a rotation to the left by a constant as one to the
+  right. ARM64 has no other, and it was made by loading the count and negating it.
+- **Around the hash.** The checks of a buffer or pointer read its header once, not
+  up to three times, which the other byte primitives share. The address of each
+  result is an addition and no longer a test of what kind of buffer it goes to.
+
+ns for each call, less an empty loop, the median of three runs:
+
+| | M3 Max, macOS arm64 | C runtime there | Ryzen 5 5600X, Linux in a virtual machine |
+| --- | --- | --- | --- |
+| `f32` | 20.6 → 0.5 | 5.5 | 31.6 → about 1 |
+| `f32!` | 27.7 → 0.6 | 4.6 | 36.0 → under 1 |
+| `xxh64`, one key of 8 bytes | 33.3 → 20.9 | 6.7 | 47.0 → 29.4 |
+| `xxh64`, 100 keys of 8 bytes | 754 → 395 | 220 | 974 → 459 |
+| `xxh64`, 200 bytes | 93.5 → 38.6 | 15.6 | 122 → 54 |
+| `xxh64`, 4,096 bytes | 1,033 → 273 | 243 | 1,317 → 346 |
+
+The runtime is 113 bytes smaller. The mean of 69 rows of the benchmark suite is
+0.996 of the time before, and the independent workloads take the same time.
+
+A short key is still behind. In a call with many, each takes 101 instructions
+where C takes 55, partly since each multiplier is loaded in four instructions
+where it is used. For a single key, most of the time is the call and the checks of
+its five arguments. Ending the hash outside the function for the last bytes, so
+that it would call nothing, saved no cycles: that function then took its
+arguments on the stack.
+
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 
 A review of the work since 0.23 led to two mistakes in it. The commits that made

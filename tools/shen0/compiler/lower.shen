@@ -1200,6 +1200,9 @@
   T shl [binary T shr A [literal N]] [literal N] ->
     [machine [mask T shl N] A]
     where (and (> N 0) (< N 32) (< N (bits T)))
+  \\ ARM64 rotates only to the right.
+  T rotl A [literal N] -> (unary-form T rotr A [literal (if (= N 0) 0 (- (bits T) N))])
+    where (immediate-shift? T rotl N)
   T Op A [literal N] ->
     [machine [shift T (if (and (= Op shr) (signed? T)) sar Op) N] A]
     where (immediate-shift? T Op N)
@@ -1240,7 +1243,7 @@
   _ -> false)
 
 (define immediate-shift?
-  T Op N -> (and (element? Op [shl shr sar rotr]) (< N (bits T))))
+  T Op N -> (and (element? Op [shl shr sar rotr rotl]) (< N (bits T))))
 
 \\ The store already takes the low byte.
 (define byte-source

@@ -2,7 +2,7 @@
   (export address base buffer byte invoke live? make make-pointer memory memory? move pointer read-only?
           size text)
   (import api binary data heap (inventory prim) io message objects primitives runtime
-          (storage state space) (value vm type)))
+          (storage state space) (value tag type vm)))
 
 \\ Kind and owner move with the heap. The address and length are raw.
 \\ Treat foreign memory as borrowed for exactly the operation requested.
@@ -10,22 +10,28 @@
   X -> (and (primitives.is? X #type.pointer) (> (data.get X #value.pointer.address) 0)))
 
 (define memory? {value --> boolean}
-  X -> (or (data.buffer? X) (primitives.is? X #type.pointer)))
+  X -> (and (= (value.tag X) #tag.object)
+            (let T (value.type (vm.load (value.ptr X) 0))
+              (or (<= T #type.bytes) (= T #type.pointer)))))
+
+\\ Whether what memory? accepted is a pointer object.
+(define foreign? {value --> boolean}
+  X -> (= (value.type (data.get X 0)) #type.pointer))
 
 \\ The address in C that a pointer object holds.
 (define address {value --> raw}
   X -> (vm.load (value.ptr X) #value.pointer.address))
 
 (define base {value --> value}
-  X -> (if (primitives.is? X #type.pointer) (data.get X #value.pointer.address)
-           (wrap+ (value.ptr X) 8)))
+  X -> (if (foreign? X) (data.get X #value.pointer.address) (wrap+ (value.ptr X) 8)))
 
 (define size {value --> raw}
-  X -> (if (primitives.is? X #type.pointer) (vm.load (value.ptr X) #value.pointer.length) (data.size X)))
+  X -> (if (foreign? X) (vm.load (value.ptr X) #value.pointer.length) (data.size X)))
 
 (define read-only? {value --> boolean}
-  X -> (or (primitives.is? X #type.string) (data.shared? X)
-           (and (primitives.is? X #type.pointer) (> (data.size X) 0))))
+  X -> (let H (vm.load (value.ptr X) 0) T (value.type H)
+         (or (= T #type.string) (> (bit-and H #value.vm-shared) 0)
+             (and (= T #type.pointer) (> (value.size H) 0)))))
 
 \\ A byte at either end of the allocation may be unaligned. Never round
 \\ down to a word or read beyond the supplied length.

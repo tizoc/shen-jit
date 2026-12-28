@@ -25,6 +25,9 @@ All notable changes to this project are documented in this file. The format is b
 - `str` of an integer, `shen-jit.string->bytes` and `shen-jit.bytes` of a small size take a quarter to a half less
   time, and `intern` of a name made while the program runs less than half, unless it uses many hundreds of
   such names in turn.
+- `shen-jit.f32` and `shen-jit.f32!` take a tenth of the time or less, as they no longer call the runtime.
+- `shen-jit.xxh64` takes less than half the time on keys of 200 bytes, about a quarter on 4 KB and about half on
+  many keys of 8 bytes.
 - Every other primitive that calls the runtime takes about a nanosecond less a call.
 
 ## [0.23] - 2026-12-26

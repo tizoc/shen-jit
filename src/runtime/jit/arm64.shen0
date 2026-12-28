@@ -409,6 +409,11 @@
         #machine.load-float -> (mem H (hex "FD400000") 3 (fp A 30) S D)
         #machine.store-float -> (mem H (hex "FD000000") 3 (fp D 30) R B)
         #machine.float-bits -> (two H (hex "9E660000") S A)
+        \\ fmov s30,wS   fcvt d30,s30   fmov xR,d30, then the reverse
+        #machine.widen -> (do (two H (hex "1E270000") 30 S) (two H (hex "1E22C000") 30 30)
+                              (two H (hex "9E660000") R 30))
+        #machine.narrow -> (do (two H (hex "9E670000") 30 S) (two H (hex "1E624000") 30 30)
+                               (two H (hex "1E260000") R 30))
         #machine.fast-call -> (two H (hex "D63F0000") 0 R)
         K -> (float H K A B D R S)
           where (in-range K #machine.f-read #machine.f-result)

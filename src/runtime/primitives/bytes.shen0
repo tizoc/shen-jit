@@ -165,8 +165,8 @@
                   (objects.prefix VM (read-only B) N))))
 
 (define range? {value --> value --> usize --> boolean}
-  X Index N -> (and (value.fix? Index) (<= (shr Index 2) (pointer.size X))
-                    (<= N (wrap- (pointer.size X) (shr Index 2)))))
+  X Index N -> (let Size (pointer.size X) I (shr Index 2)
+                 (and (value.fix? Index) (<= I Size) (<= N (wrap- Size I)))))
 
 (define move {(handle state) --> value --> value --> value --> value}
   VM A B C ->
@@ -334,13 +334,11 @@
              true (message.message VM (bytes "bytes: ") C (bytes " does not fit")))))
 
 
-(define keys {value --> usize --> usize --> usize --> usize --> value}
-  To _ _ I I -> To
-  To P N I Count ->
-    (let Bits (vm.with-input P N (fn xxhash.hash64))
-         _ (if (primitives.is? To #type.pointer) (do (write To (shl I 3) 8 Bits) (i32.of 0))
-               (vm.store (value.ptr To) (wrap+ I 1) Bits))
-      (keys To (wrap+ P N) N (wrap+ I 1) Count)))
+\\ One hash of N bytes from P for each word from To to End.
+(define keys {usize --> usize --> usize --> usize --> i32}
+  To End _ _ -> 0 where (= To End)
+  To End P N -> (do (vm.store To 0 (xxhash.hash64 P N))
+                    (keys (wrap+ To 8) End (wrap+ P N) N)))
 
 (define xxh64 {(handle state) --> value --> value --> value}
   VM To From ->
@@ -361,5 +359,6 @@
              (and (value.fix? Width) (range? From Start N)
                   (or (= N 0)
                       (<= K (quot (wrap- (pointer.size From) I) N))))
-               (keys To (wrap+ (pointer.base From) I) N 0 K)
+               (let Out (pointer.base To)
+                 (do (keys Out (wrap+ Out (shl K 3)) (wrap+ (pointer.base From) I) N) To))
              true (message.message VM (bytes "shen-jit.xxh64: ") Start (bytes " is not a valid range")))))

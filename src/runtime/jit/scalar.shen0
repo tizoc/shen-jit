@@ -580,8 +580,9 @@
   E P N ->
     (let Id (vm.load P 2)
          Write (or (= Id #prim.set-u8) (= Id #prim.set-u16) (= Id #prim.set-u32) (= Id #prim.set-s32)
-                   (= Id #prim.set-f64))
-         Read (or (= Id #prim.u8) (= Id #prim.u16) (= Id #prim.u32) (= Id #prim.s32) (= Id #prim.f64))
+                   (= Id #prim.set-f32) (= Id #prim.set-f64))
+         Read (or (= Id #prim.u8) (= Id #prim.u16) (= Id #prim.u32) (= Id #prim.s32)
+                  (= Id #prim.f32) (= Id #prim.f64))
          Slot (if (or Read Write) (vm.load P 4) 0)
          T (build.fixes E)
       (if (or (< Slot 2) (>= Slot (wrap+ 2 (decode.field E #code.arity)))) N
@@ -1063,6 +1064,7 @@
   #prim.u16 -> #machine.load16
   #prim.u32 -> #machine.load32
   #prim.s32 -> #machine.load-s32
+  #prim.f32 -> #machine.load32
   _ -> #machine.load)
 
 (define write-op {usize --> usize}
@@ -1070,6 +1072,7 @@
   #prim.set-u16 -> #machine.store16
   #prim.set-u32 -> #machine.store32
   #prim.set-s32 -> #machine.store32
+  #prim.set-f32 -> #machine.store32
   _ -> #machine.store)
 
 \\ Keep the byte and string cases straight through. A pointer rejoins
@@ -1113,15 +1116,17 @@
          (do (lower.store E (vm.load P 1) #r.r0) true)))
 
 (define read-field {(handle build) --> usize --> usize --> usize --> usize}
-  E #prim.f64 Base At ->
+  E Id Base At ->
     (let _ (emit.offset E #r.r3 #r.hp 16)
          Full (emit.above-limit E #r.r3 #state.limit-hp)
-      (do (emit.load E #r.r1 Base At)
+      (do (encoder.op E (read-op Id) #r.r1 Base At)
+          (if (= Id #prim.f32) (encoder.op E #machine.widen #r.r1 #r.r1 0) (usize.of 1))
           (encoder.op E #machine.store-imm #r.hp 0 (value.header #type.float 0))
           (emit.store E #r.hp 8 #r.r1)
           (emit.offset E #r.r0 #r.hp #tag.object)
           (emit.mov E #r.hp #r.r3)
           Full))
+    where (or (= Id #prim.f32) (= Id #prim.f64))
   E Id Base At ->
     (do (encoder.op E (read-op Id) #r.r1 Base At)
         (emit.shift-left E #r.r0 #r.r1 2)
@@ -1132,7 +1137,7 @@
 \\ the unsigned one.
 (define write-field {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize --> usize --> boolean}
   E P Id Base At Fraction Outside Wide ->
-    (let Float (= Id #prim.set-f64)
+    (let Float (or (= Id #prim.set-f32) (= Id #prim.set-f64))
          N (binary.width Id)
          _ (lower.operand E #r.r2 (vm.load P 6))
          Invalid (if Float
@@ -1149,6 +1154,7 @@
                    (do (encoder.op E #machine.load-byte #r.r3 #r.r2 (wrap- 0 #tag.object))
                        (emit.ne-imm E #r.r3 (value.header #type.float 0))) (usize.of 0))
       (do (if Float (emit.load E #r.r2 #r.r2 (wrap- 8 #tag.object)) (emit.ashr E #r.r2 #r.r2 2))
+          (if (= Id #prim.set-f32) (encoder.op E #machine.narrow #r.r2 #r.r2 0) (usize.of 1))
           (encoder.op E (write-op Id) Base At #r.r2)
           (lower.operand E #r.r0 (vm.load P 4))
           (finish E P Fraction Outside Invalid Wrong Wide))))

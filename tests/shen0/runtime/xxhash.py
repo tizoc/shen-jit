@@ -10,15 +10,12 @@ DRIVER = """
 (define hash3 {usize --> usize --> usize}
   P N -> (vm.with-input P N (fn xxhash.hash3)))
 
-(define hash64 {usize --> usize --> usize}
-  P N -> (vm.with-input P N (fn xxhash.hash64)))
-
 (define test {usize --> i32}
   _ -> (let H (ffi.open (bytes "./oracle.soc#0;"))
          (if (= H 0) 2
              (let F (ffi.symbol H (bytes "verifyc#0;"))
                   R (if (= F 0) (usize.of 3)
-                        (ffi.call F (ffi.callback (fn hash3)) (ffi.callback (fn hash64))
+                        (ffi.call F (ffi.callback (fn hash3)) (ffi.callback (fn xxhash.hash64))
                                   (ffi.callback (fn xxhash.one-word)) 0 0 0))
                (do (ffi.close H) (i32.truncate-usize R))))))
 """

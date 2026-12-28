@@ -64,36 +64,43 @@
 (define merge {usize --> usize --> usize}
   Acc X -> (wrap+ (p1 (bit-xor Acc (round 0 X))) (p4 1)))
 
-(define blocks {(slice u8) --> usize --> usize --> usize --> usize --> usize --> usize}
-  B I A C D E ->
-    (if (>= (wrap- (length B) I) 32)
-        (blocks B (wrap+ I 32)
-                (round A (read-le64 B I))
-                (round C (read-le64 B (wrap+ I 8)))
-                (round D (read-le64 B (wrap+ I 16)))
-                (round E (read-le64 B (wrap+ I 24))))
-        (let Sum (wrap+ (rot A 1) (rot C 7) (rot D 12) (rot E 18))
-          (merge (merge (merge (merge Sum A) C) D) E))))
+\\ Four lanes over the whole 32-byte blocks from P to E. K and M are the
+\\ two multipliers of a round: as arguments they stay in registers on
+\\ ARM64. Each step has a name since only simple operands are inlined.
+(define blocks {usize --> usize --> usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  E E _ _ A B C D ->
+    (let Sum (wrap+ (rot A 1) (rot B 7) (rot C 12) (rot D 18))
+      (merge (merge (merge (merge Sum A) B) C) D))
+  P E K M A B C D ->
+    (let A1 (vm.load P 0) A2 (wrap* A1 K) A3 (wrap+ A A2) A4 (rot A3 31)
+         B1 (vm.load P 1) B2 (wrap* B1 K) B3 (wrap+ B B2) B4 (rot B3 31)
+         C1 (vm.load P 2) C2 (wrap* C1 K) C3 (wrap+ C C2) C4 (rot C3 31)
+         D1 (vm.load P 3) D2 (wrap* D1 K) D3 (wrap+ D D2) D4 (rot D3 31)
+      (blocks (wrap+ P 32) E K M (wrap* A4 M) (wrap* B4 M) (wrap* C4 M) (wrap* D4 M))))
 
-(define finish {(slice u8) --> usize --> usize --> usize}
-  B I X ->
-    (let Left (wrap- (length B) I)
+\\ What is left, fewer than 32 bytes from P to E.
+(define finish {usize --> usize --> usize --> usize}
+  P E X ->
+    (let Left (wrap- E P)
       (cases (>= Left 8)
-               (let H (bit-xor X (round 0 (read-le64 B I)))
-                 (finish B (wrap+ I 8) (wrap+ (p1 (rot H 27)) (p4 1))))
+               (let W1 (vm.load P 0) W2 (p2 W1) W3 (rot W2 31) W4 (p1 W3)
+                    H1 (bit-xor X W4) H2 (rot H1 27) H3 (p1 H2)
+                 (finish (wrap+ P 8) E (wrap+ H3 (p4 1))))
              (>= Left 4)
-               (let H (bit-xor X (p1 (read-le32 B I)))
-                 (finish B (wrap+ I 4) (wrap+ (p2 (rot H 23)) (p3 1))))
-             (< I (length B))
-               (let H (bit-xor X (p5 (usize.from-u8 (at B I))))
-                 (finish B (wrap+ I 1) (p1 (rot H 11))))
+               (let H (bit-xor X (p1 (vm.load32 P)))
+                 (finish (wrap+ P 4) E (wrap+ (p2 (rot H 23)) (p3 1))))
+             (> Left 0)
+               (let H (bit-xor X (p5 (vm.load-byte P)))
+                 (finish (wrap+ P 1) E (p1 (rot H 11))))
              true (avalanche X))))
 
-(define hash64 {(slice u8) --> usize}
-  B -> (let N (length B)
-            X (if (< N 32) (p5 1)
-                  (blocks B 0 (wrap+ (p1 1) (p2 1)) (p2 1) 0 (wrap- 0 (p1 1))))
-         (finish B (shl (shr N 5) 5) (wrap+ X N))))
+\\ P borrows exactly N readable bytes, at any address.
+(define hash64 {usize --> usize --> usize}
+  P N ->
+    (let Whole (wrap+ P (shl (shr N 5) 5))
+         X (if (< N 32) (p5 1)
+               (blocks P Whole (p2 1) (p1 1) (wrap+ (p1 1) (p2 1)) (p2 1) 0 (wrap- 0 (p1 1))))
+      (finish Whole (wrap+ P N) (wrap+ X N))))
 
 \\ Default XXH3 mixing bytes, read at any byte offset.
 \\ They have no runtime initialization.
