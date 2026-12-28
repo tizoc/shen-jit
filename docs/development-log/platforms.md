@@ -2404,6 +2404,62 @@ Still slower than in C:
 - `write-byte` to a file on Linux, 14 ns against 8. The entry above on files
   without a lock has what was tried.
 
+## A second way into the shared code for `=` (2026-12-28, Ryzen 5 5600X and Apple M3 Max)
+
+The entry above left `=` on two strings of one length at 10 cycles against 6 in
+the C runtime, since the shared stub tested again what its caller had just
+compared. The baseline is `a80fed67`.
+
+- **A second entry.** Where `=` gives a value, compiled code compares the headers
+  itself. Two objects with one header now go straight to the comparison of what
+  they hold. Where `=` is a test, compiled code goes to the stub at once, as
+  before.
+- **The pair of tags** that compiled code works out is handed over in a register,
+  where the stub worked it out again. Pairs are tested first.
+- **The error for a cyclic term** is raised by the stub. Each call had its own
+  test and its own call for it. The request for that call is now the word before
+  the return address, which nothing runs.
+- **Lists.** Equal heads no longer take a jump, and the step counter counts down
+  to zero, where it was compared with a number too wide for one instruction.
+- **Alignment on x86-64.** The loop over a vector must lie in one cache line of
+  64 bytes. The first version moved it across two, and vectors took 8% more. The
+  second entry now starts at a multiple of 64, which puts that loop and the one
+  over strings in one line each.
+
+Cycles for each call on the M3 Max and ns on the Ryzen, less an empty loop. "Test"
+is `(if (= X Y) ...)` and "value" is `(= X Y)` passed on:
+
+| | M3 before | M3 after | M3 C | Ryzen before | Ryzen after | Ryzen C |
+| --- | --- | --- | --- | --- | --- | --- |
+| strings of 16 bytes, value | 10.9 | 7.7 | 9.4 | 4.5 | 3.9 | 2.8 |
+| strings of 16 bytes, test | 10.1 | 8.1 | 9.5 | 4.1 | 3.9 | 3.7 |
+| strings of two lengths, test | 8.0 | 4.9 | 4.5 | 3.5 | 3.0 | 1.5 |
+| lists of three | 15.4 | 12.2 | 10.9 | 5.7 | 4.4 | 2.2 |
+| lists of eight | 26.3 | 18.9 | 16.6 | 9.4 | 6.6 | 4.5 |
+| nested lists | 45.7 | 43.3 | 42.4 | 12.4 | 10.7 | 14.2 |
+| vectors of four | 18.0 | 15.2 | 23.9 | 5.5 | 5.0 | 7.8 |
+| floats | 10.0 | 8.8 | 13.5 | 4.6 | 4.1 | 5.9 |
+
+The code compiled for the eval cases is about 1% smaller, and the executable 100
+bytes. In the benchmark suite, rows that compare vectors take 7 to 19% less on
+the M3 Max, whose mean of 68 rows is 0.993, and 6 to 12% less on the Ryzen. There
+the mean of 75 rows is 1.000, as three rows that compare a string with a number
+take one cycle more. In the one taken apart, a literal integer, the loop runs the
+same instructions as before, some now across two cache lines, and most other
+shapes of that function take the same time in both. The independent workloads, and
+THORN on both machines, take the same time.
+
+**Far jumps.** On the Ryzen these times depend on `SHEN_JIT_MAX_HEAP`. The shared
+stubs are mapped before the heap reserves its addresses and compiled code after,
+so they are 192 GB apart by default and 3 GB with a limit of 1 GB. With that limit
+every call to a stub and back takes about 1.2 ns less, before and after this
+change. The suite takes 1.2% less, "string (short) prepend long" 15% and
+`write-byte` 8%. The M3 Max shows no difference. The table has the default, and a
+comparison should use one setting throughout. Not changed yet.
+
+A worker thread kept copies of the addresses of four stubs, which only the
+builder's compiler reads. They are gone.
+
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 
 A review of the work since 0.23 led to two mistakes in it. The commits that made

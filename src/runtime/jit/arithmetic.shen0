@@ -2,7 +2,7 @@
   (export arith-fix bind bits boolean branch dest emit exit? f0 f1 finish identity jump
           next same structural target-dead? unused?)
   (import allocate (decode build slow) (emit r machine) encoder heap (inventory op prim) liveness lower
-          numbers runtime scalar (storage state) (value vm type tag)))
+          numbers runtime scalar sites (storage state) (value vm type tag code)))
 
 \\ A fused branch leaves D alone. Prove D dead on each successor.
 \\ Unknown instructions keep the Boolean in its slot.
@@ -136,21 +136,33 @@
           (emit.bind E (emit.branch E) Back)
           (lower.here E Miss))))
 
+\\ Jump to a shared stub for =, which returns to CACHE. Return the edge.
+(define compare {(handle build) --> usize --> usize}
+  E Stub ->
+    (let _ (scalar.save E true)
+         Back (emit.address E #r.cache)
+      (do (emit.goto E Stub) Back)))
+
+\\ Compare R0 and R1, whose pair of tags is in R3. Same is the edge of an
+\\ earlier jump to a stub, or zero. The word before the return address is
+\\ the request for the error that ends a cyclic term.
+(define equality {(handle build) --> usize --> usize}
+  E Same ->
+    (let Back (compare E (state.equal-stub (build.vm E)))
+         _ (emit.align E 8)
+         _ (encoder.op E #machine.raw (runtime.make (decode.field E #code.frame) #runtime.helper.equality-limit 0) 8 0)
+         Label (emit.label E)
+      (do (if (= (build.chain E) 0) (usize.of 0) (sites.record E Label 0 0))
+          (emit.bind E Back Label)
+          (if (= Same 0) (usize.of 0) (emit.bind E Same Label))
+          (scalar.save E false)
+          (lower.reload E))))
+
 (define helper {(handle build) --> usize --> usize}
   E Prim ->
-    (if (= Prim #prim.eq)
-        (let _ (scalar.save E true)
-             Back (emit.address E #r.cache)
-             _ (emit.goto E (state.equal-stub (build.vm E)))
-             _ (lower.here E Back)
-             _ (scalar.save E false)
-             _ (lower.reload E)
-             Done (emit.ne-imm E #r.r0 #vm.cleared)
-          (do (lower.helper E #runtime.helper.equality-limit 0)
-              (lower.here E Done)))
-        (do (lower.arg E 0 #r.r0)
-            (lower.arg E 1 #r.r1)
-            (lower.helper E Prim 2))))
+    (do (lower.arg E 0 #r.r0)
+        (lower.arg E 1 #r.r1)
+        (lower.helper E Prim 2)))
 
 (define nonfix {(handle build) --> boolean --> boolean --> usize}
   E A B ->
@@ -209,7 +221,7 @@
               (do (if (and (< Kind #prim.lt) (> Extra 0)) (lower.here E Extra) (usize.of 0))
                   (lower.here E Slow)
                   (let P (arith-fix.operands Fix)
-                    (cases (= P 0) (if (= Kind #prim.eq) (headers E Back Extra) (usize.of 0))
+                    (cases (= P 0) (if (= Kind #prim.eq) (equality E (headers E Back Extra)) (usize.of 0))
                            \\ A literal comparison leaves the object in R1.
                            \\ Only floats need the numeric comparison.
                            (= Kind #prim.eq)
@@ -218,12 +230,13 @@
                                (do (emit.imm E #r.r0 #vm.false)
                                    (emit.bind E (emit.branch E) Back)
                                    (lower.here E Float)
-                                   (lower.operand E #r.r0 (vm.load P (index E P)))))
+                                   (lower.operand E #r.r0 (vm.load P (index E P)))
+                                   (emit.imm E #r.r3 0)
+                                   (equality E 0)))
                            true (do (lower.forget E)
                                     (lower.operand E #r.r0 (vm.load P 4))
                                     (lower.operand E #r.r1 (vm.load P 5)))))
-                  (if (= Kind #prim.eq) (usize.of 0) (mixed E Kind Back 0))
-                  (helper E Kind)
+                  (if (= Kind #prim.eq) (usize.of 0) (do (mixed E Kind Back 0) (helper E Kind)))
                   (reload E Fix)
                   (if (and (>= Kind #prim.lt) (> Extra 0)) (emit.mov E Extra #r.r0) (usize.of 0))
                   (> (emit.bind E (emit.branch E) Back) 0))))))
@@ -247,9 +260,9 @@
            (do (lower.here E Slow)
                (if Literal
                    (do (lower.operand E #r.r0 (vm.load P 4))
-                       (lower.operand E #r.r1 (vm.load P 5))) (usize.of 0))
-               (if (= Id #prim.eq) (usize.of 0) (mixed E Id Back Target))
-               (helper E Id)
+                       (lower.operand E #r.r1 (vm.load P 5))
+                       (emit.imm E #r.r3 0)) (usize.of 0))
+               (if (= Id #prim.eq) (equality E 0) (do (mixed E Id Back Target) (helper E Id)))
                (reload E Fix)
                (> (emit.bind E (emit.eq-imm E #r.r0 #vm.false) Target) 0))
            (if (and Literal (exit? E Branch))
@@ -282,6 +295,8 @@
 
 \\ Avoid calling the shared stub to materialize false. The matrix
 \\ leaves only matching tags (8*T + T), or one object and one fixnum.
+\\ Two objects with one header go straight to where the stub compares what
+\\ they hold, with the header in R2. Return that edge.
 (define headers {(handle build) --> usize --> usize --> usize}
   E Back Dest ->
     (let Pair (emit.eq-imm E #r.r3 (wrap* 9 #tag.pair))
@@ -299,11 +314,13 @@
          _ (lower.here E Objects)
          _ (emit.load E #r.r2 #r.r0 (wrap- 0 #tag.object))
          _ (emit.load E #r.r3 #r.r1 (wrap- 0 #tag.object))
-         _ (encoder.op E #machine.xor #r.r2 #r.r2 #r.r3)
-         Mismatch (encoder.op E #machine.bits-set #r.r2 (wrap- (wrap- (usize.of 0) 1) #value.vm-shared) 0)
+         _ (encoder.op E #machine.xor #r.r3 #r.r2 #r.r3)
+         Mismatch (encoder.op E #machine.bits-set #r.r3 (wrap- (wrap- (usize.of 0) 1) #value.vm-shared) 0)
+         Same (compare E (state.same-stub (build.vm E)))
       (do (emit.bind E Mismatch False)
           (lower.here E Pair)
-          (lower.here E Float))))
+          (lower.here E Float)
+          Same)))
 
 (define order {(handle build) --> usize --> usize}
   E #prim.lt -> (emit.slt E #r.r0 #r.r1)

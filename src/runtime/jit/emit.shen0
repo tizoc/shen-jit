@@ -73,7 +73,7 @@
   E -> (cursor.next (build.compiler E)))
 
 (define align {(handle build) --> N : usize --> usize}
-  {requires (one-of N 4 8 16 32)}
+  {requires (one-of N 4 8 16 32 64)}
   E N -> (do (encoder.align (build.compiler E) N) (label E)))
 
 (define aligned {(handle build) --> usize}

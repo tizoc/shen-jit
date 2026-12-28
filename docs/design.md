@@ -850,6 +850,10 @@ and now and then in a long comparison, as only the runtime counts steps and so e
 with room for 256 pairs of values. The runtime makes it longer, up to a limit, and it stays so for later comparisons,
 until `shen-jit.trim-heap`. Strings and buffers compare whole words, as padding is always 0.
 
+Where the result is a value, compiled code compares two objects' headers itself, and enters the stub past that test when
+they are the same. The stub raises the error for a cyclic term, so a call to it needs no test of its own: the request for
+that error is the word before the return address.
+
 ## Collection
 
 Allocation bumps a cursor that emitted code checks against a limit, and the slow path collects, after which the

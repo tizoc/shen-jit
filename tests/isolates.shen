@@ -162,6 +162,12 @@
 (define pt.sum
   [L Out] -> (channel.send Out (sum L)))
 
+(define pt.compare
+  [X Out] -> (channel.send Out [(= X (cn "abcdefgh" "i")) (= (@v X <>) (@v (cn "abcdefgh" "i") <>))
+                                (if (= [X] [(cn "abcdefgh" "i")]) yes no) (= X (cn "abcdefgh" "j"))]))
+
+(pt.check "= in a worker, as a value and as a test" [true true yes false] (pt.ask pt.compare "abcdefghi"))
+
 (define pt.in-turn
   0 -> true
   K -> (and (= (pt.ask pt.reply K) K) (pt.in-turn (- K 1))))

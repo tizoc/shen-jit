@@ -154,7 +154,7 @@
   H A -> (do (head H 8 141 A 5 0) (relative H)))
 
 (define align {(handle cursor) --> N : usize --> usize}
-  {requires (one-of N 4 8 16 32)}
+  {requires (one-of N 4 8 16 32 64)}
   H N ->
     (if (= (bit-and (machine.pos H) (wrap- N 1)) 0) 1
         (if (= (machine.put H 144 1) 0) 0 (align H N))))
