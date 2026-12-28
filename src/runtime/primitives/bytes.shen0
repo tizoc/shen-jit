@@ -18,32 +18,33 @@
 \\ Only disjoint payloads. For short copies the two pieces can overlap
 \\ each other within the result. Both reads stay inside the source.
 \\ Minimal test drivers can run without libc.
-(define transfer {(handle state) --> value --> usize --> value --> usize --> usize --> i32}
-  VM D I S J N ->
-    (let To (wrap+ (value.ptr D) 8 I)
-         From (wrap+ (value.ptr S) 8 J)
-      (cases (= N 0) 0
-             (= N 1) (vm.store-byte To (vm.load-byte From))
-             (<= N 3) (do (vm.store16 To (vm.load16 From))
-                          (vm.store-byte (wrap+ To (wrap- N 1)) (vm.load-byte (wrap+ From (wrap- N 1)))))
-             (<= N 7) (do (vm.store32 To (vm.load32 From))
-                          (vm.store32 (wrap+ To (wrap- N 4)) (vm.load32 (wrap+ From (wrap- N 4)))))
-             (<= N 16) (do (vm.store To 0 (vm.load From 0))
-                           (vm.store (wrap+ To (wrap- N 8)) 0 (vm.load (wrap+ From (wrap- N 8)) 0)))
-             (not (io.available? VM)) (copy D I S J N 1)
-             true (do (io.copy VM To From N) 0))))
+(define transfer {(handle state) --> usize --> usize --> usize --> i32}
+  VM To From N ->
+    (cases (and (> N 16) (io.available? VM)) (do (io.copy VM To From N) 0)
+           (> N 16) (copy-bytes To From N 1)
+           (> N 7) (do (vm.store To 0 (vm.load From 0))
+                       (vm.store (wrap+ To (wrap- N 8)) 0 (vm.load (wrap+ From (wrap- N 8)) 0)))
+           (> N 3) (do (vm.store32 To (vm.load32 From))
+                       (vm.store32 (wrap+ To (wrap- N 4)) (vm.load32 (wrap+ From (wrap- N 4)))))
+           (> N 1) (do (vm.store16 To (vm.load16 From))
+                       (vm.store-byte (wrap+ To (wrap- N 1)) (vm.load-byte (wrap+ From (wrap- N 1)))))
+           (= N 1) (vm.store-byte To (vm.load-byte From))
+           true 0))
 
 (define join {(handle state) --> value --> value --> value --> value}
   VM S A B ->
     (let N (data.size A)
-      (do (transfer VM S 0 A 0 N)
-          (transfer VM S N B 0 (data.size B))
+         To (wrap+ (value.ptr S) 8)
+      (do (transfer VM To (wrap+ (value.ptr A) 8) N)
+          (transfer VM (wrap+ To N) (wrap+ (value.ptr B) 8) (data.size B))
           S)))
 
 (define substring {(handle state) --> usize --> usize --> usize --> value}
   VM T Start N ->
-    (let-value S (objects.new VM T N)
-      (do (transfer VM S 0 (primitives.arg VM 0) Start N) S)))
+    (let-value S (objects.fresh VM T N)
+      (do (transfer VM (wrap+ (value.ptr S) 8)
+                    (wrap+ (value.ptr (primitives.arg VM 0)) 8 Start) N)
+          S)))
 
 \\ The reader takes each name from its source, so copy a short piece of
 \\ a string or byte object without a call or a collection. The last word
@@ -149,14 +150,15 @@
   VM N ->
     (let-value S (objects.new VM #type.string (wrap+ N 2))
       (do (objects.put S 0 34)
-          (transfer VM S 1 (primitives.arg VM 0) 0 N)
+          (transfer VM (wrap+ (value.ptr S) 9)
+                    (wrap+ (value.ptr (primitives.arg VM 0)) 8) N)
           (objects.put S (wrap+ N 1) 34)
           S)))
 
 (define str {(handle state) --> value --> value}
   VM A ->
-    (cases (= (value.tag A) #tag.symbol) (data.get A #value.sym.name)
-           (data.number? A) (numbers.str VM A)
+    (cases (or (value.fix? A) (primitives.is? A #type.float)) (numbers.str VM A)
+           (= (value.tag A) #tag.symbol) (data.get A #value.sym.name)
            (primitives.is? A #type.string) (quote VM (data.size A))
            true (let B (stack-bytes 72)
                      N (message.atom B 0 A)
@@ -295,7 +297,7 @@
            true (shl Bits 2)))
 
 (define new {(handle state) --> value --> value}
-  VM N -> (if (data.length? N) (objects.new VM #type.bytes (shr N 2))
+  VM N -> (if (data.length? N) (objects.zeroed VM #type.bytes (shr N 2))
               (message.message VM (bytes "shen-jit.bytes: ") N (bytes " is not a valid length"))))
 
 (define from-string {(handle state) --> value --> value}

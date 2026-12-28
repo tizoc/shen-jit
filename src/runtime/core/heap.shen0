@@ -783,12 +783,16 @@
          Stress (state.stress VM)
       (and (<= N Left) (or (= Stress 0) (<= Left Stress)))))
 
+\\ N is a small number of words or bounded by a live object's size.
 (define alloc {(handle state) --> usize --> value}
   VM N ->
-    (if (or (room? VM N) (collect VM N))
-        (let A (state.hp VM)
-          (do (state.hp-> VM (after A N)) A))
-        0))
+    (let A (state.hp VM)
+         End (after A N)
+      (cases (and (<= End (state.limit-hp VM)) (= (state.stress VM) 0)) (do (state.hp-> VM End) A)
+             (or (room? VM N) (collect VM N))
+               (let Next (state.hp VM)
+                 (do (state.hp-> VM (after Next N)) Next))
+             true 0)))
 
 \\ Reopen the reserve in the allocation area so the caller can raise OOM.
 (define open-reserve {(handle state) --> i32}

@@ -14,7 +14,7 @@
      loop-enter loop-get loop-left cursor-left loop-put loop-adjust second-cursor? cursor-enter cursor-get cursor-put
      cache-loop? cache cached cached-pair cached-indexed
 
-     direct mov registers r-save r-restore r-param r-bind r-load r-left v-def v-read v-left v-end v-drop
+     direct mov registers r-save r-restore frame unframe r-param r-bind r-load r-left v-def v-read v-left v-end v-drop
      read-field write-field field-index load-view scratch view data count zeros at at-i32 at-usize indexed check-array check-index
      fetch fetch-usize fetch-indexed store store-indexed store-byte store-i32 store-usize
      load-le store-le keep-left keep-word store-pointer

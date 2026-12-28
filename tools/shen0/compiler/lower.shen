@@ -111,12 +111,13 @@
           (let Leaf (and (<= N 4) (word-body? C F false Body true))
             (if (or Leaf (> (loop-calls C Body) (occurrences F (edges [] Body))))
                 [[F (incoming (- N 1)) Leaf]] []))
-          (if (and (>= N 2) (<= N 31) (not (element? F Roots)) (nth 3 (emit C registers)))
+          (if (and (>= N 2) (<= N 26) (not (element? F Roots)) (nth 3 (emit C registers)))
               [[F [] false]]
               []))))
 
 \\ A private stack call can pop its slots with the ARM64 frame
-\\ restore. A register call has no stacked arguments.
+\\ restore, whose field holds 31 slots, up to five of them saved
+\\ registers. A register call has no stacked arguments.
 (define registers?
   [_ [_ | _] _] -> true
   _ -> false)
@@ -178,7 +179,7 @@
                   _ (emit C (if Leaf loop-enter enter))
                   _ (loop-entry C F Params (if (or Leaf (registers? Entry)) [] E))
                   _ (if Leaf (code.loop-depth-> C (length Params)) skip)
-               (allocate C (< (calls Counts F) 10) (length Params) (if (= Entry []) [] (nth 2 Entry))
+               (allocate C Start (< (calls Counts F) 10) (length Params) (if (= Entry []) [] (nth 2 Entry))
                          (cases Leaf leaf-return
                                 (stack-call? Entry) [leave (length Params)]
                                 true leave)
@@ -374,6 +375,14 @@
         (kernel-args C 6)
         (emit C [kernel-arg 6])
         (emit C sys.ccall))
+  \\ Plain words go straight to their argument registers.
+  C [bulk Op [[usize First] | Rest]] Stack _ Path ->
+    (do (direct-args C Rest 1 Stack Path)
+        (lower C First Stack [] Path)
+        (emit C [kernel-arg 0 direct])
+        (emit C Op))
+    where (and (plain-word? First)
+               (all-items? (/. A (and (= (hd A) usize) (direct-arg? C (nth 2 A)))) Rest))
   C [bulk Op Args] Stack _ Path -> (lower-service C Op Args Stack Path)
   C [kernel Arm X86 Args] Stack _ Path ->
     (lower-service C [kernel Arm X86] Args Stack Path)

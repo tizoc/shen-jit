@@ -1023,6 +1023,32 @@ cat > "$dir/shrink.shen" <<'EOF'
 EOF
 SHEN_JIT_GC_STRESS=32768 "$SHEN" script "$dir/shrink.shen" > "$dir/shrink.out" 2>&1
 check symbols-shrunk-while-growing "$dir/shrink.out" "interned after a shrink: true"
+# Names interned while the program runs, dropped, and interned again after a collection has freed
+# some and given their places to others. Each must be the symbol of its own name, and one.
+cat > "$dir/names.shen" <<'EOF'
+(define name
+  Round N -> (cn "n" (cn (str (+ N (* 700 (shen-jit.remainder Round 3)))) (if (> (shen-jit.remainder N 2) 0) "" "-a-longer-name"))))
+(define keep
+  _ _ 0 -> done
+  V Round N -> (do (address-> V N (if (= (shen-jit.remainder N 5) 0) (intern (name Round N)) (hd [0 (intern (name Round N))])))
+                   (keep V Round (- N 1))))
+(define wrong
+  _ _ 0 Bad -> Bad
+  V Round N Bad -> (let S (name Round N)
+                        X (intern S)
+                        Y (intern (name Round N))
+                        Kept (<-address V N)
+                     (wrong V Round (- N 1)
+                            (if (and (symbol? X) (= (str X) S) (= X Y) (or (= Kept 0) (= Kept X))) Bad (+ Bad 1)))))
+(define rounds
+  _ 0 Bad -> Bad
+  V R Bad -> (let _ (keep V R 1000)
+                  _ (if (= (shen-jit.remainder R 2) 0) (shen-jit.collect) skip)
+               (rounds V (- R 1) (wrong V R 1000 Bad))))
+(output "names interned wrongly: ~A~%" (rounds (absvector 1001) 12 0))
+EOF
+"$SHEN" script "$dir/names.shen" > "$dir/names.out" 2>&1
+check names-dropped-and-interned "$dir/names.out" "names interned wrongly: 0"
 # And the first collection after it grows to 32768 slots, with every symbol kept and the heap full of
 # live pairs: the new table needs the room the old one leaves.
 cat > "$dir/table.shen" <<'EOF'

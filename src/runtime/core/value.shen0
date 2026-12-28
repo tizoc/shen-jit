@@ -60,21 +60,23 @@
 (define words {usize --> usize}
   H -> (if (header? H) (extent (type H) (size H)) 2))
 
+\\ Test the two types that programs make most first. A type that does
+\\ not exist, such as 0, has no words, and so an image with it is refused.
 (define extent {usize --> usize --> usize}
   T N ->
-    (jump-table T
-      K -> (if (= N 0) 2 (wrap+ 1 (shr (wrap+ N 7) 3)))
-        where (one-of K #type.string #type.bytes)
-      #type.symbol -> #sym.words
-      #type.float -> #float.words
-      #type.vector -> (if (= N 0) 2 (wrap+ 1 N))
-      #type.closure -> (wrap+ #clo.caps N)
-      #type.foreign -> #foreign.words
-      #type.code -> #code.words
-      #type.exception -> #exc.words
-      #type.stream -> #stream.words
-      #type.pointer -> #pointer.words
-      _ -> 0))
+    (if (<= (wrap- T #type.string) 1)
+        (if (= N 0) 2 (wrap+ 1 (shr (wrap+ N 7) 3)))
+        (jump-table T
+          #type.symbol -> #sym.words
+          #type.float -> #float.words
+          #type.vector -> (if (= N 0) 2 (wrap+ 1 N))
+          #type.closure -> (wrap+ #clo.caps N)
+          #type.foreign -> #foreign.words
+          #type.code -> #code.words
+          #type.exception -> #exc.words
+          #type.stream -> #stream.words
+          #type.pointer -> #pointer.words
+          _ -> 0)))
 
 \\ Only this consecutive run of words contains managed values.
 (define first {usize --> usize}

@@ -68,12 +68,14 @@ def broken(image):
     fields = unpack_from("<10Q", image, root + 8)
     assert root > heap and fields[1] == root - heap + 1
     closure, pointer = (heap + (fields[i] & ~7) for i in (6, 7))
+    string = image.index(pack("<Q", 8 << 8 | 15) + b"12345678", program)
     for name, at, word in [
         ("interior", root + 24, fields[2] + 8),
         ("wrong-tag", root + 24, fields[2] - 2),
         ("closure-entry", closure + 8, 1),
         ("owner", pointer + 16, fields[2]),
         ("address", pointer + 24, 1),
+        ("no-type", string, 8 << 8 | 7),
     ]:
         yield name, image[:at] + pack("<Q", word) + image[at + 8:]
 

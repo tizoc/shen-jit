@@ -207,6 +207,15 @@
   C I I -> (arm64 C [r-load I])
   C I Last -> (do (arm64 C [r-save I]) (arm-c-args C (+ I 1) Last)))
 
+\\ Words counts from SP in a signed seven-bit field.
+(define arm-pair
+  C Op Words [R S] -> (instruction C branch-le 4 (+ Op (* 32768 Words) (* 1024 S) R))
+  C Op Words R -> (arm-pair C Op Words [R 31]))  \\ xzr
+
+(define arm-pairs
+  _ _ _ [] -> skip
+  C Op I [Pair | Rest] -> (do (arm-pair C Op (* 2 I) Pair) (arm-pairs C Op (+ I 1) Rest)))
+
 \\ A direct operand names a physical register. Word offsets are in
 \\ bytes in the tape and scaled by eight in LDR and STR.
 (define arm-direct
@@ -287,6 +296,14 @@
   C [r-param R I] -> (instruction C arm-stack (+ 4181722080 R) I)
   C [r-save [R S]] -> (instruction C branch-le 4 (+ 2847867872 (* 1024 S) R))  \\ stp xR,xS,[sp,#-16]!
   C [r-restore [R S]] -> (instruction C branch-le 4 (+ 2831221728 (* 1024 S) R))  \\ ldp xR,xS,[sp],#16
+  \\ Slots run up from SP. STP makes room as it fills the first, and
+  \\ LDP reads that last, dropping More slots above the frame as well.
+  C [frame [Pair | Rest]] ->
+    (do (arm-pair C 2843739104 (- 126 (* 2 (length Rest))) Pair)
+        (arm-pairs C 2835350496 1 Rest))
+  C [unframe [Pair | Rest] More] ->
+    (do (arm-pairs C 2839544800 1 Rest)
+        (arm-pair C 2831156192 (* 2 (+ 1 More (length Rest))) Pair))
   C [r-save R] -> (instruction C branch-le 4 (+ 4162785248 R))
   C [r-restore R] -> (instruction C branch-le 4 (+ 4165011424 R))
   C [r-bind R] -> (instruction C branch-le 4 (+ 2852127712 R))

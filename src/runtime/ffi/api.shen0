@@ -222,7 +222,7 @@
 (define make {(handle state) --> usize --> usize --> usize --> value}
   VM P N T ->
     (cases (> N (shl (state.maximum VM) 3)) (objects.oom VM)
-           (or (= P 0) (= N 0)) (made VM (objects.allocate VM T N true))
+           (or (= P 0) (= N 0)) (made VM (objects.zeroed VM T N))
            true
              (let From (source VM P N)
                (if (= From 0) (objects.oom VM)

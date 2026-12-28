@@ -2159,6 +2159,63 @@ What is left for `+` and the like is the call of the runtime, which has to look
 at both operands before it can say that they are no numbers. Testing that in
 compiled code would add code to every slow path for the sake of the errors.
 
+### `str`, `intern` and new byte buffers near the C runtime (2026-12-28)
+
+After caught errors, `str` of an integer, `intern`, `shen-jit.string->bytes`
+and `shen-jit.bytes` were the furthest behind the C runtime. Counting
+instructions did not explain it. On the M3 Max a call of `string->bytes` moved
+the stack pointer 51 times in 279 instructions, and each move waits for the one
+before it, so the moves alone took most of the 66 cycles.
+
+- On ARM64 the Shen/0 compiler now moves the stack pointer once as a function
+  starts and once as it returns, for the link and the saved registers together.
+  It pushed and popped each pair. The slots, and the number of instructions,
+  are the same. `string->bytes` went from 66 to 48 cycles with this alone. The
+  code for x86-64 still uses `push` and `pop`, which its processors handle
+  without such a wait.
+- Operands of a fill or a copy that are plain words go straight to their
+  argument registers, and not through the stack.
+- Taking room for a small object is one comparison. Copying bytes takes two
+  addresses in registers, where it took two values and two offsets on the stack.
+- `str` works out its digits. The table of pairs is gone: finding its address
+  took longer than the arithmetic.
+- The table of names interned lately holds symbols that a program makes while it
+  runs too, and not only published ones. Finding those took a hash of the whole
+  name and a search. An entry holds 16 bits of the hash, so that other names are
+  passed over without a load. A freed symbol has a zero header, which is tested
+  before its name is read.
+
+ns for each call, less an empty loop, the median of three runs of 5,000,000:
+
+| | M3 Max, macOS arm64 | C runtime there | Ryzen 5 5600X, Linux in a virtual machine |
+| --- | --- | --- | --- |
+| `(shen-jit.bytes 16)` | 15.1 → 10.0 | 8.2 | 19.5 → 14.4 |
+| `(shen-jit.bytes 256)` | 18.9 → 13.9 | 10.0 | 29.6 → 24.2 |
+| `string->bytes`, 8 bytes | 19.7 → 10.4 | 8.8 | 27.7 → 14.9 |
+| `(str 12345)` | 18.0 → 11.5 | 11.1 | 23.6 → 15.9 |
+| `str` of 19 digits | 40.7 → 24.9 | 16.1 | 51.4 → 29.9 |
+| `intern`, one name | 17.3 → 5.2 | 10.3 | 19.1 → 8.0 |
+| `intern`, 200 names in turn | 30.0 → 20.2 | 20.6 | 30.1 → 18.5 |
+| `intern`, 900 names in turn | 27.0 → 29.2 | 26.6 | 32.0 → 23.6 |
+| `intern`, 3,000 names in turn | 33.2 → 35.6 | 33.6 | 33.7 → 33.1 |
+| `intern` of `append` | 4.6 → 5.2 | 9.7 | 7.3 → 8.0 |
+
+The runtime is 93 bytes larger. On the M3 Max the independent workloads took up
+to 3% less time, the kernel's tests 144 → 142 ms of CPU time and installing the
+standard library 46.6 → 45.5, and none took more. The mean of 69 rows of the
+benchmark suite is 1.003 of the time before. The two rows of nested equality
+were 7 and 8% slower there, but run the same instructions in the same cycles
+when timed alone.
+
+With names near or past the table's 1,024 entries `intern` gains nothing on the
+M3 Max and loses up to 8%, as a miss looks at four entries first. Looking at two
+took 5% fewer cycles for 3,000 names and 15% more for 200.
+Slots chosen by the last word of a name, zero padding included, put names that
+differ only in a number at their end into the same few places.
+
+What is left for the buffers is the call: about 90 of 215 instructions save the
+registers of compiled code, find the primitive and return.
+
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 
 A review of the work since 0.23 led to two mistakes in it. The commits that made
@@ -2201,3 +2258,16 @@ the list, so every nested value went to the runtime until the list next moved. O
 M3 Max, `=` on vectors of 10 strings took 7.3 ns for each string in every worker after
 the first, from 2.4. The reset now keeps the word, and they take 2.4 again. The
 results were right all along, so `publication.py` checks the word itself.
+
+## An object type that does not exist has no words (2026-12-29, Apple M3 Max)
+
+A first version of the work on `str`, `intern` and new byte buffers took type 0 for a string
+in the function that gives an object's size, as it tested for a type up to that of byte
+buffers. No object has type 0, but the image loader refuses a type that it does not know by
+its size of 0, and so loaded a damaged image with one. The function tests for the two types
+alone. The runtime is 6 bytes smaller than with one test, and 227 small cases take the same
+time.
+
+`values.py`, which compares this function with the C reference, found it. It is part of
+`make test-legacy-shen0`, which CI runs only nightly and for a tag, so it showed a day
+later, in the run for a release tag. `images.py`, which runs on every push, now has such an image.

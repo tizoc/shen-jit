@@ -614,6 +614,46 @@
   A B -> [] where (>= A B)
   A B -> [A | (d.range (+ A 1) B)])
 
+\\ New buffers and the bytes of strings, about every size that is copied or cleared in its own way.
+(define d.sizes
+  -> (d.for-each (/. N (d.size-one N (d.repeat N "")))
+                 (append (d.range 0 42) [255 256 257 2039 2040 2041 2048 8175 8176 8177 8184 8192 8193 9000])))
+
+(define d.repeat
+  0 S -> S
+  N S -> (d.repeat (- N 1) (cn (n->string (+ 33 (shen-jit.remainder N 90))) S)))
+
+(define d.size-one
+  N S -> (let New (shen-jit.bytes N)
+              Copy (shen-jit.string->bytes S)
+              Text (freeze (make-string "~A bytes" N))
+           (do (d.prop (freeze (= (shen-jit.bytes-length New) N)) Text)
+               (d.prop (freeze (d.all? 0 N (/. I (= (shen-jit.u8 New I) 0)))) Text)
+               (d.prop (freeze (= (shen-jit.bytes-length Copy) N)) Text)
+               (d.prop (freeze (d.all? 0 N (/. I (= (shen-jit.u8 Copy I) (string->n (pos S I)))))) Text)
+               (d.prop (freeze (= (shen-jit.bytes->string Copy 0 N) S)) Text))))
+
+(define d.all?
+  N N _ -> true
+  I N P -> (and (P I) (d.all? (+ I 1) N P)))
+
+\\ The text of an integer against its digits, taken one at a time.
+(define d.digits
+  N S -> (cn (n->string (+ 48 N)) S) where (< N 10)
+  N S -> (let Q (shen-jit.quotient N 10)
+           (d.digits Q (cn (n->string (+ 48 (- N (* Q 10)))) S))))
+
+(define d.texts
+  -> (do (d.for-each (function d.text-one) (d.range 0 1100))
+         (d.for-each (/. K (d.for-each (/. D (d.text-one (+ (d.pow 10 K) D))) [-1 0 1 9 10 99 100 12345])) (d.range 4 19))
+         (d.for-each (/. K (d.text-one (- (d.pow 2 K) 1))) (d.range 30 61))))
+
+(define d.text-one
+  N -> (do (d.prop (freeze (= (str N) (d.digits N ""))) (freeze (make-string "str of ~A" N)))
+           (d.prop (freeze (= (str (- 0 N)) (cn "-" (d.digits N "")))) (freeze (make-string "str of -~A" N))))
+    where (> N 0)
+  _ -> (d.prop (freeze (= (str 0) "0")) (freeze "str of 0")))
+
 (define d.vector-store
   N I -> (let V (absvector N)
            (do (address-> V I x)
@@ -858,6 +898,8 @@
                      (d.arithmetic Numbers)
                      (d.strings)
                      (d.stores)
+                     (d.sizes)
+                     (d.texts)
                      (d.copies)
                      (if (= (value d.*blocks*) []) skip (d.pointers))
                      (d.bits Few)))

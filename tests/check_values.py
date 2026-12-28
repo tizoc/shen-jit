@@ -43,10 +43,8 @@ PLANTS = [
      "      #prim.cons -> (do (vm.store (value.ptr A) 0 (cons VM)) A)\n",
      "primitives.primitive A was read before a collection"),
     ("an address read before room is made", "core/heap",
-     "    (if (or (room? VM N) (collect VM N))\n        (let A (state.hp VM)\n"
-     "          (do (state.hp-> VM (after A N)) A))\n        0))",
-     "    (let A (state.hp VM)\n      (if (or (room? VM N) (collect VM N))\n"
-     "          (do (state.hp-> VM (after A N)) A)\n          0)))",
+     "               (let Next (state.hp VM)\n                 (do (state.hp-> VM (after Next N)) Next))\n",
+     "               (do (state.hp-> VM (after A N)) A)\n",
      "heap.alloc returns a value read before a collection"),
     ("a value compared after a collection", "concurrency/isolates",
      "(not (and (value.fix? Op) (<= Op (value.fix #isolate.since))))",

@@ -17,7 +17,7 @@
 (defstruct interval start (mutable end) (mutable crosses) (mutable reg))
 
 (define allocate
-  C Share Parameters Incoming Return Lower ->
+  C Start Share Parameters Incoming Return Lower ->
     (let Tape (:tape ops <- [] locals <- [] barrier <- -1 reads <- [] back <- false)
          G (code-in (code.buffer C) (/. X Op (record C Tape X Op)))
          _ (code.fast-> G (code.fast C))
@@ -45,7 +45,7 @@
          Moves (map (/. A [direct mov (interval.reg (nth 3 A)) (home (nth 2 A) Words)]) Args)
          Loads (map (/. H [r-param (nth 2 H) (+ Frame (- Parameters (hd H)))]) Homes)
          Shared (and Share (nth 3 Pools))
-         _ (save-registers C Saved)
+         _ (open-frame C Start Saved Return (nth 3 Pools))
          _ (map (/. Op (emit C Op)) (append Moves Loads))
          _ (vector-> Labels 1 (position C))
          Registers (if Framed (map (/. A [(nth 2 A) (interval.reg (nth 3 A))]) Args) (append Incoming Homes))
@@ -169,6 +169,25 @@
 (define restore-registers
   C Saved -> (map (/. R (emit C [r-restore R])) (reverse Saved)))
 
+\\ ARM64 moves SP once for the link and the saved registers together,
+\\ since each move waits for the one before it. Their slots stay the
+\\ same. Replace the entry instruction if nothing follows it yet.
+(define open-frame
+  _ _ [] _ _ -> skip
+  C Start Saved Return true ->
+    (do (next C Start) (emit C [frame (append (reverse Saved) [[0 30]])]))
+    where (and (not (= Return leaf-return)) (= (position C) (+ Start 4)))
+  C _ Saved _ true -> (emit C [frame (reverse Saved)])
+  C _ Saved _ _ -> (save-registers C Saved))
+
+(define close-frame
+  C [] Return _ -> (emit C Return)
+  C Saved leaf-return true -> (do (emit C [unframe (reverse Saved) 0]) (emit C leaf-return))
+  C Saved Return true ->
+    (do (emit C [unframe (append (reverse Saved) [[1 30]]) (if (cons? Return) (- (nth 2 Return) 1) 0)])
+        (emit C leaf-return))
+  C Saved Return _ -> (do (restore-registers C Saved) (emit C Return)))
+
 \\ Share identical ARM64 restore sequences. Branching to the
 \\ first copy preserves the caller's link register. An unframed
 \\ leaf already returns in one instruction.
@@ -179,13 +198,12 @@
          Match (assoc Key Known)
       (if (= Match [])
           (do (code.returns-> C [[Key (position C)] | Known])
-              (restore-registers C Saved)
-              (emit C Return) [])
+              (close-frame C Saved Return true) [])
           (let At (emit C [hole jump])
                Target (nth 2 Match)
             (do (emit C [patch jump At Target]) [[At Target]]))))
     where (not (= Return leaf-return))
-  C Saved Return _ -> (do (restore-registers C Saved) (emit C Return) []))
+  C Saved Return _ -> (do (close-frame C Saved Return (nth 3 (emit C registers))) []))
 
 \\ Walk joins from the outside in. On x86-64 measure the jump to
 \\ the same destination that the final pass will use. Shortening

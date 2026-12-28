@@ -1,6 +1,7 @@
 """Check simultaneous tail updates, argument order and values live across writes."""
 from pathlib import Path
 import re
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -41,6 +42,7 @@ def run():
 
         platform_choice(root)
         stack_returns(root)
+        frames(root)
         literal_arguments(root)
         literal_index(root)
         span_argument(root)
@@ -84,12 +86,12 @@ def compile_native(root, source, *flags):
 
 
 def stack_returns(root):
-    # ARM64 post-index LDP reaches 31 aligned slots including the frame.
-    # Alternate that convention with caller cleanup and a final slice.
+    # ARM64 post-index LDP reaches 31 aligned slots, five of them for saved
+    # registers. Alternate that convention with caller cleanup and a final slice.
     source = root / "stack-returns.shen0"
     definitions = []
     calls = []
-    for n in (31, 32):
+    for n in (26, 27, 31, 32):
         signature = "i32 --> " * n + "i32"
         names = " ".join(f"A{i}" for i in range(n))
         definitions.append(f"(define sum{n} {{{signature}}} {names} -> (wrap+ A0 A{n-1}))")
@@ -99,9 +101,47 @@ def stack_returns(root):
   S -> (if (= (length S) 4) 4 0))
 
 (define main {{i32 --> i32}}
-  _ -> (let A {calls[0]} B {calls[1]}
-         (wrap+ A B (size-of (bytes "abcd")))))
+  _ -> (let A {calls[0]} B {calls[1]} C {calls[2]} D {calls[3]}
+         (wrap+ A B C D (size-of (bytes "abcd")))))
 """)
+    execute(compile_native(root, source), 80)
+
+
+def frames(root):
+    # Keep one to ten locals across a call, with few arguments and with as many
+    # as the callee can drop, and in a loop which calls nothing. The caller
+    # holds a local too. Every register must come back.
+    source = root / "frames.shen0"
+    definitions, checks = [], []
+    for k in range(1, 11):
+        weights = [3 ** i % 101 for i in range(k)]
+        total = "0"
+        for i, w in enumerate(weights):
+            total = f"(wrap+ {total} (wrap* V{i} {w}))"
+        for n in (1, 2, 5, 26, 27):
+            names = " ".join(f"A{i}" for i in range(n))
+            lets = " ".join(f"V{i} (same (wrap+ A{i % n} {i}))" for i in range(k))
+            definitions.append(f"(define keep-{k}-{n} {{{'i32 --> ' * n}i32}}\n"
+                               f"  {names} -> (let {lets} (wrap+ (same A{n - 1}) {total})))")
+            args = [7 * i + 1 for i in range(n)]
+            want = args[-1] + sum((args[i % n] + i) * w for i, w in enumerate(weights))
+            checks.append((f"(keep-{k}-{n} {' '.join(map(str, args))})", want))
+        lets = " ".join(f"V{i} (bit-xor (wrap+ N Sum) {i * 5 + 1})" for i in range(k))
+        definitions.append(f"(define loop-{k} {{i32 --> i32 --> i32}}\n"
+                           f"  0 Sum -> Sum\n"
+                           f"  N Sum -> (let {lets} (loop-{k} (wrap- N 1) (bit-and {total} 65535))))")
+        value = 0
+        for step in range(9, 0, -1):
+            value = sum(((step + value) ^ (i * 5 + 1)) * w for i, w in enumerate(weights)) & 65535
+        checks.append((f"(loop-{k} 9 0)", value))
+    source.write_text("(define same {i32 --> i32}\n  X -> (if (= X 1000000) (same 0) X))\n\n"
+                      + "\n".join(definitions)
+                      + "\n(define check {i32 --> i32 --> i32 --> i32}\n"
+                        "  Bad X Want -> (let Mine (same Want) (if (= X Mine) Bad (wrap+ Bad 1))))\n"
+                      + "".join(f"\n(define try-{i} {{i32 --> i32}}\n  Bad -> (check Bad {call} {want}))"
+                                for i, (call, want) in enumerate(checks))
+                      + "\n\n(define main {i32 --> i32}\n  _ -> "
+                      + "".join(f"(try-{i} " for i in range(len(checks))) + "42" + ")" * len(checks) + ")\n")
     execute(compile_native(root, source), 42)
 
 
@@ -441,8 +481,10 @@ def bare_leaves(root):
         if target == "linux-x86-64":
             assert image.count(b"\x5f\xc3") == 1  # pop rdi; ret, in main
         else:
-            # stp x0,x30,[sp,#-16]!, in main, and mov w0,#0 before a movk
-            assert image.count((2847898592).to_bytes(4, "little")) == 1, target
+            # stp x0,x30,[sp,#N] with or without !, in main, and mov w0,#0 before a movk
+            frames = [w for w, in struct.iter_unpack("<I", image[:len(image) & -4])
+                      if w & 0xff407fff == 0xa9007be0]
+            assert len(frames) == 1, (target, frames)
             assert not re.search(rb"\0\0\x80\x52[\x00\x20\x40\x60\x80\xa0\xc0\xe0].[\x80-\xff]\xf2", image, re.S), target
         if target == NATIVE:
             execute(launch(root, "bare-run", image), 42)

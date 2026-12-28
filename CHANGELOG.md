@@ -22,6 +22,9 @@ All notable changes to this project are documented in this file. The format is b
 - Catching an error takes less time. When the handler does not use the error, as in
   `(trap-error (hd X) (/. E default))`, one from `hd` or `tl` takes under a nanosecond, from 12 to 18, and one from
   `+`, `<`, `cn`, `pos` or `tlstr` about half as long. When the handler uses it, it takes a fifth to two fifths less.
+- `str` of an integer, `shen-jit.string->bytes` and `shen-jit.bytes` of a small size take a quarter to a half less
+  time, and `intern` of a name made while the program runs less than half, unless it uses many hundreds of
+  such names in turn.
 - Every other primitive that calls the runtime takes about a nanosecond less a call.
 
 ## [0.23] - 2026-12-26

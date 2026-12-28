@@ -325,40 +325,53 @@
                 (bit-or (sym.base P) #value.tag.symbol)
                 (find-name B Table Mask Name N (wrap+ Hash 1)))))))
 
-\\ Cache only published symbols, which are never freed. Compiled code
-\\ looks here before calling intern. A VM never retains the input string.
-\\ A collision is harmless because the full name must agree.
+\\ Cache symbols interned lately. Compiled code looks here before calling
+\\ intern. A VM never retains the input string. A collision is harmless
+\\ because the full name must agree. A collection can free a private
+\\ symbol: its slot stays mapped, with a zero header until it is reused.
 \\ Keep searches bounded even with many names that share both ends.
 (constant probes 4)
 
-(define name-slot {usize --> usize --> usize}
+\\ An address leaves the top 16 bits of an entry free. They hold those
+\\ of the key, which rule out nearly every other name without a load.
+\\ Bits 16 and up select an entry, and adding a step takes the next.
+(constant key-shift 48)
+(constant key-step 65536)
+
+(define entry-symbol {usize --> usize}
+  Entry -> (bit-and Entry (wrap- (shl (usize.of 1) #key-shift) 1)))
+
+\\ Mix the first and last eight bytes, so that numbered names differ.
+(define name-key {usize --> usize --> usize}
   P N ->
     (let First (vm.load P 1)
-         Last (vm.load P (shr (wrap+ N 7) 3))
+         Last (if (< N 8) First (vm.load (wrap+ P N) 0))
          Key (bit-xor (wrap* First 2654435761) (wrap+ Last N))
          Hash (wrap* Key (usize.of-halves (hex "9E3779B9") (hex "7F4A7C15")))
-      (bit-and (shr (bit-xor Hash (shr Hash 32)) 16) (wrap- #storage.names 1))))
+      (bit-xor Hash (shr Hash 32))))
 
 (define cached {usize --> usize --> usize --> usize --> usize --> usize}
-  Table P N I Left ->
-    (let X (vm.load Table I)
-      (if (= X 0) (private-hit Table P N)
-          (let Q (value.ptr (sym.name (sym.make (value.ptr X))))
-            (cases (and (= N (value.size (vm.load Q 0)))
-                        (cases (<= N 8) (= (vm.load P 1) (vm.load Q 1))
-                               (<= N 16) (and (= (vm.load P 1) (vm.load Q 1))
-                                              (= (vm.load P 2) (vm.load Q 2)))
-                               true (data.word-equal? P Q (shr (wrap+ N 7) 3)))) X
-                   (= Left 0) 0
-                   true (cached Table P N (bit-and (wrap+ I 1) (wrap- #storage.names 1))
-                                (wrap- Left 1)))))))
+  Table P N Key Left ->
+    (let Entry (vm.load Table (bit-and (shr Key 16) (wrap- #storage.names 1)))
+         X (entry-symbol Entry)
+         S (value.ptr X)
+      (cases (= Entry 0) (private-hit Table P N)
+             (and (= (shr (bit-xor Entry Key) #key-shift) 0) (> (vm.load S 0) 0)
+                  (let Q (value.ptr (sym.name (sym.make S)))
+                    (and (= N (value.size (vm.load Q 0)))
+                         (cases (<= N 8) (= (vm.load P 1) (vm.load Q 1))
+                                (<= N 16) (and (= (vm.load P 1) (vm.load Q 1))
+                                               (= (vm.load P 2) (vm.load Q 2)))
+                                true (data.word-equal? P Q (shr (wrap+ N 7) 3)))))) X
+             (= Left 0) (private-hit Table P N)
+             true (cached Table P N (wrap+ Key #key-step) (wrap- Left 1)))))
 
 (define hit {usize --> value --> usize}
   Table Name ->
     (if (primitives.is? Name #type.string)
         (let P (value.ptr Name)
              N (value.size (vm.load P 0))
-          (if (= N 0) 0 (cached Table P N (name-slot P N) (wrap- #probes 1))))
+          (if (= N 0) 0 (cached Table P N (name-key P N) (wrap- #probes 1))))
         0))
 
 \\ Table is the embedded names array passed by lower.intern.
@@ -370,18 +383,22 @@
          Name (bit-or P #value.tag.object)
       (if (and (> (state.private-count VM) 0) (= (state.unindexed VM) 0)
                (= (group-of VM) 0) (= (objects.boolean-name Name N) 0))
-          (objects.find VM #space.private (xxhash.bytes-hash (wrap+ P 8) N) Name)
+          (let Hash (if (<= N 8) (xxhash.one-word N (vm.load P 1)) (xxhash.bytes-hash (wrap+ P 8) N))
+            (objects.find VM #space.private Hash Name))
           0)))
 
-\\ Reuse the first slot on overflow. Only the owning VM writes this table.
+\\ Reuse a freed symbol's entry, or the first on overflow. Only the
+\\ owning VM writes this table.
 (define place {usize --> usize --> usize --> usize --> usize --> i32}
-  Table X First I Left ->
-    (let Old (vm.load Table I)
-      (cases (= Old X) 0
-             (= Old 0) (vm.store Table I X)
-             (= Left 1) (vm.store Table First X)
-             true (place Table X First (bit-and (wrap+ I 1) (wrap- #storage.names 1))
-                         (wrap- Left 1)))))
+  Table X First Key Left ->
+    (let I (bit-and (shr Key 16) (wrap- #storage.names 1))
+         New (bit-or X (shl (shr Key #key-shift) #key-shift))
+         Old (vm.load Table I)
+      (cases (= Old New) 0
+             (or (= Old 0) (= (vm.load (value.ptr (entry-symbol Old)) 0) 0)) (vm.store Table I New)
+             (= Left 1) (place Table X First First 0)
+             (= Left 0) (vm.store Table I New)
+             true (place Table X First (wrap+ Key #key-step) (wrap- Left 1)))))
 
 (define intern {(handle state) --> value --> usize}
   VM Name ->
@@ -394,14 +411,13 @@
          Hit (find-name B (vm.load G 1) (wrap- (vm.load G 0) 1) P N Hash)
       (if (= Hit #vm.cleared) (miss VM Name) Hit)))
 
-\\ Only published symbols need a slot. Read their name after interning, which can collect.
+\\ Read the name after interning, which can collect.
 (define remember {(handle state) --> usize --> usize}
   VM X ->
-    (do (when (and (= (value.tag X) #value.tag.symbol)
-                   (= (symbols.table (sym.make (value.ptr X))) #space.published))
+    (do (when (= (value.tag X) #value.tag.symbol)
           (let P (value.ptr (sym.name (sym.make (value.ptr X))))
-               I (name-slot P (value.size (vm.load P 0)))
-            (place (heap.after (state.base VM) (storage.names-base 0)) X I I #probes)))
+               Key (name-key P (value.size (vm.load P 0)))
+            (place (heap.after (state.base VM) (storage.names-base 0)) X Key Key #probes)))
         X))
 
 (define miss {(handle state) --> value --> usize}

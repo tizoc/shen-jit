@@ -1162,9 +1162,13 @@ defines again. The compile lock guards compiling at a first call, the JIT's tabl
 backtraces read, and the list of native code, which isolates add to; it is recursive, as the
 builder collects while it holds it.
 
-**Symbols.** Compiled code first looks for a name in its VM's table of 1,024 published
-symbols that it interned lately, which are never freed, and calls the runtime if it is not there.
-**Symbols.** Interning reserves room in the destination table before taking a symbol slot.
+**Symbols.** Compiled code first looks for a name in its VM's table of 1,024 symbols that it
+interned lately, and calls the runtime if it is not there. The top 16 bits of an entry hold part
+of the name's hash, which rules out nearly every other name without a load. The table keeps no
+symbol alive. A collection can free one that it still holds, whose header is then zero until the
+slot is used again, so a lookup tests the header and then compares the whole name.
+
+Interning reserves room in the destination table before taking a symbol slot.
 The builder can keep a private name on its heap. Publishing the symbol first makes its
 name permanent and sets the published bit, then inserts it into the program's table.
 At the first spawn the builder prepares the isolate tags and constants and reserves
