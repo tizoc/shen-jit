@@ -60,6 +60,11 @@
   Ctrl-C raises "interrupted", and after any other signal the read goes on. Reading again whatever the signal was
   rejected: in the C runtime Ctrl-C leaves such a read blocked. The flag is checked before each read, as for stdin,
   and not after one that a signal ended: a handler that read again waited until a second Ctrl-C, in 0.23 too.
+- **A signal while `pr` or `write-byte` waits is left to the host (2026-12-29).** If its handler was installed without
+  `SA_RESTART`, the write raises "Interrupted system call" and output is lost. Of 200,000 bytes sent to a full pipe,
+  8,192 arrived on macOS and 65,536 on Linux arm64, and all of them with `SA_RESTART`. The guide and `shen_embed.h` now
+  ask hosts for it. Writing again could repeat a byte, as C does not say whether it kept the one that failed. An output
+  buffer of the runtime's own would know, but a host that exits without closing the runtime would lose what is in it.
 
 ## Backtraces (2026-11-02)
 

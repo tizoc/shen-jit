@@ -337,7 +337,10 @@ limit, or 8 MiB on Windows. A second open or a close during entry returns
 signal dispositions in place. While Shen code runs, don't call `fflush(NULL)`
 or `exit` from another thread: both reach the files that Shen has open for
 output, which `write-byte` writes without a lock, and can leave wrong bytes in
-them. Flushing a stream of the host's own is safe. Use trusted code and images. File I/O remains
+them. Flushing a stream of the host's own is safe. Install the host's signal
+handlers with `SA_RESTART`: without it, a signal that arrives while `pr` or
+`write-byte` waits, as for room in a pipe, makes it raise an error, and output
+is lost. Use trusted code and images. File I/O remains
 available, and `SHEN_ALLOW_FOREIGN` in `flags` enables native calls. A C
 library named without a directory is looked for where the system looks, then
 beside the Shen/JIT library.

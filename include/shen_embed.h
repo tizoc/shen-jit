@@ -11,7 +11,9 @@ extern "C" {
    access on its owner thread, the one that opened it, including close.
    Open measures that thread's stack: allow at least 1 MiB.
    Shen writes its files without C's stream lock, so no other thread may
-   call fflush(NULL) or exit while Shen code runs. */
+   call fflush(NULL) or exit while Shen code runs.
+   Install signal handlers with SA_RESTART, or a signal can make pr and
+   write-byte raise an error and lose output. */
 #define SHEN_EMBED_VERSION 1
 typedef struct shen_runtime shen_runtime;
 typedef struct {
