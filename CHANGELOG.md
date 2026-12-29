@@ -54,6 +54,8 @@ All notable changes to this project are documented in this file. The format is b
 - `channel.wait-any` with a time of 0 takes 15 to 45% less time, as it no longer reads the clock.
 - Reading or setting a global takes a third to a half less time in code that was compiled before the global was
   first set.
+- Dividing a float, or an integer that is no multiple, by 2, 4, 8 or another power of two takes a quarter to a half
+  of the time.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.

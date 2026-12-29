@@ -450,7 +450,8 @@
           true)))
 
 \\ For a positive power of two, the low bits test both the tag and
-\\ divisibility. Only an exact quotient can stay a tagged fixnum.
+\\ divisibility. Only an exact quotient can stay a tagged fixnum. The
+\\ rest, floats among them, divide as any two numbers do.
 (define divide {(handle build) --> usize --> usize --> boolean}
   E P V ->
     (if (and (> V 4) (= (shr V 63) 0) (= (bit-and V (wrap- V 1)) 0))
@@ -458,7 +459,7 @@
              Miss (encoder.op E #machine.bits-set R (wrap- V 1) 0)
              Shift (numbers.popcount (wrap- (shr V 2) 1))
           (do (emit.ashr E #r.r0 R Shift)
-              (decode.queue E #slow.primitive P Miss 0 0 0 0)
+              (queue E #prim.div Miss 0 (emit.label E) P)
               (lower.store E (vm.load P 1) #r.r0)
               true))
         (general E P)))

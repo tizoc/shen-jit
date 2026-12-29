@@ -1571,3 +1571,11 @@ holds no value until the first `set`. A private name, which can die, is still re
 | --- | --- | --- |
 | Read it | 1.39, 0.86 (0.91) | 1.53, 0.66 (0.65) |
 | Set before compiling, for comparison | 0.86, 0.86 | 0.66, 0.66 |
+
+**A float divided by 2, 4 or 8.** Division by a constant power of two shifts a multiple of it,
+and sent all else to the runtime. Now the rest divides in line, as by any other constant.
+
+| | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| `(/ X 2)` | 16.3, 4.2 (4.1) | 18.8, 8.2 (8.2) |
+| `(/ X 8)` | 15.8, 3.6 | 18.2, 7.5 |
