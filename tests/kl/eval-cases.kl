@@ -2223,3 +2223,9 @@ and after a pointer died."
 (value (z y) (five-first "abc" y z))
 (value (z y) (five-first (absvector 5) y z))
 (value (z y) (five-first 5.5 y z))
+"Vectors of a constant length, made in place up to 15."
+(value filled (defun filled (V I N) (if (= I N) true (if (= shen.fail! (<-address V I)) (filled V (+ I 1) N) I))))
+(value vectors (defun vectors (N) (if (= N 0) true (if (and (filled (absvector 8) 0 8) (and (filled (absvector 9) 0 9) (and (filled (absvector 14) 0 14) (and (filled (absvector 15) 0 15) (filled (absvector 16) 0 16))))) (vectors (- N 1)) false))))
+(value true (vectors 40))
+(error (<-address (absvector 9) 9))
+(error (<-address (absvector 15) 15))

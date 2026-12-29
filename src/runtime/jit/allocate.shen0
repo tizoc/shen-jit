@@ -56,13 +56,13 @@
         (emit.offset E #r.r0 #r.r0 #tag.object)
         true))
 
-\\ For a short constant length, reserve once and emit the payload
+\\ For a constant length up to 15, reserve once and emit the payload
 \\ stores directly. Reload the fill after a possible collection.
 (define vector {(handle build) --> usize --> boolean}
   E P ->
     (let X (vm.load P 4)
          N (if (> (shr X 31) 0) (vm.load (lower.constant E (bit-and X 2147483647)) 0) #vm.nil)
-      (if (and (value.fix? N) (> N 0) (<= N 32))
+      (if (and (value.fix? N) (> N 0) (<= N (shl 15 2)))
           (let K (shr N 2)
                _ (bump E (wrap+ K 1))
                _ (emit.imm E #r.r1 (value.header #value.type.vector K))

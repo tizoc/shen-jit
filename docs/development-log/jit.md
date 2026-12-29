@@ -1590,3 +1590,12 @@ structures. As a value, not a test, this was done already.
 | X is 5.5 | 2.39, 2.36 | 3.27, 3.05 |
 
 The code generated for `tests/typed.shen` grows by less than 0.1%.
+
+**Vectors of 9 to 15 elements.** `(absvector N)` with a constant N writes the elements in line up to
+15, as in C. The limit of 32 was compared with the tagged number, so it was 8. A first
+version compared the untagged number as signed, and looped on `(absvector -1)`.
+
+| | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| 9 | 2.84, 1.83 (1.48) | 3.75, 2.66 (2.91) |
+| 15 | 3.84, 2.82 | 4.84, 3.89 |
