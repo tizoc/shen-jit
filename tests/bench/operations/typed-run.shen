@@ -32,6 +32,8 @@
            (ops.loop "sum doubles by element and byte" 2000 8000 (/. N (ops.elements-and-bytes D 0 8000 (float 0))))
            (ops.loop "rotate a word" 20 K (/. N (word.to-fixnum (word.shr (ops.rotate K (word.of 12345)) 8))))
            (ops.loop "mask a word" 20 K (/. N (word.to-fixnum (ops.mask K (word.of 12345)))))
+           (ops.loop "chain three words and a byte" 2000 8000
+             (/. N (word.to-fixnum (word.shr (ops.chain D 0 8000 (word.of 1) (word.of 2) (word.of 3)) 8))))
            (ops.loop "ctz" 20 K (/. N (ops.zeros K 0)))
            (ops.loop "clz" 20 K (/. N (ops.leading K 0)))
            (ops.loop "popcount" 20 K (/. N (ops.ones K 0)))

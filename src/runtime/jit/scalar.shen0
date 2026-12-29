@@ -125,9 +125,12 @@
 \\ pass, rank within each bank, then renumber the decoded operands.
 \\ A loop runs through the last AGAIN naming it. Nest up to eight
 \\ weights as in assign_places, including branches out of a loop.
+\\ USES counts the accesses to the buffer in each frame slot, at half
+\\ weight, as its address is only read.
 (constant bank 96)
 (constant ends 192)
-(constant scratch 200)
+(constant uses 200)
+(constant scratch 264)
 (constant rename 9)
 
 (define operands {usize --> usize --> usize --> usize --> i32}
@@ -146,6 +149,16 @@
           (operands T (wrap+ P 8) (shr Roles 8) Weight))))
 
 (define weight {usize --> usize} 0 -> 1 D -> (shl (weight (wrap- D 1)) 3))
+
+\\ The slot of the buffer that a raw load or store reaches, or 0.
+(define reached {usize --> usize}
+  P -> (let Op (vm.load P 0)
+            Read (or (= Op #op.float-load-at) (= Op #op.float-load-index)
+                     (and (>= Op #op.word-load8) (<= Op #op.word-load64))
+                     (= Op #op.word-load-index) (= Op #op.vec-load))
+            Slot (vm.load P (if Read 2 1))
+         (if (and (or Read (and (store? Op) (not (tagged? Op)))) (>= Slot 2) (< Slot #jit.leaf)) Slot 0)))
+
 (define walk {(handle build) --> usize --> usize --> usize --> i32}
   E P T Depth ->
     (let Op (vm.load P 0)
@@ -160,6 +173,9 @@
                      (when (>= Op #op.float-number)
                        (operands T (wrap+ P 8) (roles Op)
                                  (if (= D #rename) 0 (weight D))))
+                     (when (< D #rename)
+                       (let At (wrap+ #uses (reached P))
+                         (vm.store T At (wrap+ (vm.load T At) (shr (weight D) 1)))))
                      (if (= Next (build.end E)) 0 (walk E Next T D)))))))
 
 (define rank {usize --> usize --> usize --> usize --> usize --> usize}
@@ -180,12 +196,18 @@
   E -> (if (= (build.raw E) 0) 0
            (let T (build.fixes E)
                 V (wrap+ (usize.of #floats) #words)
-             (do (storage.fill T 0 #bank 0)
+             (do (storage.fill T 0 #scratch 0)
                  (walk E (decode.words E) T 0)
                  (build.floats-> E (places T 0 0 #floats 0))
                  (build.integers-> E (places T #floats #floats V 0))
                  (build.vectors-> E (places T V V #bank 0))
                  (walk E (decode.words E) T #rename)))))
+
+\\ How often the fourth busiest word is used, or 0 with fewer.
+(define fourth {usize --> usize --> usize}
+  T I -> (cases (= I (wrap+ #floats #words)) 0
+                (and (> (vm.load T I) 0) (= (vm.load T (wrap+ #bank I)) 3)) (vm.load T I)
+                true (fourth T (wrap+ I 1))))
 
 \\ On x86-64 R5 and R6 can instead hold tagged loop slots when
 \\ there are no raw words. On ARM64 all six homes are saved.
@@ -232,9 +254,17 @@
              (build.looping-> E 0)
              (build.resume-> E 0)
              (if (and Resident (or Loop (> (build.raw E) 0)))
-                 (do (storage.fill (build.fixes E) 0 #jit.leaf 0)
-                     (choose E (decode.words E) 0)
-                     (yield E)) (usize.of 0))
+                 (let T (build.fixes E)
+                      Last (if (and X86 Borrow) (fourth T #floats) 0)
+                   (do (storage.fill T 0 #jit.leaf 0)
+                       (choose E (decode.words E) 0)
+                       \\ The first buffer's address takes the last register that words
+                       \\ borrow, if it is used more than the word there. See BOUND-REG.
+                       (when (and X86 Borrow (> (build.ranges E) 0)
+                                  (> (vm.load T (wrap+ #uses (vm.load (build.slots-address E) 0))) Last))
+                         (do (build.integers-> E 3)
+                             (build.spill-> E 3)))
+                       (yield E))) (usize.of 0))
              true)))
 
 \\ A loop reads its buffers' bounds at every access, and its managed
@@ -635,23 +665,20 @@
   E P N ->
     (if (= P (build.end E)) (select E 0 N)
         (let Op (vm.load P 0)
-             Read (or (= Op #op.float-load-at) (= Op #op.float-load-index)
-                      (and (>= Op #op.word-load8) (<= Op #op.word-load64))
-                      (= Op #op.word-load-index) (= Op #op.vec-load))
-             Store (and (store? Op) (not (tagged? Op)))
              Write (or (<= Op #op.prim) (= Op #op.float-box) (= Op #op.word-box)
                        (= Op #op.exception))
-             Slot (vm.load P (if Read 2 1))
+             Buffer (reached P)
+             Slot (if (> Buffer 0) Buffer (vm.load P 1))
              T (build.fixes E)
              _ (when (= Op #op.loop) (build.looping-> E 1))
-             Count (cases (or (< Slot 2) (>= Slot #jit.leaf) (not (or Read Store Write))) N
-                          Write
+             Count (cases (> Buffer 0) (use E Slot (units Op) (store? Op) N)
+                          (or (< Slot 2) (>= Slot #jit.leaf) (not Write)) N
+                          true
                             (do (vm.store T Slot
                                   (if (and (= (vm.load T Slot) #limit.unused) (= (build.looping E) 0)
                                            (not (parameter? E Slot))
                                            (or (= Op #op.move) (= Op #op.prim)))
-                                      #limit.local #limit.written)) N)
-                          true (use E Slot (units Op) (store? Op) N))
+                                      #limit.local #limit.written)) N))
           (choose E (decode.next P)
                   (if (= Op #op.prim) (tagged-use E P Count) Count)))))
 
@@ -682,14 +709,16 @@
 \\ On ARM a free scratch GPR can hold the bound across iterations.
 \\ Reserve a spill slot on calls, exactly as for a raw word. After
 \\ those take the free homes from the last one down. The first two
-\\ keep results where there are no managed homes.
+\\ keep results where there are no managed homes. On x86-64 only the
+\\ first address gets one, where HOMES left it the fourth of a loop.
 (define bound-reg {(handle build) --> usize --> usize}
   E I ->
     (let Words (build.integers E) N (registers 0) J (wrap+ Words I)
          \\ Extra words borrow homes only when none is managed.
          Used (if (> Words N) (wrap- Words N) (build.homes E))
          K (if (> Words N) I (wrap- J N))
-      (cases (= (usize.of #outgoing.sysv) 1) 0
+      (cases (= (usize.of #outgoing.sysv) 1)
+               (if (and (= I 1) (= Words 3)) (usize.of #r.home1) 0)
              (< J N) (wrap+ #r.r5 J)
              (< (wrap+ K (if (< Used 2) 2 Used)) 6) (wrap- #r.home5 K)
              true 0)))

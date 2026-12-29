@@ -1102,6 +1102,69 @@
 (native-test.check "kept across C, in loops within loops, as a buffer moves" [6840 | 60]
   (freeze (native-test.loops-keep 3 20 (native-test.ramp 20))))
 
+\\ Five words and a buffer in one loop, more than x86-64 has registers for. In the first the buffer is
+\\ reached more than one of the words, so its address takes a register that the word would have. In the
+\\ second it is not. A list made each round collects, which moves the buffer.
+(define-native native-test.crowded (B N)
+  (word I 0) (word X 1) (word Y 2) (word Z 3)
+  (move Made ())
+  (loop top)
+  (jump-unless-word (< I N) out)
+  (word X (+ X (u8 B I)))
+  (word Y (bit-xor Y (u8 B I)))
+  (u8! B I (bit-and X 127))
+  (word Z (+ Z (u8 B I)))
+  (word-box Boxed Y)
+  (prim Text str Boxed)
+  (prim Made cons Text Made)
+  (word Z (- Z (u8 B 0)))
+  (word I (+ I 1))
+  (again top)
+  (label out)
+  (word-box X1 X) (word-box Z1 Z)
+  (prim P cons X1 Z1)
+  (prim P cons P Made)
+  (return P))
+(define native-test.crowded-plain
+  B I N X _ Z Made -> [[X | Z] | Made] where (>= I N)
+  B I N X Y Z Made -> (let X1 (+ X (shen-jit.u8 B I))
+                           Y1 (shen-jit.bit-xor Y (shen-jit.u8 B I))
+                           Store (shen-jit.u8! B I (shen-jit.bit-and X1 127))
+                        (native-test.crowded-plain B (+ I 1) N X1 Y1 (- (+ Z (shen-jit.u8 B I)) (shen-jit.u8 B 0))
+                          [(str Y1) | Made])))
+(define-native native-test.crowded-words (B N)
+  (word I 0) (word X 1) (word Y 2) (word Z 3) (word W 4)
+  (move Made ())
+  (loop top)
+  (jump-unless-word (< I N) out)
+  (word X (+ X (u8 B I)))
+  (word Y (bit-xor (+ Y X) (bit-and X 255)))
+  (word Z (bit-and (+ Z (+ Y X)) 65535))
+  (word W (bit-and (+ W (+ Z Y)) 65535))
+  (word X (bit-and (+ X (+ W Z)) 65535))
+  (word Y (bit-and (+ Y W) 65535))
+  (word-box Boxed W)
+  (prim Text str Boxed)
+  (prim Made cons Text Made)
+  (word I (+ I 1))
+  (again top)
+  (label out)
+  (return Made))
+(define native-test.crowded-words-plain
+  _ I N _ _ _ _ Made -> Made where (>= I N)
+  B I N X0 Y0 Z0 W0 Made -> (let X (+ X0 (shen-jit.u8 B I))
+                                 Y (shen-jit.bit-xor (+ Y0 X) (shen-jit.bit-and X 255))
+                                 Z (shen-jit.bit-and (+ Z0 Y X) 65535)
+                                 W (shen-jit.bit-and (+ W0 Z Y) 65535)
+                              (native-test.crowded-words-plain B (+ I 1) N (shen-jit.bit-and (+ X W Z) 65535)
+                                (shen-jit.bit-and (+ Y W) 65535) Z W [(str W) | Made])))
+(native-test.check "a buffer's address in a register that a word would have" true
+  (freeze (= (native-test.crowded (native-test.ramp 20) 20)
+             (native-test.crowded-plain (native-test.ramp 20) 0 20 1 2 3 []))))
+(native-test.check "and in the frame, where the words are used more" true
+  (freeze (= (native-test.crowded-words (native-test.ramp 20) 20)
+             (native-test.crowded-words-plain (native-test.ramp 20) 0 20 1 2 3 4 []))))
+
 \\ ---------------------------------------------------------------------------
 \\ Memory in a loop, whose base and length are worked out on the way in: ordinary code gets this
 \\ as code with registers does, and it must never read what has gone stale.

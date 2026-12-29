@@ -954,7 +954,8 @@ its own. The JIT gives machine registers to what is used most, each loop countin
 the order of the names make no difference: 27 float registers on arm64 and 12 on x86-64, and the integer registers a target has to spare,
 11 on arm64 and 2 on x86-64. On arm64 the base and limits of kept memory take what words leave: they never change in a loop, so a
 load of one from the native frame waits on nothing, while a word the loop writes puts a store and a load in the way of the next
-iteration. On x86-64 they stay in the native frame. Code with loops that has more words than fit also takes the saved registers its
+iteration. On x86-64 they stay in the native frame, but for the address of the first buffer that a loop
+with more than two words reaches: it takes the register of the fourth word if it is used more, each use counting half. Code with loops that has more words than fit also takes the saved registers its
 slots would have had, 6 and 2, and its slots stay in the frame. The rest are places in the native frame. The collector does not look at any of them, and the JIT saves volatile registers to the native frame around any runtime
 helper call that returns: a collection, a primitive, an interrupt check. Nothing saves them across a call of a function, `shen-jit.apply`
 included, so **code using them calls nothing and has no handlers**, though it may tail call. That is what makes raw values safe here, where a raw frame slot could not

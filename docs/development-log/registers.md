@@ -84,6 +84,29 @@ is the commit before the one described.
   took 2.97 to 3.13 the same way. Its five conversions of integers to
   floats a round fill the few units that do them, so its time depends on
   how they line up. Typed spectral does not change.
+- **An address in a register on x86-64.** Typed heat was still 23% behind
+  C and nbody 11%. A loop with more than two words borrows two saved
+  registers for them, and the address of the buffer was loaded at each
+  access, five times a round in heat. C let addresses and limits compete
+  with words by use. Now the address of the first buffer takes the fourth
+  register if it is used more than the word there, counting half, as it
+  is only read. The word goes to the frame. The limits stay there too, as
+  a comparison reads memory in the same instruction.
+
+  | Ryzen | Before | After | C |
+  | --- | --- | --- | --- |
+  | Typed heat, ms | 74.0 | 60.1 | 60.1 |
+  | Typed nbody, ms | 3.03 | 2.54 | 2.73 |
+  | Heat by hand, ms | 86.8 | 73.3 | 71.2 |
+  | Copy bytes, ns | 0.64 | 0.56 | 0.62 |
+  | A double by element and one by byte, ns | 0.78 | 0.66 | 0.72 |
+
+  The rest is level. Always giving the address the register is simpler
+  and times the same here, but two loops that read one byte a round and
+  carry three or four words, each step waiting for the last, went from
+  0.96 to 1.11 ns and from 1.28 to 1.41. By use they do not change. The
+  row "chain three words and a byte" of `make bench-operations` is such a
+  loop. A second buffer gets no register. arm64 has enough for all.
 
 - **A test in typed code branches without a Boolean.** To fuse a test
   with its branch the JIT must know that nothing else reads the result.
@@ -92,7 +115,7 @@ is the commit before the one described.
   uses. Unboxing also looks for a float first and converts an integer out
   of the way. A sum of a list of floats goes from 1.31 to 0.95 on the
   Ryzen, where C took 0.98, and stays at 1.25 on the M3 Max.
-- **Left.** Filling a view on x86-64, 8% behind C, comparing two views on
+- **Left.** Filling a view on x86-64, 4 to 8% behind C, comparing two views on
   arm64, 15%, and `clz`, which needs a test for LZCNT when starting.
 
 ## `shen-jit.apply` is a call (2026-12-25, Apple M3 Max, macOS arm64)

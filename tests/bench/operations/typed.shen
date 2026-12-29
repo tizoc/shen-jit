@@ -55,6 +55,18 @@
   0 H -> H
   N H -> (ops.mask (fx- N 1) (word.+ (word.bit-and H (word.of 1048575)) (word.of 77777))))
 
+\\ Each step waits for the one before, so a word that is not in a register shows.
+(define ops.chain
+  {buffer.storage --> fixnum --> fixnum --> word.t --> word.t --> word.t --> word.t}
+  _ I N X Y Z -> (word.+ X (word.+ Y Z)) where (fx>= I N)
+  B I N X Y Z -> (let X1 (word.+ X Z)
+                      Y1 (word.bit-xor Y X1)
+                      Z1 (word.+ Z Y1)
+                      X2 (word.bit-xor X1 Z1)
+                      Y2 (word.+ Y1 X2)
+                      Z2 (word.bit-xor Z1 (word.of (shen-jit.u8 B I)))
+                   (ops.chain B (fx+ I 1) N X2 Y2 Z2)))
+
 (define ops.zeros
   {fixnum --> fixnum --> fixnum}
   0 S -> S
