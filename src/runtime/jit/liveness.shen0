@@ -1,6 +1,6 @@
 (namespace liveness
   (export cleared dead? run)
-  (import (decode build) heap (inventory op) (value code)))
+  (import (decode build) heap (inventory op) scalar (value code)))
 
 \\ Which slots are live before each instruction, for the emitter, and
 \\ which each suspended call leaves dead, for the collector. One pass
@@ -78,8 +78,22 @@
              (= Op #op.return) (bit T N (vm.load P 1))
              (= Op #op.push-handler) (bit-or Set (target E P (vm.load P 1)))
              (= Op #op.exception) (without Set (bit T N (vm.load P 1)))
-             (or (= Op #op.pop-handler) (= Op #op.inline)) Set
+             (or (= Op #op.pop-handler) (= Op #op.inline) (= Op #op.loop)) Set
+             (> Op #op.again) (raw E T N P (wrap+ P 8) (scalar.roles Op) Set)
              true (wrap- 0 1))))
+
+\\ Raw code names its slots by their roles. AGAIN needs every slot, as
+\\ the loop before it has not been read yet.
+(define raw {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  _ _ _ _ _ 0 Set -> Set
+  E T N P Q Roles Set ->
+    (let Role (bit-and Roles 255)
+         X (vm.load Q 0)
+      (raw E T N P (wrap+ Q 8) (shr Roles 8)
+           (cases (= Role (role "d")) (without Set (bit T N X))
+                  (= Role (role "o")) (bit-or Set (bit T N X))
+                  (= Role (role "l")) (bit-or Set (target E P X))
+                  true Set))))
 
 (define starts {usize --> usize --> usize --> usize}
   End End Out -> Out

@@ -1004,8 +1004,8 @@ word has jumped, so nothing runs it, and the walk needs neither the program lock
 return address follows a zero word, which ends the walk, so frames below a call from C stay as they are.
 
 The JIT finds the dead slots (`src/runtime/jit/liveness.shen0`) in one pass over the instructions, from last to first,
-with the live slots in one word. The lowerer's jumps only go forward, so a label's set is ready before any jump to it. A
-jump that goes back, which only code written by hand has, takes every slot as live. An error in a call can reach a
+with the live slots in one word. All jumps but a loop's go forward, so a label's set is ready before any jump to it. A
+jump that goes back takes every slot as live. Float, word and vector instructions name the slots they read and write. An error in a call can reach a
 handler of the same function, whose label comes after the code it protects. So the pass also collects what the handlers
 it has gone past read, and every earlier call keeps those slots, protected or not. If a handler's label comes first,
 the function clears nothing. The emitter reads the same sets, to leave out stores that nothing reads. Nor does code with float, word or vector registers, nor a call that `shen-jit.apply` makes.

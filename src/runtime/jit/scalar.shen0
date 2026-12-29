@@ -353,23 +353,26 @@
              true (dynamic-number E D X Floating))))
 
 (define dynamic-number {(handle build) --> usize --> usize --> boolean --> usize}
-  E D X Floating ->
+  E D X true ->
+    \\ A float is the frequent case. An integer is converted.
+    (let _ (lower.operand E #r.r0 X)
+         Other (allocate.mask-miss E #r.r0 7 #tag.object)
+         _ (encoder.op E #machine.load-byte #r.r1 #r.r0 (wrap- 0 #tag.object))
+         Wrong (emit.ne-imm E #r.r1 (value.header #type.float 0))
+         _ (fetch E D #r.r0 (wrap- 8 #tag.object))
+         Done (emit.branch E)
+         _ (lower.here E Other)
+         Miss (encoder.op E #machine.bits-set #r.r0 3 0)
+      (do (emit.ashr E #r.r0 #r.r0 2)
+          (encoder.op E #machine.f-integer (float E D) #r.r0 0)
+          (decode.queue E #slow.raise #runtime.helper.not-number Miss Wrong 0 0 0)
+          (lower.here E Done)))
+  E D X false ->
     (let _ (lower.operand E #r.r0 X)
          Other (encoder.op E #machine.bits-set #r.r0 3 0)
-         _ (emit.ashr E #r.r0 #r.r0 2)
-      (if Floating
-          (let _ (encoder.op E #machine.f-integer (float E D) #r.r0 0)
-               Done (emit.branch E)
-               _ (lower.here E Other)
-               _ (emit.and-bits E #r.r1 #r.r0 7)
-               Miss (emit.ne-imm E #r.r1 #tag.object)
-               _ (emit.load E #r.r1 #r.r0 (wrap- 0 #tag.object))
-               Wrong (emit.ne-imm E #r.r1 (value.header #type.float 0))
-            (do (fetch E D #r.r0 (wrap- 8 #tag.object))
-                (decode.queue E #slow.raise #runtime.helper.not-number Miss Wrong 0 0 0)
-                (lower.here E Done)))
-          (do (result E D #r.r0)
-              (raise E Other #runtime.helper.not-integer)))))
+      (do (emit.ashr E #r.r0 #r.r0 2)
+          (result E D #r.r0)
+          (raise E Other #runtime.helper.not-integer))))
 
 (define float-box {(handle build) --> usize --> usize --> usize}
   E D F ->

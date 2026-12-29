@@ -67,6 +67,7 @@ All notable changes to this project are documented in this file. The format is b
 - Typed loops over a view take a third to a half of the time where they only read it, and 5 to 35% less where they
   write to it.
 - Typed loops on x86-64 take up to a third less time.
+- Typed loops over a list of floats take a quarter less time on x86-64.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.

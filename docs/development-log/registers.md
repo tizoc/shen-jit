@@ -85,6 +85,16 @@ is the commit before the one described.
   floats a round fill the few units that do them, so its time depends on
   how they line up. Typed spectral does not change.
 
+- **A test in typed code branches without a Boolean.** To fuse a test
+  with its branch the JIT must know that nothing else reads the result.
+  The pass that finds this took every slot as read by a float, word or
+  vector instruction. It now goes by the operand roles that the loader
+  uses. Unboxing also looks for a float first and converts an integer out
+  of the way. A sum of a list of floats goes from 1.31 to 0.95 on the
+  Ryzen, where C took 0.98, and stays at 1.25 on the M3 Max.
+- **Left.** Filling a view on x86-64, 8% behind C, comparing two views on
+  arm64, 15%, and `clz`, which needs a test for LZCNT when starting.
+
 ## `shen-jit.apply` is a call (2026-12-25, Apple M3 Max, macOS arm64)
 
 The proof that no register is live across a call, and the checker of
