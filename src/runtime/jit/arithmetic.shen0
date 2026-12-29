@@ -107,22 +107,17 @@
          _ (emit.mov E #r.r0 #r.r3)
       (emit.mov E #r.r1 #r.r4)))
 
-\\ A fused comparison resumes at either successor without storing
-\\ a Boolean. Two fixnums reach this block on overflow or division.
-\\ Overflow still requires the dispatcher's exact integer semantics.
-(define mixed {(handle build) --> usize --> usize --> usize --> usize}
-  E Id Back Target ->
+\\ Calculate or compare as floats, in R0 and R1, not both fixnums unless
+\\ dividing. Dispatch holds the exact helper, which other values need. A
+\\ fused comparison resumes at either successor without a Boolean.
+(define mixed {(handle build) --> usize --> usize --> usize --> usize --> usize}
+  E Id Back Target Dispatch ->
     (let Compare (>= Id #prim.lt)
-         Try (emit.branch E)
-         Dispatch (emit.label E)
-         Miss (emit.branch E)
-      (do (lower.here E Try)
-          (if Compare (usize.of 0)
+      (do (if (= Id #prim.div)
               (let _ (emit.or-bits E #r.r2 #r.r0 #r.r1)
-                (if (= Id #prim.div)
-                    (let Other (encoder.op E #machine.bits-set #r.r2 3 0)
-                      (do (quotient E Back Dispatch) (lower.here E Other)))
-                    (emit.bind E (encoder.op E #machine.bits-clear #r.r2 3 0) Dispatch))))
+                   Other (encoder.op E #machine.bits-set #r.r2 3 0)
+                (do (quotient E Back Dispatch) (lower.here E Other)))
+              (usize.of 0))
           (number E #r.r0 #f0 Compare Dispatch)
           (number E #r.r1 #f1 Compare Dispatch)
           (if Compare
@@ -133,8 +128,7 @@
                         (lower.here E No)
                         (emit.imm E #r.r0 #vm.false))))
               (fp-result E Id Dispatch))
-          (emit.bind E (emit.branch E) Back)
-          (lower.here E Miss))))
+          (emit.bind E (emit.branch E) Back))))
 
 \\ Jump to a shared stub for =, which returns to CACHE. Return the edge.
 (define compare {(handle build) --> usize --> usize}
@@ -218,28 +212,42 @@
       (do (build.chain-> E (arith-fix.chain Fix))
           (if (> Kind #prim.eq)
               (cold E Fix Kind Slow Extra Back)
-              (do (if (and (< Kind #prim.lt) (> Extra 0)) (lower.here E Extra) (usize.of 0))
-                  (lower.here E Slow)
-                  (let P (arith-fix.operands Fix)
-                    (cases (= P 0) (if (= Kind #prim.eq) (equality E (headers E Back Extra)) (usize.of 0))
-                           \\ A literal comparison leaves the object in R1.
-                           \\ Only floats need the numeric comparison.
-                           (= Kind #prim.eq)
-                             (let _ (float-header E #r.r1)
-                                  Float (emit.eq-imm E #r.r2 (value.header #type.float 0))
-                               (do (emit.imm E #r.r0 #vm.false)
-                                   (emit.bind E (emit.branch E) Back)
-                                   (lower.here E Float)
-                                   (lower.operand E #r.r0 (vm.load P (index E P)))
-                                   (emit.imm E #r.r3 0)
-                                   (equality E 0)))
-                           true (do (lower.forget E)
-                                    (lower.operand E #r.r0 (vm.load P 4))
-                                    (lower.operand E #r.r1 (vm.load P 5)))))
-                  (if (= Kind #prim.eq) (usize.of 0) (do (mixed E Kind Back 0) (helper E Kind)))
-                  (reload E Fix)
-                  (if (and (>= Kind #prim.lt) (> Extra 0)) (emit.mov E Extra #r.r0) (usize.of 0))
-                  (> (emit.bind E (emit.branch E) Back) 0))))))
+              (let P (arith-fix.operands Fix)
+                (if (= Kind #prim.eq)
+                    (do (lower.here E Slow)
+                        (if (= P 0) (equality E (headers E Back Extra))
+                            \\ A literal comparison leaves the object in R1.
+                            \\ Only floats need the numeric comparison.
+                            (let _ (float-header E #r.r1)
+                                 Float (emit.eq-imm E #r.r2 (value.header #type.float 0))
+                              (do (emit.imm E #r.r0 #vm.false)
+                                  (emit.bind E (emit.branch E) Back)
+                                  (lower.here E Float)
+                                  (lower.operand E #r.r0 (vm.load P (index E P)))
+                                  (emit.imm E #r.r3 0)
+                                  (equality E 0))))
+                        (reload E Fix)
+                        (if (> Extra 0) (emit.mov E Extra #r.r0) (usize.of 0))
+                        (> (emit.bind E (emit.branch E) Back) 0))
+                    \\ The helper comes first, so that floats fall into their own
+                    \\ block and only its misses jump. An overflow needs the
+                    \\ helper, as two fixnums.
+                    (let _ (if (> Extra 0) (do (lower.here E Extra) (operands E P)) (usize.of 0))
+                         Dispatch (emit.label E)
+                         _ (helper E Kind)
+                         _ (reload E Fix)
+                         _ (emit.bind E (emit.branch E) Back)
+                         _ (lower.here E Slow)
+                         _ (operands E P)
+                      (> (mixed E Kind Back 0 Dispatch) 0))))))))
+
+\\ Load the operands of an instruction that has none in R0 and R1 yet.
+(define operands {(handle build) --> usize --> usize}
+  _ 0 -> 0
+  E P -> (do (lower.forget E)
+             (lower.operand E #r.r0 (vm.load P 4))
+             (lower.operand E #r.r1 (vm.load P 5))
+             (usize.of 0)))
 
 \\ Recognize the common loop guard whose successful comparison
 \\ returns immediately and whose miss continues at the next label.
@@ -257,19 +265,20 @@
          Literal (and (= Id #prim.eq) (> (index E P) 0))
          Target (vm.load (decode.label E (vm.load Branch 2)) 1)
       (and (> Target 0)
-           (do (lower.here E Slow)
-               (if Literal
-                   (do (lower.operand E #r.r0 (vm.load P 4))
-                       (lower.operand E #r.r1 (vm.load P 5))
-                       (emit.imm E #r.r3 0)) (usize.of 0))
-               (if (= Id #prim.eq) (equality E 0) (do (mixed E Id Back Target) (helper E Id)))
-               (reload E Fix)
-               (> (emit.bind E (emit.eq-imm E #r.r0 #vm.false) Target) 0))
-           (if (and Literal (exit? E Branch))
-               (do (lower.here E Back)
-                   (lower.operand E #r.r0 (vm.load (decode.next Branch) 1))
-                   (> (encoder.op E #machine.jump-memory #r.fp 0 0) 0))
-               (> (emit.bind E (emit.branch E) Back) 0)))))
+           (let Dispatch (emit.label E)
+             (do (if (= Id #prim.eq) (lower.here E Slow) (helper E Id))
+                 (if Literal (do (operands E P) (emit.imm E #r.r3 0)) (usize.of 0))
+                 (if (= Id #prim.eq) (equality E 0) (usize.of 0))
+                 (reload E Fix)
+                 (emit.bind E (emit.eq-imm E #r.r0 #vm.false) Target)
+                 (if (and Literal (exit? E Branch))
+                     (do (lower.here E Back)
+                         (lower.operand E #r.r0 (vm.load (decode.next Branch) 1))
+                         (encoder.op E #machine.jump-memory #r.fp 0 0))
+                     (emit.bind E (emit.branch E) Back))
+                 (or (= Id #prim.eq)
+                     (do (lower.here E Slow)
+                         (> (mixed E Id Back Target Dispatch) 0))))))))
 
 \\ For distinct values the only comparisons requiring a helper are two
 \\ pairs, two objects or a fixnum (tag 0 or 4) and a possible boxed float.
@@ -322,11 +331,12 @@
           (lower.here E Float)
           Same)))
 
-(define order {(handle build) --> usize --> usize}
-  E #prim.lt -> (emit.slt E #r.r0 #r.r1)
-  E #prim.gt -> (emit.slt E #r.r1 #r.r0)
-  E #prim.le -> (emit.sge E #r.r1 #r.r0)
-  E _ -> (emit.sge E #r.r0 #r.r1))
+\\ Jump when the comparison does not hold, for the branch after it.
+(define disorder {(handle build) --> usize --> usize}
+  E #prim.lt -> (emit.sge E #r.r0 #r.r1)
+  E #prim.gt -> (emit.sge E #r.r1 #r.r0)
+  E #prim.le -> (emit.slt E #r.r1 #r.r0)
+  E _ -> (emit.slt E #r.r0 #r.r1))
 
 \\ Write a Boolean directly into a resident slot. Otherwise use R0
 \\ and let the normal store choose a cache register or a frame slot.
@@ -504,7 +514,9 @@
              (>= Prim #prim.lt)
                (let Slow (nonfix E A B)
                     Branch (branch E P)
-                 (if (> Branch 0) (predicate E P Branch (order E Prim) Slow)
+                 (if (> Branch 0)
+                     (and (decode.fix E (disorder E Prim) (vm.load Branch 2))
+                          (> (defer E P Slow Branch) 0))
                      (do (boolean E (wrap+ #machine.set-lt (wrap- Prim #prim.lt)) #r.r0 #r.r1)
                          (defer E Prim Slow 0)
                          (lower.store E (vm.load P 1) #r.r0)

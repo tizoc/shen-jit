@@ -35,6 +35,8 @@ All notable changes to this project are documented in this file. The format is b
 - `shen-jit.xxh64` takes less than half the time on keys of 200 bytes, about a quarter on 4 KB and about half on
   many keys of 8 bytes.
 - Every other primitive that calls the runtime takes about a nanosecond less a call.
+- `tuple?` and `vector?` whose result is kept or returned take about half as long, and arithmetic and
+  comparisons on floats about a tenth to a quarter less time.
 - On Linux, compiled code lies near the runtime's own code. On a Ryzen 5 5600X this takes about a nanosecond off each
   `=` that compares more than a word, up to a fifth off `cn` with a long string, and a sixth off `write-byte`.
 

@@ -1501,3 +1501,57 @@ Functions without calls now need the pass too. Against 0.21, medians of
 | `http` | 1.13 | 1.06 |
 | `smt` | 1.16 | 1.07 |
 | Kernel suite | 1.07 | 1.04 |
+
+## Fewer jumps in tests and in the float path (2026-12-28, Apple M3 Max and Ryzen 5 5600X)
+
+A survey of 227 small cases against the C runtime left three differences in the code
+the JIT makes. The baseline is `c6c93c7e`.
+
+- **`tuple?` and `vector?` as values tested the type and the length apart,** and each
+  test had its own true and false, so that the answer took up to three jumps in a row.
+  They now make the one test that the same primitives make before a branch, and
+  the answer is false until the last test passes. Every other type test takes this
+  shape too.
+- **Floats went to a block that jumped over a jump.** The block for operands that are
+  not both fixnums began by skipping the way out to the exact helper, as all its
+  misses had to jump to one place. The helper now comes first and the misses jump
+  back to it. An overflow goes to the helper at once, so floats no longer ask
+  whether both operands are fixnums.
+- **A comparison before a branch jumped over a jump** when it held. It is now inverted
+  and falls through.
+
+Among the conditional jumps of 211 functions compiled on x86-64, those that land on
+another jump went from 1,131 to 148 of about 10,600, 1.4%, where the C runtime has
+3%. The code is 0.4% smaller.
+
+ns, less the empty loop:
+
+| | M3 Max before | after | C | Ryzen before | after |
+| --- | --- | --- | --- | --- | --- |
+| `tuple?` | 0.79 | 0.39 | 0.36 | 1.08 | 0.44 |
+| `vector?` | 1.06 | 0.51 | 0.46 | 1.29 | 0.65 |
+| `>`, floats | 1.30 | 1.05 | 0.99 | 1.94 | 1.51 |
+| `+`, floats | 1.25 | 1.12 | 0.96 | 1.81 | 1.61 |
+| `*`, floats | 1.28 | 1.13 | 0.94 | 1.99 | 1.57 |
+| `/`, two integers, inexact | 1.67 | 1.11 | 5.32 | | |
+
+THORN's four sets take 0 to 2% less on the M3 Max. The benchmark suite's mean is 0.998
+of 68 rows there and 0.996 of 70 on the Ryzen, and the kernel's tests take the same
+time. A Prolog call took 12% more on the Ryzen, but the same as before once any
+function was compiled before it.
+
+Not done:
+
+- **Short jumps on x86-64.** A jump of two bytes in place of five or six would save
+  1.6% of the code. Of that 0.2% is in jumps back, whose distance is known. The rest
+  needs a second pass that moves labels, loop alignment, return addresses and the
+  words before them.
+- **Sending a branch through a label straight to where its jump goes.** About 220 jumps
+  that land on a jump are left in those functions. The ones read came from the length
+  test of the string primitives, from `or`, and from an `if` whose value is another
+  `if`. C keeps more of them.
+- **The same shape for `cons?`, `symbol?` and `integer?` as values** was tried and made
+  no difference.
+
+Nine eval cases now compare a float with an integer past 2^53 while other values stay in
+registers. Leaving out the reload after the helper passed every case before.

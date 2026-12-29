@@ -300,36 +300,6 @@
         (emit.and-bits E #r.r1 #r.r3 127)
         (emit.ne-imm E #r.r1 (value.header Type 0))))
 
-(define answer {(handle build) --> usize --> usize}
-  E Miss ->
-    (let _ (emit.imm E #r.r0 #vm.true)
-         Done (emit.branch E)
-      (do (lower.here E Miss)
-          (emit.imm E #r.r0 #vm.false)
-          (lower.here E Done))))
-
-(define vector-test {(handle build) --> usize --> usize}
-  E P ->
-    (let _ (emit.imm E #r.r1 256)
-         Empty (emit.gt E #r.r1 #r.r3)
-         _ (emit.load E #r.r0 #r.r0 (wrap- 8 #tag.object))
-         _ (if (= (vm.load P 2) #prim.taggedp)
-               (do (lower.operand E #r.r1 (vm.load P 5))
-                   (answer E (emit.ne E #r.r0 #r.r1)))
-               (let Boxed (miss E 3 0)
-                    _ (emit.imm E #r.r2 0)
-                    _ (answer E (emit.slt E #r.r0 #r.r2))
-                    Done (emit.branch E)
-                 (do (lower.here E Boxed)
-                     (lower.operand E #r.r0 (vm.load P 4))
-                     (lower.arg E 0 #r.r0)
-                     (lower.helper E #prim.vectorp 1)
-                     (lower.here E Done))))
-         End (emit.branch E)
-      (do (lower.here E Empty)
-          (emit.imm E #r.r0 #vm.false)
-          (lower.here E End))))
-
 (define symbol-kind {(handle build) --> usize --> boolean}
   E P ->
     (let R (lower.source E #r.r2 (vm.load P 4))
@@ -340,21 +310,28 @@
           (emit.and-bits E #r.r0 #r.r0 12)
           (> (lower.here E Other) 0))))
 
+\\ A Boolean, false until every test has passed. A vector's type and
+\\ nonempty length are one test, as in the fused forms of jit.shen0. Only
+\\ a boxed length needs the helper.
 (define predicate {(handle build) --> usize --> boolean}
   E P ->
     (let Id (vm.load P 2)
-         _ (lower.operand E #r.r0 (vm.load P 4))
-         Other (miss E 7 #tag.object)
          Vector (or (= Id #prim.taggedp) (= Id #prim.vectorp))
-         Wrong (header E #r.r0 (type Id))
-         _ (if Vector (vector-test E P) (emit.imm E #r.r0 #vm.true))
-         Done (emit.branch E)
+         R (lower.source E #r.r2 (vm.load P 4))
+         _ (emit.imm E #r.r0 #vm.false)
+         Other (mask-miss E R 7 #tag.object)
+         Wrong (if Vector (short E R 1 127) (header E R (type Id)))
+         _ (if Vector (emit.load E #r.r3 R (wrap- 8 #tag.object)) (usize.of 0))
+         Boxed (if (= Id #prim.vectorp) (encoder.op E #machine.bits-set #r.r3 3 0) (usize.of 0))
+         Last (cases (= Id #prim.vectorp)
+                       (encoder.op E #machine.bits-set #r.r3 (shl (usize.of 1) 63) 0)
+                     (= Id #prim.taggedp) (jit.untagged E #r.r3 (vm.load P 5))
+                     true (usize.of 0))
+         _ (emit.imm E #r.r0 #vm.true)
       (do (lower.here E Other)
           (lower.here E Wrong)
-          (emit.imm E #r.r0 #vm.false)
-          (lower.here E Done)
-          true)))
-
+          (if (= Last 0) (usize.of 0) (lower.here E Last))
+          (or (= Boxed 0) (> (decode.queue E #decode.slow.primitive P Boxed 0 0 0 0) 0)))))
 
 (define type {usize --> usize}
   #prim.pointerp -> #value.type.pointer

@@ -2160,3 +2160,14 @@ and after a pointer died."
 (value q.all (defun q.all (I J R) (if (= I 39) R (if (= J 39) (q.all (+ I 1) 0 R) (q.all I (+ J 1) (append (q.wrong I J (= (q.class I) (q.class J))) R))))))
 (value () (q.all 0 0 ()))
 (value (1 2 3 true) (q.kept (q.up 12 ()) (q.up 12 ()) 1 2 3))
+\\ A float beside an integer past 2^53, which the exact helper compares, with
+\\ values kept in registers across it.
+(value r.one (defun r.one (L N F) (let A (hd L) (let B (< N F) (cons A (cons B (tl L)))))))
+(value (x false y) (r.one (cons x (cons y ())) 9007199254740995 2.5))
+(value r.two (defun r.two (L M N F) (let A (hd L) (let B (hd (tl L)) (let C (> N F) (let D (<= F M) (cons A (cons B (cons C (cons D (cons A (cons B ()))))))))))))
+(value (x y true true x y) (r.two (cons x (cons y ())) 9007199254740995 9007199254740995 2.5))
+(value r.walk (defun r.walk (L N F R) (if (cons? L) (let X (hd L) (let C (>= N F) (r.walk (tl L) N F (cons X (cons C (cons (hd L) R)))))) R)))
+(value (c true c b true b a true a) (r.walk (cons a (cons b (cons c ()))) 9007199254740995 2.5 ()))
+(value r.pick (defun r.pick (L N F) (let A (hd L) (if (< F N) (cons A (tl L)) (cons (tl L) (cons A ()))))))
+(value (x y) (r.pick (cons x (cons y ())) 9007199254740995 2.5))
+(value ((y) x) (r.pick (cons x (cons y ())) -9007199254740995 2.5))

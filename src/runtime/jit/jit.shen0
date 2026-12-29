@@ -100,7 +100,7 @@
            (do (lower.store E (vm.load P 1) #r.r0) true))))
 
 (namespace jit
-  (export compile join leaf tag-miss)
+  (export compile join leaf tag-miss untagged)
   (import allocate arithmetic (decode build) (emit r machine) encoder heap interrupt
           (inventory op prim) isolates lower (machine cursor) profile runtime scalar sites
           (storage state) track (value type tag code)))
@@ -201,17 +201,18 @@
                     true #tag.object)
       (allocate.mask-miss E R (if (= Id #prim.pvarp) 255 7) Tag)))
 
-\\ Exclude an empty vector before loading slot zero. The tag operand
-\\ can itself be a slot.
+\\ Jump unless R holds the tag X, which can itself be a slot.
+(define untagged {(handle build) --> usize --> usize --> usize}
+  E R X ->
+    (let Tag (arithmetic.identity E X)
+      (if (> Tag 0) (emit.ne-imm E R Tag) (emit.ne E R (lower.source E #r.r1 X)))))
+
+\\ Exclude an empty vector before loading slot zero.
 (define tagged {(handle build) --> usize --> usize --> usize --> boolean}
   E P R K ->
     (and (decode.fix E (allocate.short E R 1 127) K)
-         (let _ (emit.load E #r.r0 R (wrap- 8 #tag.object))
-              X (vm.load P 5)
-              Tag (arithmetic.identity E X)
-              Miss (if (> Tag 0) (emit.ne-imm E #r.r0 Tag)
-                       (emit.ne E #r.r0 (lower.source E #r.r1 X)))
-           (decode.fix E Miss K))))
+         (do (emit.load E #r.r0 R (wrap- 8 #tag.object))
+             (decode.fix E (untagged E #r.r0 (vm.load P 5)) K))))
 
 \\ The tag is known. Check type and nonempty length together, as for
 \\ a fixed read of element zero. Only a boxed length needs the helper.
