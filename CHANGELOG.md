@@ -64,6 +64,8 @@ All notable changes to this project are documented in this file. The format is b
   less time.
 - Typed loops that store integers in a buffer take less than half the time.
 - Typed loops that read a buffer both by element and by byte take less than half the time.
+- Typed loops over a view take a third to a half of the time where they only read it, and 5 to 35% less where they
+  write to it.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.

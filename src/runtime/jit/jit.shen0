@@ -345,7 +345,8 @@
                                       (lower.store E (vm.load P 1) #r.r0)
                                       true)
                                 true (lower.op (vm.load P 0) E P))
-                         (do (allocate.after E P Op Read)
+                         (do (scalar.written E P Next)
+                             (allocate.after E P Op Read)
                              (build.stopped-> E
                                (if (or Exit (= Op #op.jump) (= Op #op.return)
                                        (and (>= Op #op.tail-call) (<= Op #op.tail-call-value))) 1 0))

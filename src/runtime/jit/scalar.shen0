@@ -101,7 +101,7 @@
 (namespace scalar
   (export access bad-index copy emit floats gpr helper homes jump? label? limits locals pointer
           popcount refresh registers result roles save scratch spill-words supports? tagged-read
-          tagged-write word words)
+          tagged-write word words written)
   (import allocate binary (decode build slow cold) (emit r machine) encoder foreign heap image
           interrupt (inventory op prim) io jit lanes lower message numbers objects pointer
           primitives runtime (storage state) (value vm type tag code)))
@@ -202,8 +202,7 @@
             _ (assign E)
             Loop (or (> (build.homes E) 0) (= (build.tail E) 2))
             Saved (if X86 (usize.of 2) 6)
-            Borrow (and (> (build.homes E) 0) (= (build.caller E) 0)
-                        (> (build.integers E) (registers 0)))
+            Borrow (and (> (build.homes E) 0) (> (build.integers E) (registers 0)))
             Words (heap.minimum (build.integers E)
                                 (wrap+ (registers 0) (if Borrow Saved 0)))
             Registers (if X86 (usize.of 12) 27)
@@ -211,8 +210,9 @@
             Floats (heap.minimum (build.floats E) (wrap- Registers Quota))
             Vectors (heap.minimum (build.vectors E) (wrap- Registers Floats))
             Limit (if Borrow (usize.of 0) (if (and X86 (= Words 0)) 4 Saved))
+            \\ A LOOP is only in register code, whose calls all lead out of it.
             Resident (and (= (build.resident E) 1)
-                          (= (build.caller E) 0)
+                          (or (= (build.caller E) 0) (> (build.homes E) 0))
                           (<= (decode.field E #code.frame) #jit.leaf)
                           (or (> (build.homes E) 0) (> (build.tail E) 0)))
             Homes (if Resident
@@ -229,11 +229,11 @@
              (build.vectors-> E Vectors)
              (build.homes-> E Homes)
              (build.ranges-> E 0)
-             (build.refresh-> E 0)
+             (build.looping-> E 0)
              (build.resume-> E 0)
              (if (and Resident (or Loop (> (build.raw E) 0)))
                  (do (storage.fill (build.fixes E) 0 #jit.leaf 0)
-                     (choose E (decode.words E) true 0)
+                     (choose E (decode.words E) 0)
                      (yield E)) (usize.of 0))
              true)))
 
@@ -578,8 +578,23 @@
       (wrap+ (if (or (< A #limit.index) (< B A)) B A)
              (if (or (>= Mode #limit.store) Store) #limit.store 0))))
 
-\\ A primitive's tagged index counts too, into a parameter that nothing
-\\ has written so far.
+(define parameter? {(handle build) --> usize --> boolean}
+  E Slot -> (< Slot (wrap+ (decode.field E #code.arity) 2)))
+
+\\ Count an access to a slot. Only a parameter, or a slot with one write
+\\ before the first loop, keeps its limits.
+(define use {(handle build) --> usize --> usize --> boolean --> usize --> usize}
+  E Slot Units Store N ->
+    (let T (build.fixes E)
+         Mode (vm.load T Slot)
+      (cases (= Mode #limit.written) N
+             (and (= Mode #limit.unused) (not (parameter? E Slot)))
+               (do (vm.store T Slot #limit.written) N)
+             true (do (vm.store T Slot (combine Mode Units Store))
+                      (if (>= Mode #limit.index) N
+                          (do (vm.store T (wrap+ #jit.leaf N) Slot) (wrap+ N 1)))))))
+
+\\ A primitive's tagged index counts too.
 (define tagged-use {(handle build) --> usize --> usize --> usize}
   E P N ->
     (let Id (vm.load P 2)
@@ -588,18 +603,13 @@
          Read (or (= Id #prim.u8) (= Id #prim.u16) (= Id #prim.u32) (= Id #prim.s32)
                   (= Id #prim.f32) (= Id #prim.f64))
          Slot (if (or Read Write) (vm.load P 4) 0)
-         T (build.fixes E)
-      (if (or (< Slot 2) (>= Slot (wrap+ 2 (decode.field E #code.arity)))) N
-          (let Mode (vm.load T Slot)
-            (if (= Mode #limit.written) N
-                (do (vm.store T Slot (combine Mode (wrap+ #limit.offset (binary.width Id)) Write))
-                    (if (>= Mode #limit.index) N
-                        (do (vm.store T (wrap+ #jit.leaf N) Slot) (wrap+ N 1)))))))))
+      (if (or (< Slot 2) (>= Slot #jit.leaf)) N
+          (use E Slot (wrap+ #limit.offset (binary.width Id)) Write N))))
 
 \\ Reuse the rank scratch as a table by frame slot and a list of first
 \\ accesses. A later write disqualifies the whole slot before selection.
-(define choose {(handle build) --> usize --> boolean --> usize --> usize}
-  E P Prefix N ->
+(define choose {(handle build) --> usize --> usize --> usize}
+  E P N ->
     (if (= P (build.end E)) (select E 0 N)
         (let Op (vm.load P 0)
              Read (or (= Op #op.float-load-at) (= Op #op.float-load-index)
@@ -610,23 +620,16 @@
                        (= Op #op.exception))
              Slot (vm.load P (if Read 2 1))
              T (build.fixes E)
-             Arg (< Slot (wrap+ (decode.field E #code.arity) 2))
-             Straight (and Prefix (or (<= Op #op.prim) (and (>= Op #op.float-number)
-                                                            (not (jump? Op)))))
-             _ (when (and Prefix (= Op #op.loop)) (build.refresh-> E P))
-             Count (if (and (>= Slot 2) (< Slot #jit.leaf) (or Read Store Write))
-                       (let Mode (vm.load T Slot)
-                         (cases (and Write Prefix (not Arg) (= Mode #limit.unused)
-                                     (or (= Op #op.move) (= Op #op.prim)))
-                                  (do (vm.store T Slot #limit.local) N)
-                                (or Write (= Mode #limit.written)
-                                    (and (not Arg)
-                                         (or (= Mode #limit.unused) (= (build.refresh E) 0))))
-                                  (do (vm.store T Slot #limit.written) N)
-                                true (do (vm.store T Slot (combine Mode (units Op) (store? Op)))
-                                         (if (< Mode #limit.index)
-                                             (do (vm.store T (wrap+ #jit.leaf N) Slot) (wrap+ N 1)) N)))) N)
-          (choose E (decode.next P) Straight
+             _ (when (= Op #op.loop) (build.looping-> E 1))
+             Count (cases (or (< Slot 2) (>= Slot #jit.leaf) (not (or Read Store Write))) N
+                          Write
+                            (do (vm.store T Slot
+                                  (if (and (= (vm.load T Slot) #limit.unused) (= (build.looping E) 0)
+                                           (not (parameter? E Slot))
+                                           (or (= Op #op.move) (= Op #op.prim)))
+                                      #limit.local #limit.written)) N)
+                          true (use E Slot (units Op) (store? Op) N))
+          (choose E (decode.next P)
                   (if (= Op #op.prim) (tagged-use E P Count) Count)))))
 
 (define select {(handle build) --> usize --> usize --> usize}
@@ -636,7 +639,8 @@
           (let T (build.fixes E)
                Slot (vm.load T (wrap+ #jit.leaf I))
                Mode (vm.load T Slot)
-            (do (when (>= Mode #limit.index)
+            (do (when (and (>= Mode #limit.index)
+                           (or (parameter? E Slot) (= (build.looping E) 1)))
                   (do (vm.store (build.slots-address E) J Slot)
                       (vm.store (build.modes-address E) J Mode)
                       (build.ranges-> E (wrap+ J 1))))
@@ -715,17 +719,28 @@
                     (lower.here E Bytes)
                     (keep E (wrap+ J 2) #r.r2)))))))
 
-\\ Only argument slots and initialized homes are safe on entry. A
-\\ helper may run before the prefix assigns a stack-resident view.
+\\ On entry only the parameters have their values. No access reaches
+\\ another slot before its write, but let one take the slow path.
 (define limits {(handle build) --> usize --> usize}
   E I -> (if (= I (build.ranges E)) 1
-             (let Slot (vm.load (build.slots-address E) I)
-               (do (cases (< Slot (wrap+ 2 (decode.field E #code.arity)))
-                            (limit E I (vm.load (build.modes-address E) I))
-                          (>= Slot (wrap+ 2 (build.homes E)))
-                            (encoder.op E #machine.store-imm #r.fp (shl Slot 3) #vm.nil)
-                          true 0)
+             (let Mode (vm.load (build.modes-address E) I)
+                  J (wrap* I 3)
+               (do (if (parameter? E (vm.load (build.slots-address E) I)) (limit E I Mode)
+                       (do (emit.imm E #r.r2 0)
+                           (keep E J #r.r2)
+                           (if (< Mode #limit.store) (usize.of 1) (keep E (wrap+ J 2) #r.r2))))
                    (limits E (wrap+ I 1))))))
+
+\\ Work out the limits of a slot after its one write, which one of the
+\\ instructions from P up to END may be.
+(define written {(handle build) --> usize --> usize --> usize}
+  E P End ->
+    (if (or (= P End) (= (build.ranges E) 0)) 1
+        (let I (if (or (= (vm.load P 0) #op.move) (= (vm.load P 0) #op.prim))
+                   (find E (vm.load P 1) 0) (build.ranges E))
+          (do (if (= I (build.ranges E)) (usize.of 0)
+                  (limit E I (vm.load (build.modes-address E) I)))
+              (written E (decode.next P) End)))))
 
 \\ Rebuild after a runtime call. Collection can move string and byte
 \\ payloads, and a primitive can kill a pointer through another alias.
@@ -738,16 +753,14 @@
              (do (if (> Resume 0)
                      (emit.bind E (emit.branch E) Resume)
                      (do (build.resume-> E (emit.label E))
-                         (bounds E 0 true)
+                         (bounds E 0)
                          (emit.jump E #r.cache)))
                  (lower.here E Return)))))
 
-(define bounds {(handle build) --> usize --> boolean --> usize}
-  E I All -> (if (= I (build.ranges E)) 1
-                 (do (if (or All (>= (vm.load (build.slots-address E) I)
-                                     (wrap+ (decode.field E #code.arity) 2)))
-                         (limit E I (vm.load (build.modes-address E) I)) (usize.of 0))
-                     (bounds E (wrap+ I 1) All))))
+(define bounds {(handle build) --> usize --> usize}
+  E I -> (if (= I (build.ranges E)) 1
+             (do (limit E I (vm.load (build.modes-address E) I))
+                 (bounds E (wrap+ I 1)))))
 
 \\ Guard unaligned loads and stores at their actual width. Guard both
 \\ the base and index before forming an address. In the byte form, test
@@ -1023,8 +1036,7 @@
       (cases (or (= Op #op.vec-load) (= Op #op.vec-store)) (do (buffer E P Op D A B) true)
              (op? Op) (do (lanes.emit E Op D A B) true)
              (= Op #op.loop)
-               (do (if (= (build.refresh E) P) (bounds E 0 false) (usize.of 0))
-                   (lower.forget E) (vm.store (decode.label E D) 1 (emit.align E 32))
+               (do (lower.forget E) (vm.store (decode.label E D) 1 (emit.align E 32))
                    (interrupt.poll E) (lower.reload E) true)
              (and (>= Op #op.float-call1) (<= Op #op.float-call3)) (do (call E P Op) true)
              (= Op #op.again) (decode.fix E (emit.branch E) D)

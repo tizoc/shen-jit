@@ -259,7 +259,10 @@
             (do (sites.record E Label (if (= Window (decode.field E #code.frame)) 0 Window) 0)
                 (emit.bind E Ret Label)))
           (emit.offset E #r.fp #r.fp (wrap- 0 Delta))
-          (reload E)
+          \\ The slots and the limits keep R0. A slot above the window holds
+          \\ what the callee left, which is a value too.
+          (reload-slots E 0 (build.homes E))
+          (scalar.refresh E)
           (store E D #r.r0))))
 
 (define quiet-test {(handle build) --> usize --> boolean}

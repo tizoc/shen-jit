@@ -271,3 +271,8 @@
   _ _ _ N _ -> N where (fx>= 0 N)
   B E J N X -> (do (shen-jit.f64! B (fx* E 8) X)
                    (do (shen-jit.u32! B J 7) (loop-write-element B E J (fx- N 1) X))))
+
+\\ The message of the error at the end calls, and then reads the buffer again.
+(define loop-report {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I N S -> (simple-error (let T (typed.disturb S) (cn T (str (shen-jit.u8 B 0))))) where (fx>= I N)
+  B I N S -> (loop-report B (fx+ I 1) N (fx+ S (shen-jit.u8 B I))))

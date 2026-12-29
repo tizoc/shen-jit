@@ -716,6 +716,21 @@
 (typed.check "a store in a loop refuses a string, a shared buffer and what is no buffer"
   (map (/. X (typed.error (freeze (shen-jit.u8! X 0 1)))) ["abc" (isolate.share (shen-jit.bytes 4)) [1]])
   (map (/. X (typed.error (freeze (typed.call loop-store-u8 [X 0 1 1])))) ["abc" (isolate.share (shen-jit.bytes 4)) [1]]))
+
+\\ What a loop keeps of its buffer is worked out again after a call: a collection has moved it, or
+\\ the call has killed the pointer.
+(define typed.reported
+  B Disturb -> (do (set typed.disturbance Disturb)
+                   (typed.error (freeze (typed.call loop-report [B 0 3 0])))))
+(define typed.litter
+  0 -> []
+  N -> [(shen-jit.bytes 100) | (typed.litter (- N 1))])
+(typed.check "a buffer read after a call in a loop's error" [true true "moved1" "again1" "changed9"]
+  (let B (typed.numbered (shen-jit.bytes 8) 0 8)
+    [(typed.has? loop loop-report) (typed.has? call-sealed loop-report)
+     (typed.reported B (freeze (let L (typed.litter 1000) _ (shen-jit.collect) "moved")))
+     (typed.reported (typed.numbered (shen-jit.bytes 8) 0 8) (freeze (do (shen-jit.collect) (do (shen-jit.collect) "again"))))
+     (typed.reported B (freeze (do (shen-jit.u8! B 0 9) "changed")))]))
 (typed.check "past either end, as an index of bytes says it"
   (let B (typed.doubles [1.0 2.0 3.0])
     (map (/. F (typed.error F)) [(freeze (shen-jit.f64 B (* 3 8))) (freeze (shen-jit.f64 B (* -1 8)))

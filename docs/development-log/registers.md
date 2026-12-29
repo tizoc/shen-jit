@@ -29,6 +29,31 @@ is the commit before the one described.
   a byte goes from 1.59 to 0.68 and from 1.97 to 0.73. C took 0.69 and
   0.73.
 
+- **Calls on the way to an error cost nothing until they happen.** Any
+  call made the JIT keep neither slots nor limits in registers, and most
+  loops over a view contain one, in the message of its range error. C
+  kept both, as the lowerer allows a call in a loop only where every way
+  on from it leaves the loop. The slots are stored before the call and
+  loaded after it, and the limits worked out again, as the call may have
+  collected or freed a pointer. A slot above the call's window then holds
+  what the callee left, which is always a value, as a collection clears
+  what is above the top of the stack.
+- A buffer that a view holds is in a slot written once before the loop.
+  It kept its limits only if no jump came between, since they were worked
+  out at the loop's head. They are now worked out right after the write,
+  so tests before the loop, or a loop in each branch, do not matter.
+
+  | | Before | After | C |
+  | --- | --- | --- | --- |
+  | Sum a view | 1.33, 1.54 | 0.42, 0.69 | 0.43, 0.66 |
+  | Fill a view | 4.74, 5.28 | 3.27, 5.05 | 3.22, 4.66 |
+  | Copy a view to another (M3 Max) | 5.78 | 4.12 | 4.00 |
+  | Compare two views (M3 Max) | 5.49 | 4.01 | 3.44 |
+  | Sum 32-bit big-endian fields (M3 Max) | 1.32 | 0.62 | 0.56 |
+
+  A view that the loop writes to is still checked each round, in all
+  three.
+
 ## `shen-jit.apply` is a call (2026-12-25, Apple M3 Max, macOS arm64)
 
 The proof that no register is live across a call, and the checker of

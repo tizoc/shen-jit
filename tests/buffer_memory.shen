@@ -51,6 +51,29 @@
       (handle.close H)
       (buffer-memory.raises "handle close invalidates view" (freeze (buffer.string V)))))
 
+\\ Typed loops keep a pointer's address and length in registers. A read-only one refuses the store, and
+\\ one that the loop's own error frees is not read after it.
+(shen-jit.seal +)
+(optimise +)
+(module.load "tests/typed/loops.shenmod")
+(optimise -)
+(shen-jit.seal -)
+(define buffer-memory.call
+  F Args -> (trap-error (shen-jit.apply (shen-jit.function F) Args) (/. E (error-to-string E))))
+(let M (memory.alloc 4) ReadOnly (shen-jit.pointer-read-only M)
+  (do (buffer-memory.check "stores in a loop" [4 16909060]
+        (freeze (let N (buffer-memory.call loop-store-u8 [M 0 4 1])
+                     _ (shen-jit.u8! M 0 4) _ (shen-jit.u8! M 1 3) _ (shen-jit.u8! M 2 2)
+                  [N (shen-jit.u32 M 0)])))
+      (buffer-memory.check "past a pointer's end" "bytes: 4 is not a valid index"
+        (freeze (buffer-memory.call loop-store-u8 [M 2 5 1])))
+      (buffer-memory.check "a read-only pointer in a loop"
+        (trap-error (shen-jit.u8! ReadOnly 0 1) (/. E (error-to-string E)))
+        (freeze (buffer-memory.call loop-store-u8 [ReadOnly 0 4 1])))
+      (set typed.disturbance (freeze (do (shen-jit.pointer-kill ReadOnly) (memory.free M) "freed")))
+      (buffer-memory.check "a pointer that a loop's error freed" "bytes: 0 is not a valid index"
+        (freeze (buffer-memory.call loop-report [M 0 3 0])))))
+
 \\ A release can free storage and then raise. Its shared handle must already be dead.
 (let H (handle.wrap (memory.alloc 4) (/. M (do (memory.free M) (error "release failed"))))
      V (buffer.wrap H)

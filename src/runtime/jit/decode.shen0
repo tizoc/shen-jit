@@ -12,7 +12,7 @@
   code end labels fixes next scratch-end body cache dirty reserved caller handlers masks
   tail floats vectors integers homes kept0 kept1 following resident result
   ranges (slots 26) (modes 34) (sites 42)
-  catch chain marks site-error arity-miss lives stopped raw refresh spill resume words)
+  catch chain marks site-error arity-miss lives stopped raw looping spill resume words)
 
 (constant edges 64)
 (constant facts 64)
