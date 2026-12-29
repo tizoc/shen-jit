@@ -1555,3 +1555,19 @@ Not done:
 
 Nine eval cases now compare a float with an integer past 2^53 while other values stay in
 registers. Leaving out the reload after the helper passed every case before.
+
+## Small paths that the C runtime had (2026-12-29)
+
+Comparisons of release 0.21 with today's runtime, an operation at a time
+(`make bench-operations`), showed paths that the Shen/0 runtime had not taken over. Each was
+put back on its own. Times are ns, before and after, best of 5 or 7, with the C runtime's
+last.
+
+**A global set after the code that uses it compiled.** The code read the global's number from
+its symbol each time, and now gives a published name its number while it compiles. The slot
+holds no value until the first `set`. A private name, which can die, is still read each time.
+
+| | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| Read it | 1.39, 0.86 (0.91) | 1.53, 0.66 (0.65) |
+| Set before compiling, for comparison | 0.86, 0.86 | 0.66, 0.66 |

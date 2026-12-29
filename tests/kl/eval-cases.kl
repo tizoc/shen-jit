@@ -247,6 +247,16 @@ Looking the key up first caches a short string's hash, without which the write t
 (error (value unbound-zz))
 "A first set can succeed on the slow path even when the handler ignores the exception."
 (value 61 (trap-error (set late-constant 61) (lambda E caught)))
+"Code that reads or writes a global can compile before the global is first set."
+(value read-late (defun read-late (N) (value late-read)))
+(error "late-read has no value" (read-late 0))
+(value unset (trap-error (read-late 0) (lambda E unset)))
+(value 62 (set late-read 62))
+(value 62 (read-late 0))
+(value write-late (defun write-late (X) (do (set late-written X) (value late-written))))
+(value 63 (write-late 63))
+(value (64 64) (cons (write-late 64) (cons (value late-written) ())))
+(error "late-other has no value" (value late-other))
 (value 61 (value late-constant))
 (value 73 (let Name (intern "late-computed") (trap-error (set Name 73) (lambda E caught))))
 (value 73 (value late-computed))

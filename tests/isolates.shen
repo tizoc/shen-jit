@@ -201,6 +201,15 @@
 (define pt.wait-long
   Out -> (do (channel.send Out ready) (channel.wait-any [(channel.new 1)] 86400000)))
 
+\\ First compiled in an isolate, before anything has set the global.
+(define pt.late-global
+  [N Out] -> (let Before (pt.read-late)
+                  _ (set pt.late N)
+               (channel.send Out [Before (pt.read-late)])))
+
+(define pt.read-late
+  -> (trap-error (value pt.late) (/. E unset)))
+
 (define pt.poll-on
   In -> (do (channel.wait-any [In] 0) (pt.poll-on In)))
 
@@ -454,6 +463,11 @@
        Reply (channel.receive R)
        _ (channel.receive M)
     [Start (thaw F) Reply]))
+
+(pt.check "each isolate has its own value of a global first used in one" [[unset 1] [unset 2] unset]
+  (let A (pt.ask pt.late-global 1)
+       B (pt.ask pt.late-global 2)
+    [A B (pt.read-late)]))
 
 (pt.check "Prolog runs in an isolate" [a false] (pt.ask pt.prolog []))
 

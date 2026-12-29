@@ -4,7 +4,7 @@
           slow slow-prims? source spill store store-operand throw victim vm)
   (import allocate arithmetic bindings (decode build) dict (emit r machine) encoder heap
           (image stream-kind) interrupt (inventory op prim) (io reader) isolates jit liveness numbers objects patch primitives runtime scalar
-          sites (storage state space) text (value type tag code sym clo exc stream) xxhash))
+          sites (storage state space) symbols text (value type tag code sym clo exc stream) xxhash))
 
 \\ Each slot lives in the guest frame. Even a permanent body reads
 \\ movable values through stable constant slots after a collection.
@@ -410,14 +410,19 @@
           (here E Wrong)
           (if Index (do (here E Write) (here E Unset)) (usize.of 0)))))
 
-\\ Global slots never move. For symbols not yet bound at compile
-\\ time, read the current index, leaving first assignment to rt.set.
+\\ Global slots never move. A published name that has none yet gets one
+\\ here, as code can compile before the global is first set. A private
+\\ name can die, and may never be set: read its current index, leaving
+\\ first assignment to rt.set.
 (define global {(handle build) --> usize --> boolean}
   E P ->
     (let X (vm.load P 4)
          S (if (= (shr X 31) 0) (usize.of 0)
                (vm.load (constant E (bit-and X 2147483647)) 0))
-         K (if (= (value.tag S) #tag.symbol) (objects.global-index S) (usize.of 0))
+         K (cases (not (= (value.tag S) #tag.symbol)) (usize.of 0)
+                  (= (symbols.table (sym.make (value.ptr S))) #space.published)
+                    (objects.number (build.vm E) S)
+                  true (objects.global-index S))
          Set (= (vm.load P 2) #prim.set)
          Bad (if (> K 0) (usize.of 0)
                  (do (operand E #r.r0 X) (allocate.miss E 7 #tag.symbol)))

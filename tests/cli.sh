@@ -467,6 +467,12 @@ check forward-sealed "$dir/forward-sealed.out" "forward-sealed [[a | v2] b | v1]
 "$SHEN" --save "$dir/app.img" eval -e '(define triple X -> (* 3 X))' > /dev/null 2>&1
 SHEN_JIT_IMAGE="$dir/app.img" "$SHEN" eval -e '(output "~A~%" (triple 14))' > "$dir/save.out" 2>&1
 check save-load "$dir/save.out" "42"
+# Code that compiled before the global it reads was set, in an image saved before it was.
+"$SHEN" --save "$dir/late.img" eval -e '(define late X -> (trap-error (value *late*) (/. E X)))' \
+  -e '(late 1)' > /dev/null 2>&1
+SHEN_JIT_IMAGE="$dir/late.img" "$SHEN" eval \
+  -e '(let A (late 2) _ (set *late* 3) (output "~A ~A~%" A (late 4)))' > "$dir/late.out" 2>&1
+check save-late-global "$dir/late.out" "2 3"
 SHEN_JIT_IMAGE="$dir/app.img" "$SHEN" --seal --save "$dir/app2.img" \
     eval -e '(define quad X -> (* 4 (triple X)))' > /dev/null 2>&1
 SHEN_JIT_IMAGE="$dir/app2.img" "$SHEN" eval -e '(output "~A ~A~%" (triple 2) (quad 2))' > "$dir/save2.out" 2>&1

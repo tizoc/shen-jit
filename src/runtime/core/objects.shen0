@@ -100,7 +100,7 @@
 
 (namespace objects
   (export boolean-name byte byte-data find fresh global global-index hash-bytes intern kind lookup
-          matches? name? new oom pair prefix put set short-name string symbol zeroed)
+          matches? name? new number oom pair prefix put set short-name string symbol zeroed)
   (import data heap io isolates message primitives runtime (storage state space) symbols
           (value vm type tag sym) xxhash))
 
@@ -263,20 +263,24 @@
       (if (= X #vm.cleared) #vm.cleared
           (vm.load (storage.base VM #space.globals) (global-index X)))))
 
+\\ The slot of the global X, which gets one now if it has none, still
+\\ without a value. Zero if there is no room.
+(define number {(handle state) --> fixed --> usize}
+  VM X ->
+    (let I (global-index X)
+         K (storage.used VM #space.globals)
+         P (sym.make (value.ptr X))
+      (cases (> I 0) I
+             (> (isolates.group-of VM) 0) (isolates.number VM X)
+             (and (<= K #storage.sym-cell-mask) (storage.roots VM #space.globals (wrap+ K 1)))
+               (do (sym.cell-> P (bit-or (sym.cell P) (shl K #heap.cell-bits))) K)
+             true 0)))
+
 \\ False after an error, which it raises: a caller must not go on.
 (define set {(handle state) --> fixed --> value --> boolean}
-  VM X Y -> (if (> (isolates.group-of VM) 0) (isolates.set VM X Y) (private-set VM X Y)))
-
-(define private-set {(handle state) --> fixed --> value --> boolean}
-  VM X Y ->
-    (let P (sym.make (value.ptr X))
-         I (global-index X)
-         K (if (= I 0) (storage.used VM #space.globals) I)
-      (if (and (<= K #storage.sym-cell-mask) (storage.roots VM #space.globals (wrap+ K 1)))
-          (do (sym.cell-> P (bit-or (sym.cell P) (shl K #heap.cell-bits)))
-              (vm.store (storage.base VM #space.globals) K Y)
-              true)
-          (do (runtime.error VM (bytes "out of memory")) false))))
+  VM X Y -> (let K (number VM X)
+              (if (= K 0) (do (oom VM) false)
+                  (do (vm.store (storage.base VM #space.globals) K Y) true))))
 
 (define probe {table --> usize --> usize --> value --> usize --> fixed}
   Base Mask Hash Name I ->
