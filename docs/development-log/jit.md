@@ -439,6 +439,9 @@ Lowering rules, the collector and the kernel port have their own sections.
   jumps to it from a stub, so a turn takes one jump instead of two. Ryzen VM 0.982 open and 0.975 sealed; M3 Max
   0.954 and 0.972. Slower: realistic pipelines 2-5%, whose short-list loops exit on their first test. **Rejected:**
   the same in all code, which also turned pattern clauses into jumps (pipelines 1.03-1.07).
+- **Exit tests out of line in all code** (2026-12-29, Apple M3 Max, alternated runs). The Shen/0 JIT does this
+  whether or not the code loops. Doing it in loops alone, as the C runtime did, changes nothing: the geometric
+  mean of the 90 rows of `make bench` is 1.00, and that of the pipelines too. The rule without the condition stays.
 - **A loop's way out jumped to, by the lowerer** (2026-12-02, Apple M3 Max and the Ryzen VM pinned to a core, against
   the commit before, alternated runs). An `if` puts its then branch inline and its else after a label, so a typed
   loop written exit first, `(if (fx>= I N) Acc (Loop ...))`, jumped twice a round: over the exit, and back. In a

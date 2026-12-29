@@ -952,12 +952,10 @@ What is in a slot stays tagged, also with byte buffers and bit operations.
 Doubles can live unboxed in 64 float registers, and 64-bit integers, which wrap, in 16 word registers, each a namespace of
 its own. The JIT gives machine registers to what is used most, each loop counting 8 times what is around it, so the numbers and
 the order of the names make no difference: 27 float registers on arm64 and 12 on x86-64, and the integer registers a target has to spare,
-11 on arm64, 2 on x86-64 and none on Windows, which the base and limits of kept memory compete for too, where registers are many at half
-a word's weight: they never change in a loop, so a load of one from the native frame waits on nothing, while a word the loop writes puts
-a store and a load in the way of the next iteration. For the same reason a word that a loop carries from one iteration to the next,
-reading it before it writes it, counts there as used once more in a loop inside it. Code with loops that has more than
-fits also takes the saved registers its slots would have had, 6, 2 and 4, and its slots stay in the frame. The rest are places in the
-native frame. The collector does not look at any of them, and the JIT saves volatile registers to the native frame around any runtime
+11 on arm64 and 2 on x86-64. On arm64 the base and limits of kept memory take what words leave: they never change in a loop, so a
+load of one from the native frame waits on nothing, while a word the loop writes puts a store and a load in the way of the next
+iteration. On x86-64 they stay in the native frame. Code with loops that has more words than fit also takes the saved registers its
+slots would have had, 6 and 2, and its slots stay in the frame. The rest are places in the native frame. The collector does not look at any of them, and the JIT saves volatile registers to the native frame around any runtime
 helper call that returns: a collection, a primitive, an interrupt check. Nothing saves them across a call of a function, `shen-jit.apply`
 included, so **code using them calls nothing and has no handlers**, though it may tail call. That is what makes raw values safe here, where a raw frame slot could not
 be: the collector reads every slot as a value.

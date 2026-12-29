@@ -556,21 +556,20 @@ that follow it, including nested markers. Closed builds use that count
 directly. The JIT removes the markers and maps each span to word offsets
 in the remaining instructions before looking for instructions to fuse.
 
-Each label holds its bytecode position, native target and the facts that
-agree on entry. For each of the first 64 slots the JIT can remember a
-pair or a vector of a known minimum length. Zero means unknown. A
-separate bit on a vector means a store is known to be allowed. A join takes the
-smaller length and keeps the bit only if both paths have it. Register
-locations are tracked separately.
+For each of the first 64 slots the JIT can remember a fixnum, a pair or
+a vector of a known minimum length, with a bit that says a store into the
+vector is known to be allowed. These facts hold for a run of instructions
+with no way in: a label, a loop head and a call forget them all.
 
-The JIT records a fused test's false edge once, before learning anything
-from success, even when only C can take that edge. The later emission of
-slow paths uses the label's register assignments without changing them.
-While locating labels the JIT marks handler targets and labels with a
-backward edge as having an incoming path with no known facts or cached
-slots. This lets it emit the body once. Explicit loop heads also start
-empty. Closed builds need to discover dependencies on every path and
-iterate instead.
+Which slots the three cache registers hold does survive a label. Each label
+holds its bytecode position, its native target, how many jumps lead to it
+and the slots that every way in agrees on. The JIT records a jump there
+before it emits it, so what follows a successful test does not count. It
+finds the number of jumps while it locates the labels. If it has recorded
+fewer when it reaches the label, as with a handler or a jump back, the
+label starts with nothing in registers, and so does an explicit loop head.
+This lets it emit the body once. Closed builds need to discover
+dependencies on every path and iterate instead.
 
 The compiler owns the pending jumps, return sites,
 patches and slow paths. Each slow path collects its incoming jumps.
@@ -599,7 +598,7 @@ access. Wider accesses also check the remaining bytes. A loop using only element
 can compare directly with the element count. Where it uses byte offsets too, an element
 counts as eight bytes at its offset. Tagged indices use the same limits. On failure a raw float access passes the memory and tagged
 index directly to the error helper. It shares the byte-index check with
-the C primitives. A bad index takes precedence over write permission for
+the primitives. A bad index takes precedence over write permission for
 tagged indices. For word indices a store checks write permission first.
 
 - **The first argument also travels in a register,** CACHE, which holds the last result. A callee that reads slot 2 before
@@ -616,8 +615,8 @@ tagged indices. For word indices a store checks write permission first.
   At a label just after a raise, only branches into the label
   contribute facts about cached slots, pairs and vector lengths. Both raise through a shared stub, which [Exceptions](#exceptions) describes.
 - **Tests branch directly.** The same predicate emitter can store a Boolean or branch on
-  false when the jump is its last use. In a loop, equality with an identity or fixnum constant
-  can instead branch on true to an out-of-line return, leaving the loop body straight ahead.
+  false when the jump is its last use. Equality with an identity or fixnum constant whose true
+  branch only returns can instead branch on true to an out-of-line return, leaving the rest straight ahead.
   After a `cons?` that falls through, `hd` and `tl` of that slot need no test while the pair is known.
   A struct read checks the whole struct so later fields need no check. A call, a handler push,
   a loop head or a write to the slot can invalidate these facts. Register operations on other
@@ -629,12 +628,12 @@ tagged indices. For word indices a store checks write permission first.
   functions that call each other in tail position loop, and only their entry checks see an interrupt.
 - **Loops and small tail-calling functions keep their slots in registers.** In
   `src/runtime/jit/scalar.shen0` (`homes`), the JIT considers a self tail loop
-  with no returning calls, a function with an explicit `loop`, or a small
+  with no returning calls, a function with an explicit `loop`, whose calls all lead out of it, or a small
   non-calling leaf function whose only calls are tail calls to other functions.
   Handlers, alternate entries and dynamic tail calls rule this out. Slots from 2
   up (or just the parameters when a function has only external tail calls and no
-  loop) must fit in six registers on arm64 or four on x86-64.
-  The JIT can ignore trailing slots used only for fused tests. It uses saved registers except for two
+  loop) get six registers on arm64 or four on x86-64, and the rest stay in the frame.
+  The JIT uses saved registers except for two
   of the four on x86-64 outside Windows, which are scratch registers, unless code written by hand uses them, and wait in the frame around any runtime helper call. Code written by hand
   with more raw values than scratch registers gives them the saved ones instead ([bytecode.md](bytecode.md), "Float and word registers"). It stores them back before any runtime
   helper that may collect or raise, or call of a function, and loads them again after a collection or the call, so the frame's words
@@ -643,7 +642,7 @@ tagged indices. For word indices a store checks write permission first.
   slots besides CACHE's when an instruction a little further on reads them: a result that CACHE need not hold, or what CACHE held when it is about to change. Each is still
   written to its slot, so the collector and the slow paths see nothing new. A label keeps what all the ways into it agree on,
   a call drops them, and a slow path that may have collected loads them again before going back.
-- **Loops exit out of line.** A test that ends a loop, an `=` with a constant symbol, number or special whose true branch only returns, jumps
+- **Exits are out of line.** A test that ends a loop, or any other `=` with a constant symbol, number or special whose true branch only returns, jumps
   to a return placed with the slow paths, so a turn of the loop takes one jump, back, instead of two.
 - **Small functions are inlined,** by the lowerer, sealed or open, two levels deep, or at any depth when the body
   is primitives alone over parameters and constants, up to 48 nodes, as a struct's reader or constructor is, a
@@ -1278,7 +1277,7 @@ Foreign functions are procedures entered through one shared stub, so a call need
 [ffi.md](ffi.md).
 
 Memory outside the heap is a pointer with a length, and the byte primitives take one as they take a buffer. Their compiled code tests for a buffer, as it always has, so a buffer's path
-is unchanged. A loop that calls nothing and reads through a parameter it never changes, or through a slot written once before it, works these out once on the way in ([bytecode.md](bytecode.md), "Byte buffers and bit operations"). Otherwise, what is not a buffer leaves through an out-of-line block that tests for a pointer, loads its length and address into the registers the buffer's length and base would be in, and comes back for the
+is unchanged. A loop that reads through a parameter it never changes, or through a slot written once before it, works these out once on the way in ([bytecode.md](bytecode.md), "Byte buffers and bit operations"). Otherwise, what is not a buffer leaves through an out-of-line block that tests for a pointer, loads its length and address into the registers the buffer's length and base would be in, and comes back for the
 same bounds check and access. A pointer that is dead or has no length has length 0, so nothing else needs to test for that.
 
 ## Datalog
