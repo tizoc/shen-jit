@@ -128,12 +128,22 @@
   H A CC -> (do (rr H 64 (wrap+ (hex "900F") (shl CC 8)) 0 A)
                 (rr H 64 (hex "B60F") A A)))
 
-(define count {(handle cursor) --> usize --> usize --> usize --> usize}
-  H A B Op ->
-    (do (imm H #xg.r9 (if (= Op (usize.of (hex "BD0F"))) 127 64))
-        (rr H 8 Op A B)
+(define leading {(handle cursor) --> usize --> usize --> usize}
+  H A B ->
+    (do (imm H #xg.r9 127)
+        (rr H 8 (hex "BD0F") A B)
         (rr H 8 (hex "440F") A #xg.r9)
-        (if (= Op (usize.of (hex "BD0F"))) (immediate H 6 A 63) (usize.of 1))))
+        (immediate H 6 A 63)))
+
+\\ TZCNT, much faster than BSF on AMD. A processor without it runs BSF,
+\\ which gives the same count except for zero, tested for here.
+(define trailing {(handle cursor) --> usize --> usize --> usize}
+  H A B ->
+    (do (machine.put H 243 1)
+        (rr H 8 (hex "BC0F") #xg.r9 B)
+        (rr H 8 133 B B)
+        (imm H A 64)
+        (rr H 8 (hex "450F") A #xg.r9)))
 
 \\ Fixups point at the disp32 itself. All local branches and address
 \\ loads are relative to the byte immediately following that field.
@@ -483,8 +493,9 @@
         #machine.m-sar -> (variable H 7 R X Y)
         #machine.rotl -> (variable H 0 R X Y)
         #machine.rotr -> (variable H 1 R X Y)
-        #machine.clz -> (count H R X (hex "BD0F"))
-        #machine.ctz -> (count H R X (hex "BC0F"))
+        #machine.rotr-imm -> (shift H 1 R X D)
+        #machine.clz -> (leading H R X)
+        #machine.ctz -> (trailing H R X)
         #machine.rev32 -> (do (mov H R X)
                               (if (> R 7) (machine.put H 65 1) (usize.of 1))
                               (machine.put H (wrap+ (hex "C80F") (shl (low R) 8)) 2))

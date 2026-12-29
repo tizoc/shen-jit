@@ -300,6 +300,7 @@
   H R S X ->
     (let Test (= R 31)
          Base (if Test (usize.of (hex "F2400000")) (hex "92400000"))
+         Half (if Test (usize.of (hex "F2000000")) (hex "92000000"))
       (cases (= X 7) (two H (wrap+ Base 2048) R S)
              (= X 3) (two H (wrap+ Base 1024) R S)
              (= X 1) (two H Base R S)
@@ -310,6 +311,10 @@
              (and (= (shr X 63) 1) (> (wrap+ X 1) 0)
                   (= (shr (bit-and X (wrap+ X 1)) 63) 1) (= (shl (bit-and X (wrap+ X 1)) 1) 0))
                (two H (wrap+ Base 65536 (shl (ones (shr (shl X 1) 1) 0) 10)) R S)
+             \\ Half of each 2, 4 or 8 bits, as counting bits needs.
+             (= X (usize.of-halves 1431655765 1431655765)) (two H (wrap+ Half (hex "F000")) R S)
+             (= X (usize.of-halves 858993459 858993459)) (two H (wrap+ Half (hex "E400")) R S)
+             (= X (usize.of-halves 252645135 252645135)) (two H (wrap+ Half (hex "CC00")) R S)
              true (do (imm H 16 X)
                       (three H (if Test (hex "EA000000") (hex "8A000000")) R S 16)))))
 
@@ -399,6 +404,7 @@
         #machine.rotl -> (do (three H (hex "CB000000") 16 31 T)
                              (three H (hex "9AC02C00") R S 16))
         #machine.rotr -> (three H (hex "9AC02C00") R S T)
+        #machine.rotr-imm -> (three H (wrap+ (usize.of (hex "93C00000")) (shl D 10)) R S S)
         #machine.clz -> (two H (hex "DAC01000") R S)
         #machine.ctz -> (do (two H (hex "DAC00000") R S) (two H (hex "DAC01000") R R))
         #machine.rev32 -> (two H (hex "5AC00800") R S)

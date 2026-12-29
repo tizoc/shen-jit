@@ -1276,6 +1276,8 @@ and as a test: a negative one is past every other, and one that is not an intege
 (value 0 (shen-jit.ctz 1))
 (value 3 (shen-jit.ctz 8))
 (value 62 (shen-jit.ctz 0))
+(value (0 1 61 30) (cons (shen-jit.ctz 7) (cons (shen-jit.ctz -2) (cons (shen-jit.ctz -2305843009213693952) (cons (shen-jit.ctz 1073741824) ())))))
+(value (0 1 31 31 61 62) (cons (shen-jit.popcount 0) (cons (shen-jit.popcount 1024) (cons (shen-jit.popcount 2147483647) (cons (shen-jit.popcount 1537228672809129301) (cons (shen-jit.popcount 2305843009213693951) (cons (shen-jit.popcount -1) ())))))))
 (value 61 (shen-jit.ctz -2305843009213693952))
 (value 1 (shen-jit.rotate32 2147483648 1))
 (value 2 (shen-jit.rotate32 1 1))

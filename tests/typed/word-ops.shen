@@ -4,7 +4,7 @@
   (use shen-jit)
   (use words)
   (externals [buffer.storage words.t])
-  (import word t => word of to-fixnum + * bit-xor => xor shl shr rotl u< get set hex)
+  (import word t => word of to-fixnum + * bit-and => and-bits bit-xor => xor shl shr rotl rotr u< get set hex)
 
   \\ xorshift64*, as next_word in tests/bench/trace.c.
   (define next {word --> word}
@@ -59,6 +59,38 @@
   (define step-all {words.t --> fixnum --> words.t}
     V I -> V where (fx>= I (words.length V))
     V I -> (step-all (words.set V I (next (words.get V I))) (fx+ I 1)))
+
+  \\ Operations whose second operand is a constant, which an instruction can hold.
+  (define rotated {word --> fixnum --> word}
+    W 0 -> (rotl W 0)
+    W 1 -> (rotl W 1)
+    W 7 -> (rotl W 7)
+    W 31 -> (rotl W 31)
+    W 32 -> (rotl W 32)
+    W 33 -> (rotl W 33)
+    W 63 -> (rotl W 63)
+    W _ -> W)
+
+  (define rotated-right {word --> fixnum --> word}
+    W 0 -> (rotr W 0)
+    W 1 -> (rotr W 1)
+    W 7 -> (rotr W 7)
+    W 31 -> (rotr W 31)
+    W 32 -> (rotr W 32)
+    W 33 -> (rotr W 33)
+    W 63 -> (rotr W 63)
+    W _ -> W)
+
+  (define masked {word --> fixnum --> word}
+    W 0 -> (and-bits W (of 0))
+    W 1 -> (and-bits W (of 1))
+    W 255 -> (and-bits W (of 255))
+    W 1048575 -> (and-bits W (of 1048575))
+    W 34359738352 -> (and-bits W (of 34359738352))
+    W -1 -> (and-bits W (of -1))
+    W -8 -> (and-bits W (of -8))
+    W -1000000 -> (and-bits W (of -1000000))
+    W _ -> W)
 
   \\ A word computed in registers, boxed to be shown in hexadecimal.
   (define hex-of-steps {word --> fixnum --> string}

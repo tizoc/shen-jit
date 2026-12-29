@@ -721,6 +721,18 @@
     [(= H Want) (= (word.get B 8) (word.rotl S 7)) (typed.has? word-store64 word-ops.stored)
      (= (word-ops.larger (word.of -1) (word.of 1)) (word.of -1)) (typed.has? word-unless-u< word-ops.larger)
      (= 0 (typed.count-prim shen-jit.word-op (typed.instructions word-ops.fnv)))]))
+(define typed.agree
+  _ _ _ [] -> []
+  F G W [N | Ns] -> [(= (F W N) (G W N)) | (typed.agree F G W Ns)])
+(typed.check "rotations by a constant and masks, as by a value in a register"
+  [[true true true true true true true] [true true true true true true true]
+   [true true true true true true true true]]
+  (let W (word.bit-xor (typed.seed) (word.shl (typed.seed) 11))
+       Rotations [0 1 7 31 32 33 63]
+    [(typed.agree (/. X (/. N (word-ops.rotated X N))) (/. X (/. N (word.rotl X N))) W Rotations)
+     (typed.agree (/. X (/. N (word-ops.rotated-right X N))) (/. X (/. N (word.rotr X N))) W Rotations)
+     (typed.agree (/. X (/. N (word-ops.masked X N))) (/. X (/. N (word.bit-and X (word.of N)))) W
+                  [0 1 255 1048575 34359738352 -1 -8 -1000000])]))
 (typed.check "a typed helper of a helper, three levels into a loop, inlined"
   [80909964 2164574606262478231 false false true]
   (let S (word.set (shen-jit.bytes 8) 0 (typed.seed))

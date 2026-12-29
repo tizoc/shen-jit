@@ -427,15 +427,17 @@
     (let L (source E #r.r0 A)
          Resident (< D (build.integers E))
          Out (if Resident (gpr D) #r.r0)
-         Shift (and (>= Op #op.word-shl) (<= Op #op.word-sar) (>= B #words))
+         Shift (and (>= Op #op.word-shl) (<= Op #op.word-rotr) (>= B #words))
       (do (cases (and (>= B #words) (or (= Op #op.word-add) (= Op #op.word-sub)))
                    (let N (immediate E B)
                      (emit.offset E Out L (if (= Op #op.word-add) N (wrap- 0 N))))
                  Shift
-                   (let Count (bit-and (immediate E B) 63)
+                   (let N (immediate E B)
+                        Count (bit-and (if (= Op #op.word-rotl) (wrap- 0 N) N) 63)
                         Code (cases (= Op #op.word-shl) (usize.of #machine.shl)
                                     (= Op #op.word-shr) #machine.shr
-                                    true #machine.ashr)
+                                    (= Op #op.word-sar) #machine.ashr
+                                    true #machine.rotr-imm)
                      (encoder.op E Code Out L Count))
                  true (let R (source E #r.r1 B)
                            Count (if (= Op #op.word-shr)

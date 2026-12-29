@@ -1599,3 +1599,28 @@ version compared the untagged number as signed, and looped on `(absvector -1)`.
 | --- | --- | --- |
 | 9 | 2.84, 1.83 (1.48) | 3.75, 2.66 (2.91) |
 | 15 | 3.84, 2.82 | 4.84, 3.89 |
+
+**Counting and rotating bits.** The three masks that `popcount` needs are immediates on ARM64, where
+each took four instructions to load. On x86-64 `ctz` uses TZCNT, whose older form BSF is slow
+on AMD: a processor without TZCNT runs the same bytes as BSF, which differs only for zero, so
+that is tested for and no check of the processor is needed. A rotation by a constant holds it.
+
+| | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| `popcount` | 1.54, 1.07 (1.06) | 1.87, 1.87 (1.72) |
+| `ctz` | 0.68, 0.68 (0.59) | 1.51, 1.08 (0.86) |
+| Rotate a word | 0.53, 0.52 (0.54) | 0.76, 0.65 (0.54) |
+
+**Not done:**
+
+- **`clz` with LZCNT** (1.73 ns on the Ryzen VM, 0.76 in C). A processor without it runs BSR, whose
+  result is another number, so this needs a check of the processor, which the runtime has none of.
+- **A constant mask of a word held in the instruction** made no difference on either machine.
+- **Saving an executable** takes 1 to 2 ms longer than the C runtime's 5.7, as objects are written
+  a word at a time. It happens once a build.
+- **Lists compared with `=`** take up to 0.8 ns more for lists of 3, in the way to the stub, and are level
+  for long ones.
+- **The builder's collections and the program lock.** The builder holds it throughout while isolates
+  run, where the C runtime held it only while it freed native code. An isolate that interns a new name
+  meanwhile waits. Narrowing it means showing that all else a collection reads can change under
+  it, for a gain only in that case.

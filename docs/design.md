@@ -839,7 +839,7 @@ Each native body owns a block of backtrace sites, patches and inlining chains.
 Return addresses index the sites and function cells index the patches. Redefining
 a name rewrites and unlinks its patches. During a builder collection,
 the collector (`src/runtime/core/heap.shen0`) invokes the registered native
-sweep (`runtime.retire`) under the compile lock while forwarding pointers are
+sweep (`runtime.retire`) under the program lock while forwarding pointers are
 still available. It updates the weak references to surviving code objects.
 Worker collections leave this list alone. When a weak code object dies, the JIT
 unlinks the remaining records in its block and frees both the block and the
@@ -1171,7 +1171,7 @@ defines again. One program lock guards what isolates still add to the program: c
 a first call, the JIT's tables, which backtraces read, the list of native code, published names,
 the numbers of globals, and the address of a C function when it is first called. Later calls of
 that function read its address without the lock. The lock is recursive, as the builder collects
-while it holds it.
+while it holds it. While other isolates run it holds the lock for all of a collection.
 
 **Symbols.** Compiled code first looks for a name in its VM's table of 1,024 symbols that it
 interned lately, and calls the runtime if it is not there. The top 16 bits of an entry hold part

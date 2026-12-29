@@ -60,6 +60,8 @@ All notable changes to this project are documented in this file. The format is b
   no number.
 - Making a vector of 9 to 15 elements, of a length known when compiling, takes a fifth to a third less time.
 - `shen-jit.pointer->bytes` takes a sixth to a third less time.
+- `shen-jit.popcount` on ARM64, `shen-jit.ctz` on x86-64 and rotating a word by a constant on x86-64 take 15 to 30%
+  less time.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.
