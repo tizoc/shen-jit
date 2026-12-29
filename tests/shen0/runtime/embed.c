@@ -10,6 +10,8 @@
 #include <sys/resource.h>
 #endif
 #ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -70,6 +72,46 @@ static void flushed(const char *base)
     shen_leave(&api, vm);
     assert(shen_close(&api, rt) == SHEN_OK && !remove(path));
 }
+
+#ifndef _WIN32
+/* A host's signal ends the wait for a pipe, but not read-byte. */
+static void *signaller(void *given)
+{
+    void **reader = given;
+    struct timespec pause = {0, 20000000};
+    int fd = open(reader[0], O_WRONLY);
+    assert(fd >= 0);
+    for (int i = 0; i < 5; i++) {
+        nanosleep(&pause, NULL);
+        assert(!pthread_kill(*(pthread_t *)reader[1], SIGUSR1));
+    }
+    nanosleep(&pause, NULL);
+    assert(write(fd, "A", 1) == 1 && !close(fd));
+    return NULL;
+}
+
+static void signalled(const char *base)
+{
+    char path[1024], source[1100];
+    assert(snprintf(path, sizeof path, "%s.pipe", base) < (int)sizeof path);
+    remove(path);
+    assert(!mkfifo(path, 0600));
+    struct sigaction ours = {0}, old;
+    ours.sa_handler = handler;
+    assert(!sigaction(SIGUSR1, &ours, &old));
+    shen_runtime *rt;
+    assert(shen_open(&api, NULL, &rt) == SHEN_OK);
+    shen_vm *vm = shen_enter(&api, rt);
+    snprintf(source, sizeof source, "(read-byte (open \"%s\" in))", path);
+    pthread_t id, self = pthread_self();
+    void *reader[2] = {path, &self};
+    assert(!pthread_create(&id, NULL, signaller, reader));
+    assert(shen_eval(&api, vm, source) == shen_make_fixnum('A'));
+    assert(!pthread_join(id, NULL));
+    shen_leave(&api, vm);
+    assert(shen_close(&api, rt) == SHEN_OK && !remove(path) && !sigaction(SIGUSR1, &old, NULL));
+}
+#endif
 
 static void use_stack(size_t bytes)
 {
@@ -266,6 +308,7 @@ int main(int argc, char **argv)
     free(image);
     flushed(argv[1]);
 #ifndef _WIN32
+    signalled(argv[1]);
     stressed();
     repl();
 #endif

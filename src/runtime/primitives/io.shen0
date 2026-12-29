@@ -206,15 +206,20 @@
   F I -> (do (reader.next-> F (wrap+ I 1))
              (shl (vm.load-byte (wrap+ (reader.data-address F) I)) 2)))
 
-\\ The end of a file is final, as in C.
+\\ The end of a file is final, as in C. A signal can end a wait for a
+\\ pipe or a terminal: only Ctrl-C ends the read as well. A handler that
+\\ reads again after Ctrl-C must not wait, so look before each read.
 (define refill {(handle state) --> (handle reader) --> fixed}
   VM F ->
-    (let N (if (> (reader.eof F) 0) (i32.of 0)
-               (i32.truncate-usize (ffi.call (service VM #stdio.read) (reader.fd F) (reader.data-address F)
-                                             #reader-size 0 0 0)))
-      (cases (> N 0) (do (reader.end-> F (usize.from-u32 (u32.bits-i32 N))) (take F 0))
-             (= N 0) (do (reader.eof-> F 1) (value.fix -1))
-             true (failed VM (bytes "read-byte: ") (foreign.errno VM)))))
+    (cases (> (reader.eof F) 0) (value.fix -1)
+           (interrupt.take? VM) (runtime.error VM (bytes "interrupted"))
+           true
+             (let N (i32.truncate-usize (ffi.call (service VM #stdio.read) (reader.fd F)
+                                                  (reader.data-address F) #reader-size 0 0 0))
+               (cases (> N 0) (do (reader.end-> F (usize.from-u32 (u32.bits-i32 N))) (take F 0))
+                      (= N 0) (do (reader.eof-> F 1) (value.fix -1))
+                      (= (foreign.errno VM) 4) (refill VM F)
+                      true (failed VM (bytes "read-byte: ") (foreign.errno VM))))))
 
 (define read-unit {(handle state) --> value --> fixed}
   VM X ->

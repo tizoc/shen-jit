@@ -54,6 +54,12 @@
 - **stdin has its own buffer and read (2026-11-04),** which fixes the first bug. stdio's read would restart after a signal under
   `SA_RESTART`, which writes need, and does not say when it is about to wait. The wait is in `select`, which a signal always ends,
   and only the wait is without the lock. Threads block SIGINT, so that it reaches the main thread.
+- **`read-byte` on a pipe a program opened (2026-12-29).** Since input files have a buffer of their own, any signal
+  that ended the wait raised "read-byte: Interrupted system call". On macOS 0.23 did so too, but its static Linux build
+  read again. After Ctrl-C the flag stayed set as well, so a program's `trap-error` caught the read's error first. Now
+  Ctrl-C raises "interrupted", and after any other signal the read goes on. Reading again whatever the signal was
+  rejected: in the C runtime Ctrl-C leaves such a read blocked. The flag is checked before each read, as for stdin,
+  and not after one that a signal ended: a handler that read again waited until a second Ctrl-C, in 0.23 too.
 
 ## Backtraces (2026-11-02)
 

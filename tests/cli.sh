@@ -1662,6 +1662,35 @@ check interrupt-program-reading-continues "$dir/held.out" "(2-) 11"
 check interrupt-prompt-beside-isolate "$dir/held.out" "(5-) interrupted"
 check interrupt-prompt-beside-isolate-continues "$dir/held.out" "(5-) 15"
 
+# The same for a program that waits for a pipe it opened. Its trap-error sees the interrupt and
+# not an error of the read, and it can read the pipe again afterwards.
+mkfifo "$dir/pipe" "$dir/piped"
+exec 4<> "$dir/pipe"
+"$SHEN" < "$dir/piped" > "$dir/piped.out" 2>&1 &
+pid=$!
+exec 3> "$dir/piped"
+printf '(do (set pipe (open "%s" in)) opened)\n' "$dir/pipe" >&3
+wait_for "(0-) opened" "$dir/piped.out"
+printf '(trap-error (read-byte (value pipe)) (/. E (set seen (error-to-string E))))\n' >&3
+sleep 0.3
+interrupts_to 1 "$dir/piped.out"
+printf 'A' >&4
+printf '(read-byte (value pipe))\n(value seen)\n' >&3
+wait_for "(3-) " "$dir/piped.out"
+# One Ctrl-C is enough when the handler reads again, so this sends only one, once the program runs.
+: > "$dir/reads"
+printf '(trap-error (do (write-to-file "%s" reads) (read-byte (value pipe))) (/. E (read-byte (value pipe))))\n' "$dir/reads" >&3
+wait_for reads "$dir/reads"
+sleep 0.3
+kill -INT $pid
+wait_for "(4-) interrupted" "$dir/piped.out"
+exec 3>&- 4>&-
+ends
+check interrupt-pipe "$dir/piped.out" "(1-) interrupted"
+check interrupt-pipe-continues "$dir/piped.out" "(2-) 65"
+check interrupt-pipe-error "$dir/piped.out" '(3-) "interrupted"'
+check interrupt-pipe-again "$dir/piped.out" "(4-) interrupted"
+
 # Ctrl-C reaches the REPL while it waits for its turn to read, as an isolate waits for input: it
 # says so before the input comes, which then goes to the isolate, then to the REPL.
 mkfifo "$dir/turns"

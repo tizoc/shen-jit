@@ -42,6 +42,11 @@ All notable changes to this project are documented in this file. The format is b
 - On Linux, compiled code lies near the runtime's own code. On a Ryzen 5 5600X this takes about a nanosecond off each
   `=` that compares more than a word, up to a fifth off `cn` with a long string, and a sixth off `write-byte`.
 
+### Fixed
+
+- `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.
+  In the REPL, Ctrl-C ends it with "interrupted", as it ends anything else, also when the error handler reads again.
+
 ## [0.23] - 2026-12-26
 
 ### Changed
