@@ -21,7 +21,7 @@ All notable changes to this project are documented in this file. The format is b
 - `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.
 - `shen-jit.quotient` and `shen-jit.remainder` of integers that are not negative, `shen-jit.sqrt`,
   `shen-jit.float` and `shen-jit.rotate32` take a fifth of the time or less, as they no longer call the runtime.
-- `integer?` of a value that is not an integer and `shen-jit.truncate` of a float take about half as long, and
+- `integer?` of a value that is not an integer and `shen-jit.truncate` of a float take half as long or less, and
   `shen-jit.word-op` a third or less.
 - Making a byte buffer takes about 10 to 35% less time, and one of 100 to 1,000 bytes on x86-64 another tenth to a
   third less.
@@ -29,8 +29,8 @@ All notable changes to this project are documented in this file. The format is b
   `(trap-error (hd X) (/. E default))`, one from `hd` or `tl` takes under a nanosecond, from 12 to 18, and one from
   `+`, `<`, `cn`, `pos` or `tlstr` about half as long. When the handler uses it, it takes a fifth to two fifths less.
 - `str` of an integer, `shen-jit.string->bytes` and `shen-jit.bytes` of a small size take a quarter to a half less
-  time, and `intern` of a name made while the program runs less than half, unless it uses many hundreds of
-  such names in turn.
+  time. `intern` of a name made while the program runs, and so `concat` of two symbols, takes less than half,
+  unless the program uses many hundreds of such names in turn.
 - `shen-jit.f32` and `shen-jit.f32!` take a tenth of the time or less, as they no longer call the runtime.
 - Patterns that take a string apart with `@s` take about a tenth less time, and `hdstr`, `pos` and a false `=`
   about a sixth less on x86-64.

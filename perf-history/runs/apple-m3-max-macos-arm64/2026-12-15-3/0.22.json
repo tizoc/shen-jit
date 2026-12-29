@@ -1,0 +1,89 @@
+{
+ "format": 2,
+ "version": "0.22",
+ "run": {
+  "id": "2026-12-29",
+  "date": "2026-12-29",
+  "kind": "append",
+  "series": "2026-12-15-3",
+  "references": ["0.20", "0.9"],
+  "machine": {"name": "Apple M3 Max", "cpu": "Apple M3 Max", "os": "macOS 15.8.3", "platform": "macos-arm64"},
+  "harness": {"sha256": "9cf7283f24169a42e848dbbb389caaa36cad03e3c961779c6b206d401488ce52", "kernel": "43.7", "rounds": 7},
+  "memory": "peak resident set"
+ },
+ "release": {"kernel": "43.9", "bytes": 1793527, "sha256": "23bf9617d104746ff1f0d67fd1760c068f84e23a5354b3207c706678513c8ed4", "closed_bytes": 330180, "numeric_checks": ["554.0180569477045", "6095446", "1.6236470976759638", "3.537396924484787", "5.157985393153361e-77"]},
+ "workloads": {
+  "startup": {
+   "wall_ms": {"median": 2.86, "samples": [2.86, 2.844, 2.93, 3.041, 2.824, 2.772, 2.87]},
+   "cpu_ms": {"median": 2.512, "samples": [2.53, 2.474, 2.512, 2.641, 2.448, 2.418, 2.526]},
+   "peak_rss_mib": {"median": 3.75, "samples": [3.75, 3.75, 3.75, 3.75, 3.75, 3.75, 3.75]},
+   "counters": {"collections": 0, "peak_heap_kb": 281, "native_code_kb": 68, "code_objects": 45}
+  },
+  "kernel test suite": {
+   "wall_ms": {"median": 148.989, "samples": [149.093, 174.978, 148.989, 155.351, 144.888, 143.436, 146.39]},
+   "cpu_ms": {"median": 148.353, "samples": [148.547, 149.732, 148.353, 150.619, 144.426, 142.939, 145.87]},
+   "peak_rss_mib": {"median": 46.125, "samples": [46.125, 46.1875, 46.140625, 46.078125, 46.109375, 46.09375, 46.125]},
+   "counters": {"collections": 8, "peak_heap_kb": 32768, "native_code_kb": 3973, "code_objects": 2434}
+  },
+  "extension tests": {
+   "wall_ms": {"median": 23.187, "samples": [23.008, 24.929, 22.905, 23.537, 23.131, 23.187, 23.588]},
+   "cpu_ms": {"median": 22.776, "samples": [22.271, 24.048, 22.495, 23.083, 22.687, 22.776, 23.097]},
+   "peak_rss_mib": {"median": 17.046875, "samples": [17.046875, 17.15625, 17.046875, 17.09375, 17.046875, 17.046875, 17.0625]},
+   "counters": {"collections": 0, "peak_heap_kb": 10752, "native_code_kb": 1685, "code_objects": 1387}
+  },
+  "THORN set": {
+   "wall_ms": {"median": 181.079, "samples": [179.862, 184.13, 187.791, 181.079, 180.047, 179.763, 188.09]},
+   "cpu_ms": {"median": 180.314, "samples": [179.398, 183.539, 186.855, 180.314, 179.29, 179.313, 185.656]},
+   "peak_rss_mib": {"median": 184.28125, "samples": [184.296875, 184.265625, 184.3125, 184.265625, 184.328125, 184.265625, 184.28125]},
+   "counters": {"collections": 5, "peak_heap_kb": 147436, "native_code_kb": 3121, "code_objects": 1470}
+  },
+  "THORN L": {
+   "wall_ms": {"median": 163.611, "samples": [165.734, 163.62, 163.611, 164.22, 162.534, 162.822, 162.852]},
+   "cpu_ms": {"median": 162.812, "samples": [164.894, 162.812, 162.831, 163.455, 162.057, 162.09, 161.995]},
+   "peak_rss_mib": {"median": 44.828125, "samples": [44.859375, 44.765625, 44.8125, 44.890625, 44.828125, 44.8125, 44.828125]},
+   "counters": {"collections": 22, "peak_heap_kb": 32768, "native_code_kb": 1872, "code_objects": 876}
+  },
+  "THORN schubert": {
+   "wall_ms": {"median": 164.889, "samples": [166.731, 159.892, 159.716, 161.148, 166.948, 174.748, 164.889]},
+   "cpu_ms": {"median": 164.07, "samples": [165.981, 159.406, 159.214, 160.685, 166.311, 173.842, 164.07]},
+   "peak_rss_mib": {"median": 44.375, "samples": [44.4375, 44.359375, 44.375, 44.328125, 44.4375, 44.34375, 44.375]},
+   "counters": {"collections": 13, "peak_heap_kb": 32768, "native_code_kb": 2146, "code_objects": 1001}
+  },
+  "THORN ec": {
+   "wall_ms": {"median": 208.761, "samples": [210.394, 231.244, 207.671, 208.761, 205.052, 205.197, 217.522]},
+   "cpu_ms": {"median": 208.231, "samples": [209.794, 229.881, 207.241, 208.231, 204.616, 204.738, 216.724]},
+   "peak_rss_mib": {"median": 42.03125, "samples": [42.046875, 42.109375, 41.984375, 42.03125, 41.96875, 42.03125, 42.109375]},
+   "counters": {"collections": 27, "peak_heap_kb": 32768, "native_code_kb": 1597, "code_objects": 819}
+  },
+  "load datalog": {
+   "wall_ms": {"median": 64.481, "samples": [66.148, 64.562, 64.942, 63.258, 63.73, 63.187, 64.481]},
+   "cpu_ms": {"median": 63.975, "samples": [65.564, 64.034, 64.433, 62.794, 63.216, 62.732, 63.975]},
+   "peak_rss_mib": {"median": 40.03125, "samples": [40.03125, 40.03125, 40.0625, 40.0, 40.03125, 39.96875, 40.0]},
+   "counters": {"collections": 1, "peak_heap_kb": 32768, "native_code_kb": 1362, "code_objects": 849}
+  },
+  "load http": {
+   "wall_ms": {"median": 58.657, "samples": [59.018, 57.799, 56.462, 58.723, 59.079, 58.657, 56.139]},
+   "cpu_ms": {"median": 58.105, "samples": [58.57, 57.188, 55.963, 58.246, 58.555, 58.105, 55.662]},
+   "peak_rss_mib": {"median": 40.390625, "samples": [40.421875, 40.421875, 40.359375, 40.375, 40.40625, 40.390625, 40.359375]},
+   "counters": {"collections": 1, "peak_heap_kb": 32767, "native_code_kb": 2188, "code_objects": 2073}
+  },
+  "load git": {
+   "wall_ms": {"median": 120.823, "samples": [118.267, 124.233, 128.696, 120.526, 120.823, 119.672, 124.985]},
+   "cpu_ms": {"median": 120.347, "samples": [117.774, 123.557, 127.837, 120.126, 120.347, 119.184, 124.102]},
+   "peak_rss_mib": {"median": 43.4375, "samples": [43.390625, 43.515625, 43.671875, 43.40625, 43.40625, 43.4375, 43.515625]},
+   "counters": {"collections": 4, "peak_heap_kb": 32768, "native_code_kb": 2819, "code_objects": 3225}
+  },
+  "build numeric": {
+   "wall_ms": {"median": 26.322, "samples": [26.864, 26.027, 30.143, 28.042, 26.322, 25.54, 25.873]},
+   "cpu_ms": {"median": 25.495, "samples": [25.9, 25.172, 28.771, 26.86, 25.495, 24.735, 25.08]},
+   "peak_rss_mib": {"median": 19.734375, "samples": [19.75, 19.734375, 19.84375, 19.828125, 19.71875, 19.734375, 19.71875]},
+   "counters": {"collections": 1, "peak_heap_kb": 10469, "native_code_kb": 1847, "code_objects": 1116}
+  },
+  "run numeric": {
+   "wall_ms": {"median": 126.764, "samples": [128.772, 128.419, 126.733, 126.387, 128.984, 126.764, 126.517]},
+   "cpu_ms": {"median": 126.262, "samples": [127.971, 127.689, 126.189, 125.851, 128.404, 126.262, 125.87]},
+   "peak_rss_mib": {"median": 15.1875, "samples": [15.1875, 15.1875, 15.1875, 15.1875, 15.25, 15.1875, 15.1875]},
+   "counters": {"collections": 0, "peak_heap_kb": 7512, "native_code_kb": 58, "code_objects": 27}
+  }
+ }
+}

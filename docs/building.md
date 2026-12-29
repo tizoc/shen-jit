@@ -350,7 +350,9 @@ every platform, from the archives alone, in `perf-history/sizes.json`. It keeps 
 releases it does not name.
 
 `make perf-history` measures the releases on this machine, on macOS, Linux or Windows. It
-needs the kernel from `make deps` and writes a run as a file for each release it adds,
+runs the tests of the kernel in `KERNEL_DIR`, by default the one from `make deps`. The
+series on record ran those of kernel 43.7 and take only runs with that one, so give its
+folder to add to them. It writes a run as a file for each release it adds,
 `perf-history/runs/MACHINE-PLATFORM/SERIES/VERSION.json`, which is never rewritten. `MACHINE` names
 the machine on the page, which is public: give its model, not its host name.
 

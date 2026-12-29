@@ -650,7 +650,7 @@ check-docs:
 # the first release on kernel 43.7 with modules, which the workloads load; sizes start at 0.1.
 # make perf-history-page writes what docs/performance-history.md includes from that data into
 # build/perf-history/, which make guide and guide-native do first.
-HISTORY_VERSIONS ?= 0.9 0.10 0.11 0.12 0.13 0.14 0.15 0.16 0.17 0.18 0.19 0.20
+HISTORY_VERSIONS ?= 0.9 0.10 0.11 0.12 0.13 0.14 0.15 0.16 0.17 0.18 0.19 0.20 0.21 0.22 0.23
 HISTORY_SIZE_VERSIONS ?= 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 $(HISTORY_VERSIONS)
 HISTORY_ROUNDS ?= 7
 .PHONY: perf-history perf-history-sizes perf-history-page

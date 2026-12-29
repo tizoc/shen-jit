@@ -445,3 +445,26 @@ and the noise, and the runs within twice as far; a run beyond stops at the edge 
 arrow. The chart of every run fits the medians and the runs within as far again as the
 medians spread, or a tenth of the largest, and draws one beyond as an arrow at the edge.
 Each mark's title still gives every run.
+
+0.21, 0.22 and 0.23 were added on 2026-12-29, all three in one run on each machine, beside
+0.20 and 0.9 and with the tests of kernel 43.7. Both runs were kept at the first attempt:
+after scaling, 0.9 was within 3.2% of its record on the Mac and 3.6% on the virtual machine.
+The three were missing because `HISTORY_VERSIONS` still ended at 0.20, so AGENTS.md now
+names it under Releasing.
+
+Of 0.23 against 0.20:
+
+- **Most workloads take less time on both machines:** the kernel's tests 6% less on the Mac
+  and 8% on the virtual machine, THORN set 10 and 13%, loading `datalog`, `http` and `git` 5
+  to 10%, and the closed numeric build 14 and 16%. Most of that came with 0.21. THORN ec is
+  the same.
+- **The closed numeric program takes 47% longer on x86-64,** 219 ms from 149, since 0.22,
+  which brought the code generator written in Shen/0. The Mac's time is within 2%. Three
+  runs of each part, pinned to a core, in ms, 0.21 and then 0.23: spectral 20.7 and 53.4,
+  n-body 2.7 and 4.5, mandelbrot 13.9 and 22.5, heat 60.0 and 82.9, matmul 45.5 and 49.6.
+  The likely cause, not tested yet: the new generator copies float registers with `movsd`,
+  which waits for what last wrote the destination. SLJIT had been patched to use `movaps`
+  for that reason on 2026-11-16 ([numeric.md](numeric.md)).
+- **Startup on x86-64 went from 1.6 to 2.1 ms** in 0.22. On the Mac it is as it was.
+- **Executables are smaller,** by 1.6% on macOS, 6% on Linux x86-64, 8% on Windows and 28
+  and 37% for the static Linux ones. The dynamic Linux arm64 one is 2.6% larger.
