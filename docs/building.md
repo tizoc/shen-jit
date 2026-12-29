@@ -292,6 +292,7 @@ make test-core test-libs
 | `make bench` | The kernel's benchmarks, Shen/Scheme's realistic ones and a few for bytes and vectors, under Shen/JIT and Shen/Scheme, compared. `make bench SEAL=1` runs Shen/JIT sealed |
 | `make bench-numeric` | Numeric programs and a path tracer, in C and in Shen with raw registers, and the same as typed programs, the numeric ones with boxed floats too |
 | `make bench-independent` | Workloads never used for tuning (the kernel's test suite, installing the standard library, a prover), to check that gains are not fitted to the benchmarks |
+| `make bench-operations REFERENCE=/path/to/old/shen-jit` | Single operations in ns, against another build: calls to C, isolates, inline operations, primitives and typed loops |
 | `make clean` | Removes what `make` builds in `build/`, keeping the generated files |
 | `make guide` | Renders this guide and its documents' pages to `build/guide/`, with [pandoc](https://pandoc.org) |
 | `make dist` | Writes a source tarball, `build/shen-jit-VERSION.tar.gz`, with this guide rendered, once the generated files match |

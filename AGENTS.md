@@ -208,6 +208,9 @@ A public release joins the [performance history](docs/building.md#measure-the-pe
 - Run `make bench` when a change can affect code beyond its target, such as branch shapes on common paths.
 - Check that a gain holds outside the benchmarks: `make bench-independent` times workloads never used for tuning, which mostly load, compile and typecheck code, and THORN, which mostly runs. A benchmark gain that does not
   show there, or a loss there, is fitting the benchmarks or a cost in compile time.
+- `make bench-operations REFERENCE=BINARY` times single operations under another build and this one, in seconds a round
+  (`tests/bench/operations.py`, whose `--only` picks groups). A row that got slower is a loss to explain. A row that got
+  faster still needs a program that gains.
 - For float arithmetic and raw registers, `make bench-numeric` runs five programs in C, in boxed Shen, with registers and built as a typed program, and a path tracer in C, with registers and built as a typed program. Each prints a check, which must agree to the last digit.
 - Some rows move with where code and data lie, not with what they run: `vector create (big)` with the heap pointer's parity, and `list traversal`, `match vector`, `symbol? (true)`, `shen.sysfunc?` and
   `captured-unary-ordinary` with what else the process compiled. Before acting on a slower row, time it alone; if a change alters branch shapes, also time it with the code shifted by a few unrelated definitions compiled first.

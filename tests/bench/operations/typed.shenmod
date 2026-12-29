@@ -1,0 +1,8 @@
+(shen.module
+  (version 1)
+  (name ops)
+  (requires numbers word buffer)
+  (typed)
+  (main ops.main)
+  (sources tc+ "typed.shen"
+           tc- "typed-run.shen"))

@@ -468,3 +468,35 @@ Of 0.23 against 0.20:
 - **Startup on x86-64 went from 1.6 to 2.1 ms** in 0.22. On the Mac it is as it was.
 - **Executables are smaller,** by 1.6% on macOS, 6% on Linux x86-64, 8% on Windows and 28
   and 37% for the static Linux ones. The dynamic Linux arm64 one is 2.6% larger.
+
+## Single operations against the C runtime (2026-12-29)
+
+The program benchmarks do not show what one operation costs. 0.22 replaced the C runtime,
+and some of what that did for speed was lost without a benchmark noticing: a call to C from
+four isolates at once took 66 times as long. Reading the C sources beside today's as a
+checklist, 622 techniques, found 176 that are absent or only partly there. Many of those
+cost nothing that can be timed. `tests/bench/operations.py` holds the timings that told
+which do, so that each fix is measured by the same rows.
+
+0.21 and then the day's `main`, in ns, the best of 5 rounds, on the M3 Max and on the Ryzen
+VM, pinned to a core but for the isolates:
+
+| Operation | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| A call to C; from four isolates at once | 7.4, 26; 8.1, 538 | 16, 37; 17, 76 |
+| A call to C with a string of 1,024 | 67, 386 | 47, 519 |
+| `pointer->bytes` of 256 | 13, 28 | 15, 31 |
+| Receiving `[1 2 3]`; 1,000 numbers, in µs | 229, 443; 14, 49 | 300, 536; 23, 65 |
+| Sending 100,000 numbers in rows, in one run; with gaps between, in ms | 1.6, 4.6; 2.0, 10.8 | 3.7, 6.3; 4.4, 12.1 |
+| Polling an empty channel | 12, 47 | 16, 69 |
+| Starting one of 500 isolates that stay, in µs | 153, 151 | 37, 90 |
+| A float divided by 2 | 4.1, 16 | 8.2, 19 |
+| `(= X 5)`, X a string | 1.3, 2.0 | 1.5, 2.8 |
+| `(absvector 9)` | 1.5, 2.8 | 2.9, 3.7 |
+| A global set after the code was compiled | 0.91, 1.39 | 0.65, 1.53 |
+| XXH64 of 8 bytes; `gensym` | 8, 19; 80, 147 | 11, 25; 131, 223 |
+| Typed loops, a byte: storing; summing a view | 0.37, 0.93; 0.42, 1.33 | 0.43, 1.08; 0.66, 1.54 |
+| `clz` in typed code | 0.56, 0.68 | 0.76, 1.73 |
+
+Faster than 0.21: catching `simple-error` (14, 7.8 and 21, 11), dividing an integer by 2 (8.9,
+1.4 and 12, 1.2), and `write-byte` on macOS (18, 9.3).

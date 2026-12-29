@@ -41,7 +41,7 @@ VERSION := $(shell cat VERSION)
 # shasum comes with perl, which a system with only a C compiler may not have.
 SHA256 := $(shell command -v sha256sum 2>/dev/null || echo shasum -a 256)
 
-.PHONY: test-layout all release install stlib test-stlib test-thorn test-native test-buffer test-json test-io test-net-udp test-net-tcp test-http test-datalog test-datalog-swipl bench-datalog bench-datalog-closed bench-datalog-souffle test-ffi test-differential test-overrides differential-scheme fuzz-native generated update-generated check-generated deps host guide dist test test-jit test-ops test-kl test-kl-stress test-kernel test-kernel-stress test-stage1-stress test-lib-stress test-core test-libs test-ctrlc-windows test-linux bench bench-independent bench-numeric stage0 check-lowerer clean
+.PHONY: test-layout all release install stlib test-stlib test-thorn test-native test-buffer test-json test-io test-net-udp test-net-tcp test-http test-datalog test-datalog-swipl bench-datalog bench-datalog-closed bench-datalog-souffle test-ffi test-differential test-overrides differential-scheme fuzz-native generated update-generated check-generated deps host guide dist test test-jit test-ops test-kl test-kl-stress test-kernel test-kernel-stress test-stage1-stress test-lib-stress test-core test-libs test-ctrlc-windows test-linux bench bench-independent bench-operations bench-numeric stage0 check-lowerer clean
 
 all: $(BUILD)/shen-jit
 
@@ -1191,6 +1191,10 @@ INDEPENDENT_ROUNDS ?= 7
 bench-independent: all
 	python3 tests/bench/independent.py --rounds $(INDEPENDENT_ROUNDS) --kernel $(KERNEL_DIR) \
 	  $(if $(STLIB_DIR),--stlib $(STLIB_DIR)) --scheme $(SHEN_SCHEME) $(SHEN_JIT)
+
+# Single operations, in ns, against the build that REFERENCE names, such as an unpacked release's.
+bench-operations: $(BUILD)/shen-jit
+	python3 tests/bench/operations.py $(REFERENCE) $(SHEN_JIT)
 
 # Numeric programs in C, in Shen with boxed floats, and in Shen with float registers.
 NUMERIC_RESULT := grep -a '^[a-z]* [0-9.e-]* s check'
