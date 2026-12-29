@@ -59,6 +59,7 @@ All notable changes to this project are documented in this file. The format is b
 - A test such as `(if (= X 5) ...)` takes about half the time when X is a string, a vector or another object that is
   no number.
 - Making a vector of 9 to 15 elements, of a length known when compiling, takes a fifth to a third less time.
+- `shen-jit.pointer->bytes` takes a sixth to a third less time.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.

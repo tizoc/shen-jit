@@ -199,6 +199,19 @@
                 (freeze (= (shen-jit.pointer-address (a-thing)) (shen-jit.pointer-address (pointer-id (a-thing))))))
 (ffi-test.check "to a string" "a thing in C" (freeze (shen-jit.pointer->string (a-thing))))
 (ffi-test.check "to bytes" 116 (freeze (shen-jit.u8 (shen-jit.pointer->bytes (a-thing) 2 5) 0)))
+\\ A copy equals a buffer filled a byte at a time, whatever was in its memory before.
+(define ffi-test.copies
+  14 -> []
+  N -> (let Copy (shen-jit.pointer->bytes (a-thing) 0 N)
+         [(= Copy (ffi-test.by-byte Copy (shen-jit.bytes N) N)) | (ffi-test.copies (+ N 1))]))
+
+(define ffi-test.by-byte
+  _ B 0 -> B
+  Copy B N -> (do (shen-jit.u8! B (- N 1) (shen-jit.u8 Copy (- N 1)))
+                  (ffi-test.by-byte Copy B (- N 1))))
+
+(ffi-test.check "copies of every length" [true true true true true true true true true true true true true true]
+                (freeze (ffi-test.copies 0)))
 (ffi-test.check "bytes past a NUL" 13 (freeze (shen-jit.bytes-length (shen-jit.pointer->bytes (a-thing) 0 13))))
 (ffi-test.check "[] to a string" [error "shen-jit.pointer->string: [] is not a live pointer"]
                 (freeze (shen-jit.pointer->string [])))

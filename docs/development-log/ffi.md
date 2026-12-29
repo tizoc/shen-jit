@@ -433,3 +433,10 @@ after, best of 7:
 
 The C runtime took 3,162 and 1,889 ns for the last. A string with a NUL is now copied before
 it is refused.
+
+## A copy from a pointer clears nothing first (2026-12-29)
+
+`shen-jit.pointer->bytes` cleared the new buffer, then copied over all of it. Now it only sets
+the last word, whose padding `=` compares. 256 bytes take 22.6 ns instead of 27.8 on the M3
+Max and 27.3 instead of 32.0 on the Ryzen VM, and 64 KB 815 instead of 1,176 and 2,007
+instead of 2,912.

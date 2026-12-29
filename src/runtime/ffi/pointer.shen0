@@ -39,7 +39,7 @@
 
 (define buffer {(handle state) --> usize --> raw --> usize --> value}
   VM Type Address N ->
-    (let X (objects.new VM Type N)
+    (let X (objects.fresh VM Type N)
       (do (if (or (= X #vm.cleared) (= N 0)) (usize.of 0)
               (ffi.call (io.service VM #io.stdio.memcpy) (base X) Address N 0 0 0))
           X)))
