@@ -554,8 +554,9 @@
   Op -> (or (= Op #op.float-load) (= Op #op.float-store)))
 
 \\ Cache a base, its read limit and (when used) a write limit.
-\\ Widths share the narrowest bound. Never mix element and byte indices.
-(enum limit unused written local index offset (mask 31) (store 32))
+\\ Widths share the narrowest bound. So do elements and byte offsets, as
+\\ offsets of eight bytes.
+(enum limit unused written local index offset (element 12) (mask 31) (store 32))
 
 (define scaled? {usize --> boolean}
   Op -> (or (= Op #op.float-load-index) (= Op #op.float-store-index)
@@ -570,11 +571,12 @@
 (define combine {usize --> usize --> boolean --> usize}
   Mode New Store ->
     (let Old (bit-and Mode #limit.mask)
-      (if (or (and (= Old #limit.index) (> New #limit.index))
-              (and (> Old #limit.index) (= New #limit.index)))
-          #limit.written
-          (wrap+ (if (or (< Old #limit.index) (< New Old)) New Old)
-                 (if (or (>= Mode #limit.store) Store) #limit.store 0)))))
+         Mixed (and (>= Old #limit.index)
+                    (not (= (= Old #limit.index) (= New #limit.index))))
+         A (if (and Mixed (= Old #limit.index)) #limit.element Old)
+         B (if (and Mixed (= New #limit.index)) #limit.element New)
+      (wrap+ (if (or (< A #limit.index) (< B A)) B A)
+             (if (or (>= Mode #limit.store) Store) #limit.store 0))))
 
 \\ A primitive's tagged index counts too, into a parameter that nothing
 \\ has written so far.
@@ -855,10 +857,17 @@
          J (wrap* I 3)
          Bound (saved E (if Store (wrap+ J 2) J) #r.r2)
          Slow (encoder.op E #machine.ge R Bound 0)
-         Wide (wider E I (units Op) R Bound)
+         Scaled (scaled? Op)
+         Mode (bit-and (vm.load (build.modes-address E) I) #limit.mask)
+         \\ An element below a limit in bytes: its offset cannot wrap now.
+         Mixed (and Scaled (> Mode #limit.index))
+         _ (if Mixed (emit.shift-left E #r.r1 R 3) (usize.of 0))
+         Wide (if Mixed (do (emit.offset E #r.r3 #r.r1 (wrap- #limit.element Mode))
+                            (encoder.op E #machine.ge #r.r3 Bound 0))
+                  (wider E I (units Op) R Bound))
          Big (if (checked-store? Op) (fit E Op B) (usize.of 0))
          Base (saved E (wrap+ J 1) #r.r0)
-         _ (transfer E Op D B Store Base (at E Base R (scaled? Op)))
+         _ (transfer E Op D B Store Base (at E Base (if Mixed (usize.of #r.r1) R) (and Scaled (not Mixed))))
       (decode.queue E #slow.memory P Slow Wide Big 0 0)))
 
 (define find {(handle build) --> usize --> usize --> usize}

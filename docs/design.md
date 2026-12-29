@@ -596,8 +596,8 @@ whether the operation writes, whether the index is tagged and how far to shift a
 index to get a byte offset. A store has a separate limit so a read-only buffer can still
 serve reads. For word indices in bytes the cache holds the exclusive limit for the narrowest
 access. Wider accesses also check the remaining bytes. A loop using only element indices
-can compare directly with the element count. Tagged indices or a mix of units need the full
-byte length. On failure a raw float access passes the memory and tagged
+can compare directly with the element count. Where it uses byte offsets too, an element
+counts as eight bytes at its offset. Tagged indices use the same limits. On failure a raw float access passes the memory and tagged
 index directly to the error helper. It shares the byte-index check with
 the C primitives. A bad index takes precedence over write permission for
 tagged indices. For word indices a store checks write permission first.

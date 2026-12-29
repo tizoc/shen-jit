@@ -693,6 +693,26 @@
                 [u32 loop-store-u32 shen-jit.u32!] [s32 loop-store-s32 shen-jit.s32!]])
           [(typed.has? fix-store8 loop-store-u8) (typed.has? fix-store16 loop-store-u16)
            (typed.has? fix-store32 loop-store-u32) (typed.has? fix-store-s32 loop-store-s32)]))
+(define typed.pair-edges
+  Loop F -> (mapcan (/. Length (mapcan (/. E (mapcan (/. J (typed.differs Length
+                                                             (/. B (typed.call Loop [B E J 1 (float 0)]))
+                                                             (/. B (F B E J))))
+                                                     (typed.edges Length)))
+                                       [0 1 2 3 -1 268435455 2305843009213693951]))
+                    (typed.lengths)))
+\\ An element too great to be a byte offset has a message of its own, tested below.
+(define typed.f64-at
+  B E -> (if (or (< E 0) (> E 268435455))
+             (simple-error (typed.error (freeze (typed.call loop-scaled-sum [B E (+ E 1) (float 0)]))))
+             (shen-jit.f64 B (* E 8)))  where (< E 2305843009213693951)
+  B E -> (simple-error (typed.error (freeze (typed.call scaled-get [B E])))))
+(typed.check "an element and a byte of one buffer, at every edge" [[] [] [] true true true]
+  [(typed.pair-edges loop-element-byte (/. B E J (do (typed.f64-at B E) (shen-jit.u8 B J))))
+   (typed.pair-edges loop-half-element (/. B E J (do (shen-jit.u16 B J) (typed.f64-at B E))))
+   (typed.pair-edges loop-write-element
+     (/. B E J (do (typed.f64-at B E) (do (shen-jit.f64! B (* E 8) 0) (shen-jit.u32! B J 7)))))
+   (typed.has? float-load-index loop-element-byte) (typed.has? word-load8 loop-element-byte)
+   (typed.has? float-store-index loop-write-element)])
 (typed.check "a store in a loop refuses a string, a shared buffer and what is no buffer"
   (map (/. X (typed.error (freeze (shen-jit.u8! X 0 1)))) ["abc" (isolate.share (shen-jit.bytes 4)) [1]])
   (map (/. X (typed.error (freeze (typed.call loop-store-u8 [X 0 1 1])))) ["abc" (isolate.share (shen-jit.bytes 4)) [1]]))

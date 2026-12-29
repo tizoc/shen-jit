@@ -21,6 +21,14 @@ is the commit before the one described.
   | Fill words of 32 bits | 0.96, 0.87 | 0.37, 0.44 | 0.37, 0.44 |
   | Copy bytes | 1.05, 1.10 | 0.50, 0.71 | 0.51, 0.62 |
 
+- **One limit for elements and bytes.** A buffer read both as doubles at
+  an index and at a byte offset kept nothing. Now an element is an access
+  of eight bytes at its offset. The limit is in bytes, so an element's
+  index below it can be multiplied without overflow, and a second
+  comparison checks its last byte. The sum of an element and a double at
+  a byte goes from 1.59 to 0.68 and from 1.97 to 0.73. C took 0.69 and
+  0.73.
+
 ## `shen-jit.apply` is a call (2026-12-25, Apple M3 Max, macOS arm64)
 
 The proof that no register is live across a call, and the checker of

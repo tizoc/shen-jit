@@ -255,3 +255,19 @@
 (define loop-store-s32 {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
   _ I N _ -> N where (fx>= I N)
   B I N X -> (do (shen-jit.s32! B I X) (loop-store-s32 B (fx+ I 1) N X)))
+
+\\ One buffer at an element and at a byte, read and written, with another width beside each.
+(define loop-element-byte {buffer.storage --> fixnum --> fixnum --> fixnum --> float --> float}
+  _ _ _ N Acc -> Acc where (fx>= 0 N)
+  B E J N Acc -> (loop-element-byte B E J (fx- N 1)
+                    (fl+ Acc (fl+ (shen-jit.f64 B (fx* E 8)) (fx->fl (shen-jit.u8 B J))))))
+
+(define loop-half-element {buffer.storage --> fixnum --> fixnum --> fixnum --> float --> float}
+  _ _ _ N Acc -> Acc where (fx>= 0 N)
+  B E J N Acc -> (loop-half-element B E J (fx- N 1)
+                    (fl+ Acc (fl+ (fx->fl (shen-jit.u16 B J)) (shen-jit.f64 B (fx* E 8))))))
+
+(define loop-write-element {buffer.storage --> fixnum --> fixnum --> fixnum --> float --> fixnum}
+  _ _ _ N _ -> N where (fx>= 0 N)
+  B E J N X -> (do (shen-jit.f64! B (fx* E 8) X)
+                   (do (shen-jit.u32! B J 7) (loop-write-element B E J (fx- N 1) X))))
