@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,11 +43,11 @@ static void nested(void)
 }
 
 /* read-byte must not share a C stream with a host's fflush(NULL). */
-static volatile int reading = 1;
+static atomic_int reading = 1;
 
 static void *flusher(void *unused)
 {
-    while (reading) fflush(NULL);
+    while (atomic_load_explicit(&reading, memory_order_relaxed)) fflush(NULL);
     return unused;
 }
 
@@ -67,7 +68,7 @@ static void flushed(const char *base)
     pthread_t id;
     assert(!pthread_create(&id, NULL, flusher, NULL));
     for (int i = 0; i < 3; i++) assert(shen_eval(&api, vm, source) == shen_make_fixnum(1000000));
-    reading = 0;
+    atomic_store_explicit(&reading, 0, memory_order_relaxed);
     assert(!pthread_join(id, NULL));
     shen_leave(&api, vm);
     assert(shen_close(&api, rt) == SHEN_OK && !remove(path));
