@@ -1060,8 +1060,8 @@ port's Shen source takes definitions only; what the datatypes define is left off
 `shen.*userdefs*`.
 
 **Spawning** (`src/runtime/concurrency/isolates.shen0`). `isolate.spawn` takes the name of a function of one argument
-whose procedure is in the program space, and a value, which it copies into a fragment: 32 words
-of its own, then blocks outside every heap. The new thread makes a context
+whose procedure is in the program space, and a value, which it copies into a fragment
+outside every heap. The fragment has room for at least 32 words of data. The new thread makes a context
 (`worker.open` in `src/runtime/concurrency/worker.shen0`), with a heap that
 reserves up to 8 GiB for each region, a small stack that grows, and a slot for each global
 number. Reserving and releasing 64 GiB per region took most of a spawn. It
@@ -1083,18 +1083,22 @@ clears the header, private tables, stack, globals and allocation area. It
 retains the mapped bases and capacities. Neither survivor space has been
 used. Trimming the builder's heap or destroying it releases the spare.
 
-**Copying.** Arguments and messages go through one copier. A table maps each object in
-the sender's heap to its copy in a fragment, preserving sharing and cycles. The copier visits
-the copies in table insertion order, so it can use the fragment's remaining inline space even
-after allocating a block. It leaves the sender's objects untouched and allocates nothing in
-the sender's heap. Symbols, constants, the program's functions and the closures its code makes
-once cross by pointer.
+**Copying.** A channel queues a fixnum directly. Other messages and spawn arguments go
+through one copier. The sender plans the graph in a table that maps each object to its
+offset in the copy. Entering an object before following its fields preserves sharing and
+cycles. The table doubles as a queue. No part of the copy occupies the sender's heap.
+Symbols, constants, the program's functions and the closures its code makes once cross by
+pointer.
 
-Before taking any blocks, the receiver asks the heap to reserve room for the whole message.
-The heap checks the limit, reserves large block entries and allocates the copied part. This can
-collect. The receiver then takes the blocks and uses the collector's forwarding routine on the
-fragment without collecting again. It frees the fragment afterward. Both copy a list's spine together and link consecutive pairs as they go.
-A collection follows pairs inside the old space. A receive follows pairs outside program space.
+The sender follows a list's spine before visiting its heads. It writes each pair directly
+into the fragment. If the next entry names the tail, the sender takes its offset from
+that entry, saving a table lookup. A tail already seen can be anywhere in the table.
+The sender looks it up like any other reference into the graph.
+
+Before taking any blocks, the receiver asks the heap to reserve room for the whole
+message. This can collect. The receiver then takes the blocks, copies the contiguous
+part into its heap and adjusts pointers into that part by the distance it moved. It
+frees the fragment afterward.
 A byte buffer or string whose object size reaches 256 KiB has its own block in the fragment. It
 is not copied in: the block becomes one of the receiver's large objects as it is, so a big
 message costs one copy, in the sender, and the receiver's collections never copy it.
@@ -1238,9 +1242,9 @@ kill reaches in their next socket wait.
 It records each object's offset in the program block it will need, skipping objects already
 in program space. It plans a list's spine together up to a tail already seen or in program
 space, so walking the list later stays local even in a graph of many lists.
-Once the graph has passed, the same copier that promotes definitions takes
-one block and fills it directly from the originals, marking each new vector and byte buffer
-shared by bit 7 of its header. It holds the symbol allocation lock from reservation through
+Once the graph has passed, the message copier fills one block in program space directly
+from the originals, marking each new vector and byte buffer shared by bit 7 of its header.
+It holds the program lock from reservation through
 the last write. Walking program space at the REPL takes that lock too.
 For an ordinary image the builder holds it while copying and rebasing the snapshot.
 Workers may still publish native entries, foreign addresses and sealed bindings, so the

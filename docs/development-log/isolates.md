@@ -1166,3 +1166,32 @@ a poll, before and after, best of 5:
 
 The rest of the difference from C is in the calls between the runtime's own small functions,
 which the C compiler inlined.
+
+## Copying pairs directly (2026-12-29)
+
+The sender already plans a list's spine before its heads. When the next entry
+names the tail, its offset gives the destination without hashing the tail again.
+Use the recorded offset even for a dotted list ending in a large buffer, whose
+block can lie outside the fragment. A tail seen earlier still needs a lookup.
+Write the two fields directly. Planning a pair also skips checking for channel
+endpoints and large objects, and records two words without reading the head.
+The two tables grow together, so one capacity check covers both.
+
+On the M3 Max against `fce816d3`, medians of six runs of the message rows in
+`tests/bench/operations/isolates.shen`. The order alternated over all six
+permutations of the baseline, the first integrated version and the one kept.
+
+| Message | Before | After |
+| --- | ---: | ---: |
+| Receive three numbers | 405 ns | 241 ns |
+| Receive 1,000 numbers | 43.9 µs | 20.2 µs |
+| Send 100 rows of 1,000 numbers in one run | 3.93 ms | 1.83 ms |
+| The same with gaps up to 64 KB | 3.95 ms | 1.86 ms |
+| The same with gaps up to 512 KB | 4.01 ms | 1.91 ms |
+| Send 20,000 records | 6.31 ms | 4.61 ms |
+
+In a separate run with the same ordering, mapping `reverse` with four workers
+over 32 lists of 5,000 numbers each took 3.51 ms against 5.28. The first version
+wrote every field back in the general copier too. Sending a vector of 100,000
+immediates then took 727 µs against 643. Keeping the test that skips fields
+that need no relocation brought it back to 645 µs.

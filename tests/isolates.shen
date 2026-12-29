@@ -382,6 +382,31 @@
      (shen-jit.same? Shared (<-address Shared 2))
      (shen-jit.same? (pt.drop-prefix 16 (<-address Shared 1)) End)]))
 
+\\ A pair can end in an earlier object even when another entry follows it.
+\\ The last pair below leads back to the vector instead of another pair.
+(define pt.tail-links
+  V -> (and (shen-jit.same? (tl (<-address V 1)) (<-address V 0))
+            (shen-jit.same? (tl (<-address V 2)) V)))
+
+(pt.check "tails lead to an earlier list and back to the enclosing vector" [true true]
+  (let Tail [1 2]
+       V (absvector 3)
+       _ (address-> V 0 Tail)
+       _ (address-> V 1 [a | Tail])
+       _ (address-> V 2 [b | V])
+       Msg (pt.ask pt.reply V)
+       Shared (isolate.share V)
+       _ (shen-jit.collect)
+    [(pt.tail-links Msg) (pt.tail-links Shared)]))
+
+\\ The next entry after this pair has its own block, outside the fragment.
+(pt.check "a large buffer as a tail and as a head" [true 73]
+  (let B (shen-jit.bytes 300000)
+       _ (shen-jit.u8! B 299999 73)
+       Msg (pt.ask pt.reply [B | B])
+       _ (shen-jit.collect)
+    [(shen-jit.same? (hd Msg) (tl Msg)) (shen-jit.u8 (tl Msg) 299999)]))
+
 (pt.check "a vector is copied" [true false] (let V (@v 1 2 3 <>) W (pt.ask pt.reply V) [(= V W) (shen-jit.same? V W)]))
 
 (pt.check "a symbol is one symbol in every isolate" [true true true]

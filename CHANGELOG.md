@@ -46,6 +46,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Sending lists between isolates takes about half the time for lists of 1,000 to 100,000 numbers on Apple silicon.
 - Sending a large message to an isolate no longer takes up to four times as long when its lists were made at
   different times and lie apart in memory.
 - Isolates that call C functions no longer wait for each other at each call. Four at once took up to twenty times as

@@ -337,36 +337,41 @@
                  \\ Lay out the entire spine before discovering the heads.
                  \\ Encountering a previous entry ends a cycle or shared tail.
                  (cases (> (vm.load Slot 0) 0) true
-                        (not (record S Slot X I)) false
-                        (= (value.tag X) #tag.pair) (discover S (data.get X 1))
-                        true true)))))
+                        (= (value.tag X) #tag.pair)
+                          (do (remember S Slot X I 2) (discover S (data.get X 1)))
+                        true (record S Slot X I))))))
+
+\\ promote.room? reserves both tables together. I counts words in
+\\ two-word entries, so I below the power-of-two capacity leaves room
+\\ for both the source and its offset.
+(define remember {(ref sharing) --> usize --> value --> usize --> usize --> i32}
+  S Slot X I Words ->
+    (let VM (sharing.vm S)
+         Entry (storage.address VM #space.mapping I)
+         N (sharing.words S)
+      (do (vm.store Slot 0 Entry)
+          (vm.store Entry 0 X)
+          (vm.store Entry 1 N)
+          (sharing.words-> S (wrap+ N Words))
+          (storage.publish VM #space.mapping (wrap+ I 2)))))
 
 (define record {(ref sharing) --> usize --> value --> usize --> boolean}
   S Slot X I ->
     (let VM (sharing.vm S)
          Given (isolates.valid? X (isolates.tag VM #group.given))
-         Next (wrap+ I 2)
       (cases (isolates.valid? X (isolates.tag VM #group.receiver))
                (do (fail S #share-error.receiver X) false)
              (and Given (= 0 (sharing.spawn S)))
                (do (fail S #share-error.given X) false)
-             (not (or (= (value.tag X) #tag.pair) (primitives.is? X #type.string)
-                      (primitives.is? X #type.float) (primitives.is? X #type.vector)
-                      (primitives.is? X #type.bytes) (primitives.is? X #type.exception)))
+             (not (or (primitives.is? X #type.string) (primitives.is? X #type.float)
+                      (primitives.is? X #type.vector) (primitives.is? X #type.bytes)
+                      (primitives.is? X #type.exception)))
                (do (fail S #share-error.other X) false)
-             (not (storage.ensure VM #space.mapping Next))
-               (do (fail S #share-error.space X) false)
              true
-               (let Entry (storage.address VM #space.mapping I)
-                    N (sharing.words S)
-                 (do (vm.store Slot 0 Entry)
-                     (vm.store Entry 0 X)
-                     (vm.store Entry 1 N)
-                     (storage.publish VM #space.mapping Next)
-                     (let H (vm.load (value.ptr X) 0) Words (value.words H)
-                       (do (sharing.words-> S (wrap+ N Words))
-                           (if (and (>= Words #heap.large) (heap.raw-large? H))
-                               (sharing.large-> S (wrap+ (sharing.large S) Words)) 0)))
+               (let H (vm.load (value.ptr X) 0) Words (value.words H)
+                 (do (remember S Slot X I Words)
+                     (when (and (>= Words #heap.large) (heap.raw-large? H))
+                       (sharing.large-> S (wrap+ (sharing.large S) Words)))
                      (when Given (sharing.given-> S (wrap+ (sharing.given S) 1)))
                      true)))))
 
@@ -393,14 +398,38 @@
         (storage.publish VM #space.mapping 0)
         (and (discover S X) (scan S 0))))
 
+\\ The copy lies in a fragment or in program space. The collector
+\\ moves neither.
+(define mapped {(handle state) --> usize --> value --> fixed}
+  VM Base X ->
+    (let Entry (vm.load (promote.locate VM X) 0)
+      (bit-or (heap.after Base (vm.load Entry 1)) (value.tag X))))
+
+(define needs-copy? {(handle state) --> value --> boolean}
+  VM X -> (and (value.pointer? X) (not (storage.permanent? VM (value.ptr X)))))
+
+(define relocated {(handle state) --> usize --> value --> fixed}
+  VM Base X -> (if (needs-copy? VM X) (mapped VM Base X) (storage.promoted X)))
+
+\\ A newly discovered tail follows the pair in the plan. Use its
+\\ recorded offset even when layout has detached a large object.
+\\ A shared tail or a cycle can lead to an earlier entry instead.
+(define pair-copy {(handle state) --> usize --> usize --> usize --> usize --> usize --> i32}
+  VM Base I Entry A B ->
+    (let Tail (vm.load A 1)
+         Next (if (and (< (wrap+ I 2) (storage.used VM #space.mapping))
+                       (= Tail (vm.load Entry 2)))
+                  (bit-or (heap.after Base (vm.load Entry 3)) (value.tag Tail))
+                  (relocated VM Base Tail))
+      (do (vm.store B 0 (relocated VM Base (vm.load A 0)))
+          (vm.store B 1 Next) 0)))
+
 (define rewrite {usize --> usize --> usize --> usize --> usize --> i32}
   _ _ _ _ 0 -> 0
   VM Base P I N ->
     (let X (vm.load P I)
-      (do (when (and (value.pointer? X) (not (storage.permanent? (state.make VM) (value.ptr X))))
-            (let Entry (vm.load (promote.locate (state.make VM) X) 0)
-                 Target (heap.after Base (vm.load Entry 1))
-              (vm.store P I (bit-or Target (value.tag X)))))
+      (do (when (needs-copy? (state.make VM) X)
+            (vm.store P I (mapped (state.make VM) Base X)))
           (rewrite VM Base P (wrap+ I 1) (wrap- N 1)))))
 
 \\ A zero transfer cursor means permanent storage. Otherwise record
@@ -411,24 +440,31 @@
         (let Entry (storage.address VM #space.mapping I)
              X (vm.load Entry 0)
              A (value.ptr X)
-             H (vm.load A 0)
              B (heap.after Base (vm.load Entry 1))
-             N (value.words H)
-             _ (if (>= N #heap.large)
-                   (do (io.copy VM B A (shl N 3)) 0)
-                   (vm.copy B A N))
-             _ (rewrite (state.base VM) Base B (value.first H) (value.count H))
-             Next (cases (= Given 0)
-                           (do (when (or (primitives.is? X #type.vector) (primitives.is? X #type.bytes))
-                                 (vm.store B 0 (bit-or H #value.vm-shared)))
-                               (usize.of 0))
-                         (isolates.valid? X (isolates.tag VM #group.given))
-                           (do (vm.store Given 0 (shr (vm.load A 2) 2))
-                               (vm.store Given 1 (bit-and (shr (vm.load A 3) 2) 4294967295))
-                               (vm.store B 1 (isolates.tag VM #group.receiver))
-                               (wrap+ Given 16))
-                         true Given)
+             Next (if (= (value.tag X) #tag.pair)
+                      (do (pair-copy VM Base I Entry A B) Given)
+                      (write-object VM Base X B Given))
           (write VM Base (wrap+ I 2) Next))))
+
+(define write-object {(handle state) --> usize --> value --> usize --> usize --> usize}
+  VM Base X B Given ->
+    (let A (value.ptr X)
+         H (vm.load A 0)
+         N (value.words H)
+         _ (if (>= N #heap.large)
+               (do (io.copy VM B A (shl N 3)) 0)
+               (vm.copy B A N))
+         _ (rewrite (state.base VM) Base B (value.first H) (value.count H))
+      (cases (= Given 0)
+               (do (when (or (primitives.is? X #type.vector) (primitives.is? X #type.bytes))
+                     (vm.store B 0 (bit-or H #value.vm-shared)))
+                   (usize.of 0))
+             (isolates.valid? X (isolates.tag VM #group.given))
+               (do (vm.store Given 0 (shr (vm.load A 2) 2))
+                   (vm.store Given 1 (bit-and (shr (vm.load A 3) 2) 4294967295))
+                   (vm.store B 1 (isolates.tag VM #group.receiver))
+                   (wrap+ Given 16))
+             true Given)))
 
 (define error {(ref sharing) --> usize}
   S ->
