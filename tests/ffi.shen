@@ -199,19 +199,21 @@
                 (freeze (= (shen-jit.pointer-address (a-thing)) (shen-jit.pointer-address (pointer-id (a-thing))))))
 (ffi-test.check "to a string" "a thing in C" (freeze (shen-jit.pointer->string (a-thing))))
 (ffi-test.check "to bytes" 116 (freeze (shen-jit.u8 (shen-jit.pointer->bytes (a-thing) 2 5) 0)))
-\\ A copy equals a buffer filled a byte at a time, whatever was in its memory before.
-(define ffi-test.copies
-  14 -> []
-  N -> (let Copy (shen-jit.pointer->bytes (a-thing) 0 N)
-         [(= Copy (ffi-test.by-byte Copy (shen-jit.bytes N) N)) | (ffi-test.copies (+ N 1))]))
+\\ The first N bytes of what a-thing points at, as tests/ffi_lib.c has them.
+(define ffi-test.thing-bytes
+  B 0 -> B
+  B N -> (do (shen-jit.u8! B (- N 1) (string->n (pos "a thing in Cc#0;and more" (- N 1))))
+             (ffi-test.thing-bytes B (- N 1))))
 
-(define ffi-test.by-byte
-  _ B 0 -> B
-  Copy B N -> (do (shen-jit.u8! B (- N 1) (shen-jit.u8 Copy (- N 1)))
-                  (ffi-test.by-byte Copy B (- N 1))))
+\\ The lengths up to N whose copy differs from those bytes.
+(define ffi-test.bad-copies
+  0 -> []
+  N -> (let Bad (ffi-test.bad-copies (- N 1))
+            Copy (shen-jit.pointer->bytes (a-thing) 0 N)
+         (if (= Copy (ffi-test.thing-bytes (shen-jit.bytes N) N)) Bad [N | Bad])))
 
-(ffi-test.check "copies of every length" [true true true true true true true true true true true true true true]
-                (freeze (ffi-test.copies 0)))
+(ffi-test.check "copies of every length" [] (freeze (ffi-test.bad-copies 21)))
+(ffi-test.check "a copy of nothing" 0 (freeze (shen-jit.bytes-length (shen-jit.pointer->bytes (a-thing) 0 0))))
 (ffi-test.check "bytes past a NUL" 13 (freeze (shen-jit.bytes-length (shen-jit.pointer->bytes (a-thing) 0 13))))
 (ffi-test.check "[] to a string" [error "shen-jit.pointer->string: [] is not a live pointer"]
                 (freeze (shen-jit.pointer->string [])))
@@ -407,12 +409,13 @@
                       _ (isolate.spawn-in Scope ffi-test.caller [(channel.give Gate) Out])
                    [Open | (ffi-test.gates Scope (- N 1) Out)]))
 
+\\ In has room for every reply, so it is read once the scope has ended. If an isolate fails, the scope
+\\ raises its error, where a wait for its reply would never end.
 (define ffi-test.together
   N -> (let In (channel.new N)
             Out (channel.sender In)
-         (isolate.scope (/. Scope (let Gates (ffi-test.gates Scope N Out)
-                                       _ (map (/. Open (channel.send Open go)) Gates)
-                                    (map (/. Open (channel.receive In)) Gates))))))
+            Sent (isolate.scope (/. Scope (map (/. Open (channel.send Open go)) (ffi-test.gates Scope N Out))))
+         (map (/. X (channel.receive In)) Sent)))
 
 (ffi-test.check "isolates that look a function up together" [[65 0] [65 0] [65 0] [65 0] [65 0] [65 0]]
                 (freeze (ffi-test.together 6)))
