@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file. The format is b
   vectors in them, often by half or more.
 - `=` takes about a tenth to a quarter less time on lists, strings, vectors and floats, and the code compiled for it
   is smaller.
+- `shen-jit.bytes->string` of 256 bytes to 4 KB takes a tenth to two fifths less time.
 - `read-byte` from a file takes a tenth of the time or less, as compiled code takes the byte from a buffer itself.
 - `write-byte` to a file takes less than half the time on macOS, as it no longer locks the file. A program that
   embeds Shen must not call `fflush(NULL)` or `exit` from another thread while Shen code runs.
@@ -22,7 +23,8 @@ All notable changes to this project are documented in this file. The format is b
   `shen-jit.float` and `shen-jit.rotate32` take a fifth of the time or less, as they no longer call the runtime.
 - `integer?` of a value that is not an integer and `shen-jit.truncate` of a float take about half as long, and
   `shen-jit.word-op` a third or less.
-- Making a byte buffer takes about 10 to 35% less time.
+- Making a byte buffer takes about 10 to 35% less time, and one of 100 to 1,000 bytes on x86-64 another tenth to a
+  third less.
 - Catching an error takes less time. When the handler does not use the error, as in
   `(trap-error (hd X) (/. E default))`, one from `hd` or `tl` takes under a nanosecond, from 12 to 18, and one from
   `+`, `<`, `cn`, `pos` or `tlstr` about half as long. When the handler uses it, it takes a fifth to two fifths less.

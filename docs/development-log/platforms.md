@@ -2596,6 +2596,46 @@ M3 Max, `=` on vectors of 10 strings took 7.3 ns for each string in every worker
 the first, from 2.4. The reset now keeps the word, and they take 2.4 again. The
 results were right all along, so `publication.py` checks the word itself.
 
+## Larger copies and small buffers (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+A survey of 227 small cases against the C runtime left two gaps by size that
+little code could close. The baseline is `37de5fd1`.
+
+- **`bytes->string`** copied a piece of up to 255 bytes itself and left longer ones
+  to the general checks and allocator. The limit is now 8 KB, the largest object
+  that is not allocated as a large one.
+- **`fill-words` on x86-64**, which clears new buffers, used `rep stosq` from 16
+  words, and that instruction is slow to start. From 4 to 255 words it is now a loop
+  that stores 32 bytes a turn.
+
+ns a call, best of 7 in each of 5 or 6 alternating rounds:
+
+| | M3 before | M3 after | M3 C | Ryzen before | Ryzen after | Ryzen C |
+| --- | --- | --- | --- | --- | --- | --- |
+| `bytes->string`, 256 bytes | 22.9 | 14.7 | 10.1 | 29.7 | 18.4 | 14.7 |
+| `bytes->string`, 1,000 bytes | 29.6 | 24.4 | 24.7 | 61.5 | 49.8 | 49.9 |
+| `bytes->string`, 4 KB | 101.6 | 84.5 | 85.9 | 135.1 | 121.2 | 132.7 |
+| `bytes`, 64 bytes | 10.0 | 10.1 | 7.5 | 15.2 | 14.5 | 11.1 |
+| `bytes`, 256 bytes | 13.4 | 13.2 | 9.9 | 24.7 | 17.4 | 14.3 |
+| `bytes`, 1,000 bytes | 27.3 | 27.0 | 21.7 | 50.6 | 37.0 | 33.2 |
+| `bytes`, 2,000 bytes | 42.3 | 43.4 | 38.8 | 69.5 | 61.7 | 61.2 |
+
+Loading libraries takes the same time on both. What is left of these gaps is mostly
+the 2 to 5 ns that a call into the runtime costs, at any size.
+
+### Rejected: comparing long strings four words at a time (2026-12-29)
+
+`=` on strings and byte buffers compares one word a turn. A second loop in the shared
+stub, of four words a turn from 256 bytes on, took 1,000 equal bytes from 41 to 23 ns
+on the M3 Max and from 60 to 23 on the Ryzen. It cost shorter strings nothing: the
+stub masks the header to get the type, and a mask that keeps the bits of the size from
+256 up makes a long string fail the test for a short one. A test of the count before
+the loop had cost up to 0.2 ns on the Ryzen.
+
+It worked, and came out before it was pushed. `=` was already level with the C runtime
+on strings, long ones that are equal are rare, and it took some 30 lines in the most
+intricate function of the JIT and another mask in the ARM64 encoder.
+
 ## Storing an integer with `f32!` and `f64!` calls the runtime again (2026-12-29, Apple M3 Max)
 
 For a day compiled code converted the integer itself, out of line. That record

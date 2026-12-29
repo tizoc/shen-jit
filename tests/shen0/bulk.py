@@ -17,12 +17,25 @@ CHECK = """
          (< 2 (length W)) (= (at W 2) C)
          (< 3 (length W)) (= (at W 3) D)))
 
+\\\\ N words of 5 after the first, and 9 elsewhere.
+(define filled? {(slice usize) --> usize --> usize --> boolean}
+  W N I -> (if (< I (length W))
+               (and (= (at W I) (if (< (wrap- I 1) N) 5 9)) (filled? W N (wrap+ I 1)))
+               true))
+
+(define fills {(span usize) --> usize --> boolean}
+  W N -> (if (< N 300)
+             (and (= (fill-words W 0 302 9) 0) (= (fill-words W 1 N 5) 0)
+                  (filled? (read-only W) N 0) (fills W (wrap+ N 1)))
+             true))
+
 (define probe {(arena u8) --> i32}
   A ->
     (let L (arena-record A log 111)
          W (arena-words A 4 112)
          E (arena-words A 0 113)
          B (arena-words A 11 114)
+         Long (arena-words A 302 115)
          R (read-only W)
          Max (usize.of-halves 4294967295 4294967295)
          High (usize.of-halves 2147483648 42)
@@ -60,6 +73,7 @@ CHECK = """
                            (= (copy-words (read-only B) 1 B 0 9) 0)
                            (< 4 (length B)) (= (at B 4) 7) (< 5 (length B)) (= (at B 5) High)
                            (< 8 (length B)) (= (at B 8) High) (< 10 (length B)) (= (at B 10) High))) 6
+             (= false (fills Long 0)) 7
              true 42)))
 """
 
@@ -69,7 +83,7 @@ def run():
     mac = system == "macos"
     args = ("compile.shen", "--smt", NATIVE)
     signature = "{i32 --> i32} N" if mac else "{i32 --> usize --> i32} N _"
-    main = f"(define main {signature} -> (arena.with (usize.of 192) (fn probe)))"
+    main = f"(define main {signature} -> (arena.with (usize.of 4096) (fn probe)))"
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         src, dest = root / "bulk.shen", root / "image"

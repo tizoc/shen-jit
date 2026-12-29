@@ -408,9 +408,22 @@
         (instruction C branch-le 2 (x-two 117 240))         \\ jne word
         (x-self32 C 49 0))         \\ xorl %eax,%eax
   C sys.fill-words ->
-    (do (instruction C branch-le 4 (x-four 72 131 250 16))  \\ cmpq $16,%rdx
-        (instruction C branch-le 2 (x-two 114 11))          \\ jb shortfill
-        (instruction C branch-le 3 (x-three 72 137 209))    \\ movq %rdx,%rcx
+    (do (instruction C branch-le 4 (x-four 72 131 250 4))   \\ cmpq $4,%rdx
+        (instruction C branch-le 2 (x-two 114 58))          \\ jb shortfill
+        (instruction C branch-le 3 (x-three 72 129 250))    \\ cmpq $256,%rdx
+        (instruction C branch-le 4 256)
+        (instruction C branch-le 2 (x-two 115 38))          \\ jae longfill
+        (instruction C branch-le 5 (x-five 102 72 15 110 198))  \\ movq %rsi,%xmm0
+        (instruction C branch-le 4 (x-four 102 15 108 192)) \\ punpcklqdq %xmm0,%xmm0
+        (instruction C branch-le 4 (x-four 72 131 234 4))   \\ subq $4,%rdx
+        (instruction C branch-le 4 (x-four 243 15 127 7))   \\ movdqu %xmm0,(%rdi)
+        (instruction C branch-le 5 (x-five 243 15 127 71 16))   \\ movdqu %xmm0,16(%rdi)
+        (instruction C branch-le 4 (x-four 72 131 199 32))  \\ addq $32,%rdi
+        (instruction C branch-le 4 (x-four 72 131 234 4))   \\ subq $4,%rdx
+        (instruction C branch-le 2 (x-two 115 237))         \\ jae fill
+        (instruction C branch-le 4 (x-four 72 131 194 4))   \\ addq $4,%rdx
+        (instruction C branch-le 2 (x-two 235 11))          \\ jmp shortfill
+        (instruction C branch-le 3 (x-three 72 137 209))    \\ longfill: movq %rdx,%rcx
         (instruction C branch-le 3 (x-three 72 137 240))    \\ movq %rsi,%rax
         (instruction C branch-le 3 (x-three 243 72 171))    \\ rep stosq
         (instruction C branch-le 2 (x-two 235 14))          \\ jmp filled

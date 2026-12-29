@@ -993,6 +993,10 @@ has them."
 (value 0 (t.reused 2040))
 (value 0 (t.reused 2041))
 (value 0 (t.reused 300000))
+"The same for every number of words up to 70 and around 256, as short, middling and long buffers are cleared in three ways."
+(value t.reuses (defun t.reuses (I N) (if (> I N) true (if (= (t.reused (* 8 I)) 0) (t.reuses (+ I 1) N) I))))
+(value true (t.reuses 0 70))
+(value true (t.reuses 250 258))
 "Indices, at the ends of each width."
 (value 0 (t.u8 (shen-jit.bytes 1) 0))
 (error "bytes: " (t.u8 (shen-jit.bytes 1) 1))
@@ -1046,7 +1050,7 @@ has them."
 (error "shen-jit.bytes->string: " (shen-jit.bytes->string (shen-jit.string->bytes "abc") 2 2))
 (error "shen-jit.bytes->string: " (shen-jit.bytes->string (shen-jit.string->bytes "abc") -1 1))
 (value "b" (shen-jit.bytes->string "abc" 1 1))
-"Every short piece of a string and of bytes, then those around the longest that is copied in place."
+"Every short piece of a string and of bytes, then those around 256 bytes and around the longest that is copied in place."
 (value t.piece (defun t.piece (S I N) (if (= N 0) "" (cn (pos S I) (t.piece S (+ I 1) (- N 1))))))
 (value t.pieces (defun t.pieces (S From I N) (if (= I 20) true (if (> (+ I N) 20) (t.pieces S From (+ I 1) 0) (if (= (shen-jit.bytes->string From I N) (t.piece S I N)) (t.pieces S From I (+ N 1)) (cons I (cons N ())))))))
 (value true (t.pieces "abcdefghijklmnopqrst" "abcdefghijklmnopqrst" 0 0))
@@ -1054,6 +1058,7 @@ has them."
 (value t.long-piece (defun t.long-piece (S N) (= (shen-jit.string->bytes (shen-jit.bytes->string S 5 N)) (shen-jit.copy-bytes (shen-jit.bytes N) 0 S 5 N))))
 (value t.twice (defun t.twice (S N) (if (= N 0) S (t.twice (cn S S) (- N 1)))))
 (value (true true true true) (let S (t.twice "0123456789abcdefg" 4) (cons (t.long-piece S 254) (cons (t.long-piece S 255) (cons (t.long-piece S 256) (cons (t.long-piece S 257) ()))))))
+(value (true true true true) (let S (t.twice "0123456789abcdefg" 9) (cons (t.long-piece S 8184) (cons (t.long-piece S 8191) (cons (t.long-piece S 8192) (cons (t.long-piece S 8193) ()))))))
 (error "shen-jit.bytes->string: " (shen-jit.bytes->string "abcdefgh" 7 2))
 (error "shen-jit.bytes->string: " (shen-jit.bytes->string "abcdefgh" 9 1))
 (error "shen-jit.bytes->string: " (shen-jit.bytes->string "abcdefgh" 0 -1))
@@ -1077,6 +1082,13 @@ has them."
 (value 4 (shen-jit.bytes-length (t.cb-w (shen-jit.bytes 4) "abcd" 0)))
 (value t.copies (defun t.copies (B S) (do (shen-jit.copy-bytes B 0 S 0 1) (do (shen-jit.copy-bytes B 1 S 1 1) (do (shen-jit.copy-bytes B 2 S 2 1) (do (shen-jit.copy-bytes B 3 S 3 1) (do (shen-jit.copy-bytes B 4 S 4 1) (do (shen-jit.copy-bytes B 5 S 5 1) (do (shen-jit.copy-bytes B 6 S 6 1) (do (shen-jit.copy-bytes B 7 S 7 1) (do (shen-jit.copy-bytes B 8 S 8 1) (do (shen-jit.copy-bytes B 9 S 9 1) (do (shen-jit.copy-bytes B 10 S 10 1) (do (shen-jit.copy-bytes B 11 S 11 1) B))))))))))))))
 (value "abcdefghijkl" (shen-jit.bytes->string (t.copies (shen-jit.bytes 12) "abcdefghijkl") 0 12))
+"= finds one byte that differs, at each place, and none once it is put back."
+(value t.differs (defun t.differs (A B I) (if (= I (t.len B)) (= A B) (let X (t.u8 B I) (do (t.u8! B I (- 255 X)) (if (= A B) I (do (t.u8! B I X) (if (= A B) (t.differs A B (+ I 1)) (- -1 I)))))))))
+(value t.lengths (defun t.lengths (N M) (if (> N M) true (if (= (t.differs (shen-jit.bytes N) (shen-jit.bytes N) 0) true) (t.lengths (+ N 1) M) N))))
+(value true (t.lengths 0 40))
+(value true (t.lengths 247 297))
+(value t.string-differs (defun t.string-differs (A B I) (let X (t.u8 B I) (do (t.u8! B I 65) (let S (shen-jit.bytes->string B 0 (t.len B)) (do (t.u8! B I X) (= A S)))))))
+(value (false false false false true) (let B (shen-jit.bytes 300) (let A (shen-jit.bytes->string (shen-jit.bytes 300) 0 300) (cons (t.string-differs A B 0) (cons (t.string-differs A B 255) (cons (t.string-differs A B 256) (cons (t.string-differs A B 299) (cons (= A (shen-jit.bytes->string B 0 300)) ()))))))))
 "= compares contents, as for strings, and hash agrees."
 (value true (= (shen-jit.string->bytes "abc") (shen-jit.string->bytes "abc")))
 (value false (= (shen-jit.string->bytes "abc") (shen-jit.string->bytes "abd")))

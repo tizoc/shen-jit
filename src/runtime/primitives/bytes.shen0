@@ -49,8 +49,8 @@
 \\ The reader takes each name from its source, so copy a short piece of
 \\ a string or byte object without a call or a collection. The last word
 \\ ends where the piece does: reading it goes no further back than the
-\\ header. Leave long pieces, native memory, a full heap and errors to
-\\ byte-data.
+\\ header. Leave pieces above 8 KB, native memory, a full heap and
+\\ errors to byte-data.
 (define piece {(handle state) --> value --> value --> value --> value}
   VM A B C ->
     (let P (wrap- A #tag.object)
@@ -62,7 +62,7 @@
          Rest (bit-and N 7)
       (if (and (or (= T #type.string) (= T #type.bytes)) (value.fix? (bit-or B C))
                (<= I (value.size H)) (<= N (wrap- (value.size H) I))
-               (<= (wrap- N 1) 254) (heap.room? VM (wrap+ Whole 2)))
+               (<= (wrap- N 1) 8191) (heap.room? VM (wrap+ Whole 2)))
           (let To (state.hp VM)
                From (wrap+ P 8 I)
             (do (vm.store To 0 (value.header #type.string N))
