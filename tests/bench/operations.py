@@ -8,8 +8,9 @@ values (what the JIT compiles inline), primitives and typed (loops of a typed
 program); and process, which starts and saves executables and gives ms. A row
 is the best of the rounds, whose order alternates between the builds, with the
 ratio of each build to the first. A row whose results differ says so, and the
-exit status is then 1. --pin keeps every group but isolates on one processor,
-on Linux.
+exit status is then 1. A build that prints no rows of a group, or other rows
+than the first run did, stops everything. --pin keeps every group but isolates
+on one processor, on Linux.
 
 They find what one operation costs, so that a loss shows where a program would
 hide it. They do not say how much a program gains: make bench,
@@ -42,6 +43,18 @@ def rows(out):
             yield f[1], float(f[2]), f[3]
 
 
+def matching(binary, group, found, names):
+    """The rows of one run. They must be those of the group's first run, which NAMES holds."""
+    found = list(found)
+    got = sorted({name for name, _, _ in found})
+    wanted = names.setdefault(group, got)
+    if not got:
+        sys.exit(f'{binary}: {group} printed no rows')
+    if got != wanted:
+        sys.exit(f'{binary}: {group} printed other rows than its first run: {got}, not {wanted}')
+    return found
+
+
 def shen(binary, files):
     command = [binary, 'eval']
     for f in files:
@@ -68,7 +81,7 @@ def main():
     p.add_argument('binaries', nargs='+', metavar='BINARY')
     a = p.parse_args()
     binaries = [os.path.abspath(b) for b in a.binaries]
-    best, results, order, differ = {}, {}, [], False
+    best, results, order, names, differ = {}, {}, [], {}, False
     with tempfile.TemporaryDirectory(prefix='shen-jit-operations-') as work:
         works = [Path(work) / str(i) for i in range(len(binaries))]
         for i, b in enumerate(binaries):
@@ -83,7 +96,7 @@ def main():
                         found = process(binaries[i], works[i], pin)
                     else:
                         found = rows(run([works[i] / 'typed'] if group == 'typed' else shen(binaries[i], GROUPS[group]), pin))
-                    for name, t, result in found:
+                    for name, t, result in matching(binaries[i], group, found, names):
                         key = group, name
                         if key not in best:
                             best[key] = [float('inf')] * len(binaries)

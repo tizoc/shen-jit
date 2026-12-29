@@ -121,6 +121,7 @@ Run what the change can break. CI selects checks as described below.
 | `git` (`lib/git/`) or `example-apps/shen-git` | `make test-shen-git`, `make test-fs` when `lib/fs.*` changes, and `make test-prop` when `lib/git/diff.shen` does |
 | An application in `example-apps/` | `test-http` for `sqlite-http`, `test-datalog` for `depends` and `source-deps`, `test-tree-sitter` for `source-facts`, `test-fault-proxy` for `fault-proxy` |
 | `tools/change-map*`, `tools/change-history.*`, `tools/check-roots.shen` | `make test-change-map` (about 6 s), and `make check-roots` with `sh tools/check-roots.sh build/shen-jit fixture` for `check-roots` |
+| `tests/bench/operations.py` | `python3 tests/bench/test_operations.py` |
 | `tests/bench/history.py`, `tools/perf_history.py`, `perf-history/` | `python3 tests/bench/test_history.py` and `make check-docs`, which fails if the data does not render; `make guide` if the page's layout changed |
 | A test, `Makefile`, `tools/` or CI | What the edit touches |
 | Documentation only | `make check-docs`; `make guide` if a rendered page's layout changed, and the examples you changed |
