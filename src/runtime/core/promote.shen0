@@ -11,16 +11,21 @@
 
 \\ Each entry holds a source and its copy, in discovery order. Buckets
 \\ point into this queue, so growing the index never moves an entry.
-(define bucket {usize --> usize --> value --> usize --> usize}
-  Table Mask X Hash ->
+\\ Neighbours in memory are neighbours in the index. Where two runs meet,
+\\ each goes on by the stride of its 64 KB of addresses. By one, runs with
+\\ gaps between them pile up, and a lookup walks over all of them.
+(define bucket {usize --> usize --> value --> usize --> usize --> usize}
+  Table Mask X Hash Stride ->
     (let Slot (wrap+ Table (shl (bit-and Mask Hash) 3))
          Entry (vm.load Slot 0)
       (if (or (= Entry 0) (= X (vm.load Entry 0)))
-          Slot (bucket Table Mask X (wrap+ Hash 1)))))
+          Slot (bucket Table Mask X (wrap+ Hash Stride) Stride))))
 
 (define locate {(handle state) --> value --> usize}
-  VM X -> (bucket (storage.base VM #space.share) (wrap- (storage.used VM #space.share) 1)
-                  X (bit-xor (shr X 3) (shr X 16))))
+  VM X -> (let Region (shr X 16)
+               Mixed (wrap* Region (usize.of-halves (hex "9E3779B9") (hex "7F4A7C15")))
+            (bucket (storage.base VM #space.share) (wrap- (storage.used VM #space.share) 1)
+                    X (bit-xor (shr X 3) Region) (bit-or (shr Mixed 32) 1))))
 
 (define index {(handle state) --> usize --> usize --> i32}
   _ End End -> 0

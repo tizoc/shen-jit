@@ -1108,3 +1108,29 @@ monitor, so `parallel.map` failed with "channel closed" and no cause.
 Print the line again. Retrying with a smaller heap was tried and left
 out: one isolate then started at 8 GB, but of eight at once still only
 one did, as the first takes most of what is left.
+
+## A stride for each run in the address index (2026-12-29)
+
+Copying a message out looks each object up by its address. The Shen/0 runtime's index puts
+neighbours in memory side by side, `(x >> 3) xor (x >> 16)`, and went on by one from a taken
+slot. A message that lies in many runs, as rows made with other work in between do, then
+piled up: runs that share slots push each other along, and each lookup walks over them all.
+The C runtime multiplied the address, so it had no such case.
+
+Now a lookup goes on by an odd stride, a mix of the address's 64 KB region, so a run that
+meets another steps clear of it as a whole. In ms, before and after, best of 9 and of 3:
+
+| Message | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| 100 rows of 1,000 numbers, gaps to 512 KB | 10.8, 5.0 | 10.8, 6.7 |
+| 1,000 rows of 1,000, gaps to 64 KB | 95, 54 | 134, 81 |
+| 1,000 rows of 1,000, gaps to 256 KB | 197, 55 | 230, 80 |
+| 300 rows of 3,000, gaps to 1 MB | 46.9, 48.5 | 67.0, 69.5 |
+| One list of 1,000,000 | 48.3, 50.6 | 73.2, 75.0 |
+| 20,000 records of two strings and a float | 7.2, 7.5 | 9.3, 10.3 |
+
+So a message in one run pays 2 to 5% for it, and records up to 11%. **Rejected:** C's
+multiplication, which scatters neighbours too: one list of 1,000,000 took 1.16 times as long
+on the M3 Max and 1.34 on the Ryzen VM, for the same gain on scattered rows. Multiplying only
+the address of each 64, 128, 512 or 4,096 bytes was worse than either, up to 5 times as long
+for a list of 1,000. Working the stride out only after a collision made no clear difference.

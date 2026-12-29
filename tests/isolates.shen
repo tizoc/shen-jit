@@ -63,6 +63,22 @@
 (define pt.cycle
   [V Out] -> (channel.send Out (shen-jit.same? V (<-address V 1))))
 
+\\ Rows of 200 numbers with garbage of several sizes between one and the next, so that they lie in
+\\ separate runs of memory. Each ends in the same list.
+(define pt.scattered
+  0 _ _ -> []
+  N X End -> (let _ (absvector (+ 1 (shen-jit.bit-and (shen-jit.shift-right X 8) 4095)))
+                  Row (pt.numbers 200 End)
+               [Row | (pt.scattered (- N 1) (shen-jit.bit-and (+ (* X 1103515245) 12345) 1073741823) End)]))
+
+(define pt.numbers
+  0 End -> End
+  N End -> [N | (pt.numbers (- N 1) End)])
+
+(define pt.same-end?
+  [] _ -> true
+  [Row | Rows] End -> (and (shen-jit.same? (pt.drop-prefix 200 Row) End) (pt.same-end? Rows End)))
+
 (define pt.symbols
   [S Out] -> (channel.send Out [S (shen-jit.same? S (intern (str S))) (intern "pt-made-in-a-isolate")]))
 
@@ -323,6 +339,11 @@
   (pt.ask pt.reply [a "text" 1.5 -7 [nested (@p 1 2)] true []]))
 
 (pt.check "sharing is kept" [true [[1 2] [1 2]]] (let L [1 2] (pt.ask pt.shared [L L])))
+
+(pt.check "rows scattered in memory keep their elements and their shared end" [true true]
+  (let X (pt.scattered 40 1 [the end])
+       Msg (pt.ask pt.reply X)
+    [(= X Msg) (pt.same-end? Msg (pt.drop-prefix 200 (hd Msg)))]))
 
 (pt.check "a cycle is kept" true (let V (absvector 2) (do (address-> V 0 cycle) (address-> V 1 V) (pt.ask pt.cycle V))))
 
