@@ -53,7 +53,7 @@
   [bytes N C] -> (shen-jit.string->bytes (eq.string N (n->string (+ 65 C)) ""))
   [symbol N] -> (intern (cn "eq.s" (str N)))
   [large N] -> (+ 9007199254740992 N)
-  [large-float N] -> (* 1.0 (+ 9007199254740992 (* 2 N)))
+  [large-float N] -> (shen-jit.float (+ 9007199254740992 (* 2 N)))
   [nil] -> []
   [boolean N] -> (= N 0)
   [function] -> (fn hd)
