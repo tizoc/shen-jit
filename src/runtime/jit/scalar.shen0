@@ -362,11 +362,9 @@
                Done (emit.branch E)
                _ (lower.here E Other)
                _ (emit.and-bits E #r.r1 #r.r0 7)
-               _ (emit.imm E #r.r2 #tag.object)
-               Miss (emit.ne E #r.r1 #r.r2)
+               Miss (emit.ne-imm E #r.r1 #tag.object)
                _ (emit.load E #r.r1 #r.r0 (wrap- 0 #tag.object))
-               _ (emit.imm E #r.r2 (value.header #type.float 0))
-               Wrong (emit.ne E #r.r1 #r.r2)
+               Wrong (emit.ne-imm E #r.r1 (value.header #type.float 0))
             (do (fetch E D #r.r0 (wrap- 8 #tag.object))
                 (decode.queue E #slow.raise #runtime.helper.not-number Miss Wrong 0 0 0)
                 (lower.here E Done)))
@@ -376,8 +374,7 @@
 (define float-box {(handle build) --> usize --> usize --> usize}
   E D F ->
     (do (allocate.bump E (usize.of #value.float.words))
-        (emit.imm E #r.r1 (value.header #type.float 0))
-        (emit.store E #r.r0 0 #r.r1)
+        (encoder.op E #machine.store-imm #r.r0 0 (value.header #type.float 0))
         (put E #r.r0 8 F)
         (emit.offset E #r.r0 #r.r0 #tag.object)
         (lower.store E D #r.r0)))
@@ -402,6 +399,28 @@
       #op.word-unless-ugt -> (encoder.op E #machine.ge R L 0)
       #op.word-unless-ule -> (emit.gt E L R)
       _ -> (emit.gt E R L)))
+
+\\ The test with its operands exchanged.
+(define mirrored {usize --> usize}
+  Op -> (cases (= Op #op.word-unless-eq) Op
+               (< Op #op.word-unless-eq) (wrap+ #op.word-unless-lt (bit-xor (wrap- Op #op.word-unless-lt) 1))
+               true (wrap+ #op.word-unless-ult (bit-xor (wrap- Op #op.word-unless-ult) 1))))
+
+\\ Jump unless the test holds. A constant is an immediate, less one for
+\\ an unsigned < or >=, which leaves out 0.
+(define test {(handle build) --> usize --> usize --> usize --> usize}
+  E Op A B ->
+    (let L (source E #r.r0 A)
+         K (if (>= B #words) (immediate E B) 0)
+      (cases (or (< B #words)
+                 (and (= K 0) (or (= Op #op.word-unless-ult) (= Op #op.word-unless-uge))))
+               (compare E Op L (source E #r.r1 B))
+             (< Op #op.word-unless-eq)
+               (encoder.op E (wrap+ #machine.sge-imm (wrap- Op #op.word-unless-lt)) L K 0)
+             (= Op #op.word-unless-eq) (emit.ne-imm E L K)
+             (= Op #op.word-unless-ult) (emit.gt-imm E L (wrap- K 1))
+             (= Op #op.word-unless-ule) (emit.gt-imm E L K)
+             true (encoder.op E #machine.le-imm L (if (= Op #op.word-unless-uge) (wrap- K 1) K) 0))))
 
 (define word-op {usize --> usize}
   #op.word-add -> #machine.add
@@ -431,6 +450,7 @@
       (do (cases (and (>= B #words) (or (= Op #op.word-add) (= Op #op.word-sub)))
                    (let N (immediate E B)
                      (emit.offset E Out L (if (= Op #op.word-add) N (wrap- 0 N))))
+                 (and (>= B #words) (= Op #op.word-and)) (emit.and-bits E Out L (immediate E B))
                  Shift
                    (let N (immediate E B)
                         Count (bit-and (if (= Op #op.word-rotl) (wrap- 0 N) N) 63)
@@ -764,7 +784,7 @@
 
 \\ Guard unaligned loads and stores at their actual width. Guard both
 \\ the base and index before forming an address. In the byte form, test
-\\ I <= length before I + width to exclude a wrapping end.
+\\ I < length before I + width - 1 to exclude a wrapping end.
 (define base {(handle build) --> usize --> boolean --> usize}
   E Base Store ->
     (let Pointer (if Store (emit.eq-imm E #r.r2 (value.header #type.pointer 0))
@@ -782,10 +802,12 @@
 
 (define fit {(handle build) --> usize --> usize --> usize}
   E Op B ->
-    (do (word E #r.r3 B)
-        (if (= Op #op.fix-store-s32) (emit.offset E #r.r3 #r.r3 2147483648) (usize.of 0))
-        (emit.gt-imm E #r.r3 (cases (= Op #op.fix-store8) 255
-                                    (= Op #op.fix-store16) 65535 true 4294967295))))
+    (let R (source E #r.r3 B)
+         Signed (= Op #op.fix-store-s32)
+      (do (if Signed (emit.offset E #r.r3 R 2147483648) (usize.of 0))
+          (emit.gt-imm E (if Signed (usize.of #r.r3) R)
+                       (cases (= Op #op.fix-store8) 255
+                              (= Op #op.fix-store16) 65535 true 4294967295)))))
 
 (define fast-access {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize}
   E P Op D A B ->
@@ -807,10 +829,12 @@
          Bounds (if Scaled
                     (do (emit.shift-right E #r.r2 #r.r2 3)
                         (encoder.op E #machine.ge #r.r1 #r.r2 0))
-                    (emit.gt E #r.r1 #r.r2))
-         End (if Scaled
-                 (do (emit.shift-left E #r.r1 #r.r1 3) (usize.of 0))
-                 (do (emit.offset E #r.r3 #r.r1 (width Op)) (emit.gt E #r.r3 #r.r2)))
+                    (encoder.op E #machine.ge #r.r1 #r.r2 0))
+         Extra (wrap- (width Op) 1)
+         End (cases Scaled (do (emit.shift-left E #r.r1 #r.r1 3) (usize.of 0))
+                    (= Extra 0) 0
+                    true (do (emit.offset E #r.r3 #r.r1 Extra)
+                             (encoder.op E #machine.ge #r.r3 #r.r2 0)))
          _ (emit.add E #r.r0 #r.r0 #r.r1)
          _ (transfer E Op D B Store #r.r0 (wrap- (usize.of 8) #tag.object))
       (decode.queue E #slow.memory P Other Type Bounds End Invalid)))
@@ -839,20 +863,19 @@
            true (do (encoder.op E (move Op) #r.r1 Base At)
                     (result E D #r.r1))))
 
-\\ The displacement for an index. ARM64 adds the register as it
-\\ accesses memory. Elsewhere the base is a scratch register.
-(define at {(handle build) --> usize --> usize --> boolean --> usize}
-  E Base Index Scaled ->
-    (if (= (usize.of #outgoing.sysv) 1)
-        (do (if Scaled (emit.shift-left E #r.r1 Index 3) (usize.of 0))
-            (emit.add E Base Base (if Scaled (usize.of #r.r1) Index))
-            0)
-        (wrap+ 4294967296 (bit-and Index 31) (if Scaled 32 0))))
+\\ The displacement for an index register, which the access adds.
+(define at {usize --> boolean --> usize}
+  Index Scaled -> (wrap+ 4294967296 (bit-and Index 31) (if Scaled 32 0)))
 
 (define saved {(handle build) --> usize --> usize --> usize}
   E J R -> (let Reg (bound-reg E J)
              (if (> Reg 0) Reg
                  (do (encoder.op E #machine.local-read R (limit-at J) 0) R))))
+
+(define beyond {(handle build) --> usize --> usize --> usize}
+  E R J -> (let Reg (bound-reg E J)
+             (if (> Reg 0) (encoder.op E #machine.ge R Reg 0)
+                 (encoder.op E #machine.ge-local R (limit-at J) 0))))
 
 \\ The first comparison proves the offset is below the byte length.
 \\ A wider access can then add the width difference without wrapping.
@@ -860,27 +883,26 @@
   E I Units R Bound ->
     (let Extra (wrap- Units (bit-and (vm.load (build.modes-address E) I) #limit.mask))
       (if (= Extra 0) 0
-          (do (emit.offset E #r.r3 R Extra)
-              (encoder.op E #machine.ge #r.r3 Bound 0)))))
+          (do (emit.offset E #r.r3 R Extra) (beyond E #r.r3 Bound)))))
 
 (define cached {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize --> usize}
   E P Op D A B I ->
     (let Store (store? Op)
          R (source E #r.r1 (if Store A B))
          J (wrap* I 3)
-         Bound (saved E (if Store (wrap+ J 2) J) #r.r2)
-         Slow (encoder.op E #machine.ge R Bound 0)
+         Bound (if Store (wrap+ J 2) J)
+         Slow (beyond E R Bound)
          Scaled (scaled? Op)
          Mode (bit-and (vm.load (build.modes-address E) I) #limit.mask)
          \\ An element below a limit in bytes: its offset cannot wrap now.
          Mixed (and Scaled (> Mode #limit.index))
          _ (if Mixed (emit.shift-left E #r.r1 R 3) (usize.of 0))
          Wide (if Mixed (do (emit.offset E #r.r3 #r.r1 (wrap- #limit.element Mode))
-                            (encoder.op E #machine.ge #r.r3 Bound 0))
+                            (beyond E #r.r3 Bound))
                   (wider E I (units Op) R Bound))
          Big (if (checked-store? Op) (fit E Op B) (usize.of 0))
          Base (saved E (wrap+ J 1) #r.r0)
-         _ (transfer E Op D B Store Base (at E Base (if Mixed (usize.of #r.r1) R) (and Scaled (not Mixed))))
+         _ (transfer E Op D B Store Base (at (if Mixed (usize.of #r.r1) R) (and Scaled (not Mixed))))
       (decode.queue E #slow.memory P Slow Wide Big 0 0)))
 
 (define find {(handle build) --> usize --> usize --> usize}
@@ -1044,12 +1066,8 @@
                (let Test (wrap+ #machine.f-not-lt (wrap- Op #op.float-unless-lt))
                  (decode.fix E (encoder.op E Test (float E D) (float E A) 0) B))
              (and (>= Op #op.word-unless-lt) (<= Op #op.word-unless-uge))
-               (let L (source E #r.r0 D)
-                    Test (if (and (>= A #words) (<= Op #op.word-unless-ge))
-                             (let Cond (wrap+ #machine.sge-imm (wrap- Op #op.word-unless-lt))
-                               (encoder.op E Cond L (immediate E A) 0))
-                             (compare E Op L (source E #r.r1 A)))
-                 (decode.fix E Test B))
+               (decode.fix E (if (and (>= D #words) (< A #words)) (test E (mirrored Op) A D)
+                                 (test E Op D A)) B)
              true (> (value E P Op D A B) 0))))
 
 (define value {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize}
@@ -1195,11 +1213,11 @@
          Fraction (encoder.op E #machine.bits-set #r.r1 3 0)
          _ (emit.shift-right E #r.r1 #r.r1 2)
          J (wrap* I 3)
-         Bound (saved E (if Write (wrap+ J 2) J) #r.r2)
-         Outside (encoder.op E #machine.ge #r.r1 Bound 0)
+         Bound (if Write (wrap+ J 2) J)
+         Outside (beyond E #r.r1 Bound)
          Wide (wider E I (wrap+ #limit.offset (binary.width Id)) #r.r1 Bound)
          Base (saved E (wrap+ J 1) #r.r0)
-         At (at E Base #r.r1 false)
+         At (at #r.r1 false)
       (if Write (write-field E P Id Base At Fraction Outside Wide)
           (finish E P Fraction Outside (read-field E Id Base At) Wide 0))))
 

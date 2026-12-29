@@ -793,6 +793,46 @@
 (native-test.check "unsigned, -1 is the largest" [no yes no yes] (freeze (native-test.word-unsigned -1 2)))
 (native-test.check "unsigned, equal" [no no yes yes] (freeze (native-test.word-unsigned 2 2)))
 
+\\ Each comparison with a constant on either side, which is an immediate, says what it says of two
+\\ registers, at the edges of both orders. So does an and with one.
+(define native-test.edges
+  -> [0 1 2 -1 -2 127 128 4095 4096 2147483647 2147483648 -2147483648 -2147483649 4294967295
+      2305843009213693951 (- -2305843009213693951 1)])
+(define native-test.against
+  Expression -> (do (eval [define-native native-test.with-constant [(protect A)] [word (protect X) (protect A)]
+                            [jump-unless-word Expression no] [return yes] [label no] [return no]])
+                    (map (/. X (native-test.with-constant X)) (native-test.edges))))
+(define native-test.constant-differs
+  [Op F] -> (mapcan (/. K (let Right (map (/. X (F X K)) (native-test.edges))
+                               Left (map (/. X (F K X)) (native-test.edges))
+                            (if (and (= Right (native-test.against [Op (protect X) K]))
+                                     (= Left (native-test.against [Op K (protect X)])))
+                                [] [[Op K]])))
+                    (native-test.edges)))
+(native-test.check "comparisons with a constant" []
+  (freeze (mapcan (fn native-test.constant-differs)
+            [[< (fn native-test.word-lt)] [> (fn native-test.word-gt)] [<= (fn native-test.word-le)]
+             [>= (fn native-test.word-ge)] [= (fn native-test.word-eq)] [u< (fn native-test.word-ult)]
+             [u> (fn native-test.word-ugt)] [u<= (fn native-test.word-ule)] [u>= (fn native-test.word-uge)]])))
+(define-native native-test.word-both (A B) (word X A) (word Y B) (word X (bit-and X Y)) (return-word X))
+(define native-test.and-differs
+  K -> (do (eval [define-native native-test.and-constant [(protect A)] [word (protect X) (protect A)]
+                   [word (protect Y) [bit-and (protect X) K]] [return-word (protect Y)]])
+           (if (= (map (/. X (native-test.and-constant X)) (native-test.edges))
+                  (map (/. X (native-test.word-both X K)) (native-test.edges)))
+               [] [K])))
+(native-test.check "an and with a constant" [] (freeze (mapcan (fn native-test.and-differs) (native-test.edges))))
+
+\\ An operation whose result replaces its second operand.
+(define-native native-test.float-second (A0 B0)
+  (float A A0) (float B B0) (float C B0) (float D B0) (float E B0)
+  (float B (+ A B)) (float C (- A C)) (float D (* A D)) (float E (/ A E))
+  (float B (* B 1000)) (float C (* C 100)) (float D (* D 10))
+  (float A (+ B C)) (float A (+ A D)) (float A (+ A E))
+  (return-float A))
+(native-test.check "into the second operand" (+ (* 1000 8.0) (* 100 4.0) (* 10 12.0) 3.0)
+  (freeze (native-test.float-second 6.0 2.0)))
+
 \\ A constant on either side, and in a loop, whose register keeps its value round it.
 (define-native native-test.word-loop (N Start)
   (word Acc Start)

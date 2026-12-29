@@ -54,6 +54,37 @@ is the commit before the one described.
   A view that the loop writes to is still checked each round, in all
   three.
 
+- **Fewer x86-64 instructions for the same work.** The Ryzen takes in six
+  operations a cycle, so in loops of 13 to 20 instructions each one
+  counts. The limit was loaded and then compared, where a comparison can
+  read memory. The index was added to the address, where an access can
+  add it. A sum of two registers into a third took a move and an add,
+  where `lea` does it. Comparisons without a sign, and an `and`, loaded
+  their constant first.
+
+  | Ryzen | Before | After | C |
+  | --- | --- | --- | --- |
+  | Fill bytes | 0.49 | 0.43 | 0.43 |
+  | Copy bytes | 0.71 | 0.64 | 0.62 |
+  | Sum bytes | 0.65 | 0.54 | 0.51 |
+  | Sum a view | 0.69 | 0.65 | 0.66 |
+  | Rotate a word | 0.65 | 0.54 | 0.54 |
+  | Mask a word | 0.65 | 0.43 | 0.43 |
+  | popcount | 1.87 | 1.72 | 1.72 |
+
+  An immediate mask alone had been tried and taken back, as it gave
+  nothing. That loop had 14 operations and needed 12 to go from three
+  cycles to two. The M3 Max gains 5% there and nothing elsewhere.
+- The typed programs of `make bench-numeric` gain from this on the Ryzen:
+  nbody 3.82 to 3.02 ms, heat 83.1 to 74.2, matmul 48.9 to 45.7 and the
+  path tracer 632 to 610. **One loses:** spectral written by hand goes
+  from 30.1 to 33.5. Its inner loop has the same instructions but two
+  fewer. A copy of both loops in assembly took 2.96 or 3.31 ns by where
+  the new one starts, and 2.96 with one `nop` more, while the old one
+  took 2.97 to 3.13 the same way. Its five conversions of integers to
+  floats a round fill the few units that do them, so its time depends on
+  how they line up. Typed spectral does not change.
+
 ## `shen-jit.apply` is a call (2026-12-25, Apple M3 Max, macOS arm64)
 
 The proof that no register is live across a call, and the checker of

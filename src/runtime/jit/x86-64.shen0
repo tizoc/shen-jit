@@ -19,10 +19,11 @@
 \\ bytes. Mandatory SSE prefixes precede REX and are emitted separately.
 (define head {(handle cursor) --> W : usize --> usize --> usize --> usize --> usize --> usize}
   {requires (one-of W 0 8 64)}
-  H W Op R M Mode ->
-    (let Rex (rex W R M)
-         Mod (modrm Mode R M)
-         Size (cases (< Op 256) (usize.of 1) (< Op 65536) 2 true 3)
+  H W Op R M Mode -> (start H (rex W R M) Op (modrm Mode R M)))
+
+(define start {(handle cursor) --> usize --> usize --> usize --> usize}
+  H Rex Op Mod ->
+    (let Size (cases (< Op 256) (usize.of 1) (< Op 65536) 2 true 3)
          Packed (bit-or Op (cases (= Size 1) (shl Mod 8) (= Size 2) (shl Mod 16) true (shl Mod 24)))
       (if (= Rex 0)
           (machine.put H Packed (wrap+ Size 1))
@@ -32,7 +33,24 @@
   {requires (one-of W 0 8 64)}
   H W Op R M -> (head H W Op R M 192))
 
+\\ A base and an index, times eight when Scale is 192. RBP and R13 as a
+\\ base need a displacement.
+(define indexed {(handle cursor) --> W : usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  {requires (one-of W 0 8 64)}
+  H W Op R M X Scale ->
+    (let Mode (if (= (low M) 5) (usize.of 64) 0)
+      (do (start H (wrap+ (rex W R M) (shl (shr X 3) 1)) Op (modrm Mode R 4))
+          (machine.put H (wrap+ Scale (shl (low X) 3) (low M)) (if (= Mode 0) (usize.of 1) 2)))))
+
+\\ Above 2^32 the low bits name an index register, plus 32 to scale it.
 (define mem {(handle cursor) --> W : usize --> usize --> usize --> usize --> usize --> usize}
+  {requires (one-of W 0 8 64)}
+  H W Op R M D ->
+    (if (= (shr D 32) 1)
+        (indexed H W Op R M (physical (bit-and D 31)) (if (= (bit-and D 32) 0) (usize.of 0) 192))
+        (displaced H W Op R M D)))
+
+(define displaced {(handle cursor) --> W : usize --> usize --> usize --> usize --> usize --> usize}
   {requires (one-of W 0 8 64)}
   H W Op R M D ->
     (let Mode (cases (and (= D 0) (not (= (low M) 5))) (usize.of 0)
@@ -335,9 +353,11 @@
 
 (define fbinary {(handle cursor) --> usize --> usize --> usize --> usize --> usize}
   H Op A B C ->
-    (let R (if (and (= A C) (not (= A B))) (usize.of 4) (fout A))
-      (do (fload H R B)
-          (float-op H 0 Op R C)
+    (let Second (and (= A C) (not (= A B)))
+         Swap (and Second (or (= Op (usize.of (hex "580F"))) (= Op (usize.of (hex "590F")))))
+         R (if (and Second (not Swap)) (usize.of 4) (fout A))
+      (do (fload H R (if Swap C B))
+          (float-op H 0 Op R (if Swap B C))
           (fsave H A R))))
 
 \\ UCOMISD sets CF and ZF on unordered inputs. Swap the operands
@@ -477,7 +497,7 @@
         #machine.store8 -> (mem H 64 136 Y R B)
         #machine.store16 -> (do (machine.put H 102 1) (mem H 0 137 Y R B))
         #machine.store32 -> (mem H 0 137 Y R B)
-        #machine.add -> (binary H 1 R X Y)
+        #machine.add -> (if (or (= R X) (= R Y)) (binary H 1 R X Y) (indexed H 8 141 R X Y 0))
         #machine.offset -> (offset H R X D)
         #machine.and -> (do (mov H R X) (immediate H 4 R D))
         #machine.or -> (binary H 9 R X Y)
@@ -524,9 +544,11 @@
         #machine.slt -> (do (rr H 8 57 X R) (jcc H 12))
         #machine.sge -> (do (rr H 8 57 X R) (jcc H 13))
         #machine.gt-memory -> (do (mem H 8 59 R X D) (jcc H 7))
+        #machine.ge-local -> (do (mem H 8 59 R #xg.sp B) (jcc H 3))
         #machine.eq-imm -> (do (compare H R B) (jcc H 4))
         #machine.ne-imm -> (do (compare H R B) (jcc H 5))
         #machine.gt-imm -> (do (compare H R B) (jcc H 7))
+        #machine.le-imm -> (do (compare H R B) (jcc H 6))
         #machine.bits-set -> (do (test H R B) (jcc H 5))
         #machine.bits-clear -> (do (test H R B) (jcc H 4))
         #machine.sge-imm -> (do (compare H R B) (jcc H 13))
