@@ -62,6 +62,7 @@ All notable changes to this project are documented in this file. The format is b
 - `shen-jit.pointer->bytes` takes a sixth to a third less time.
 - `shen-jit.popcount` on ARM64, `shen-jit.ctz` on x86-64 and rotating a word by a constant on x86-64 take 15 to 30%
   less time.
+- Typed loops that store integers in a buffer take less than half the time.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.

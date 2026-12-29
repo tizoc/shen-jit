@@ -237,3 +237,21 @@
 
 (define loop-past-greatest {fixnum --> fixnum --> fixnum}
   I Acc -> (if (fx> I 2305843009213693951) (loop-past-greatest (fx+ I 1) (fx+ Acc 1)) Acc))
+
+\\ A buffer written in a loop at each width, with fixnums checked to fit (tests/typed.shen compares
+\\ them with the primitives).
+(define loop-store-u8 {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
+  _ I N _ -> N where (fx>= I N)
+  B I N X -> (do (shen-jit.u8! B I X) (loop-store-u8 B (fx+ I 1) N X)))
+
+(define loop-store-u16 {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
+  _ I N _ -> N where (fx>= I N)
+  B I N X -> (do (shen-jit.u16! B I X) (loop-store-u16 B (fx+ I 1) N X)))
+
+(define loop-store-u32 {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
+  _ I N _ -> N where (fx>= I N)
+  B I N X -> (do (shen-jit.u32! B I X) (loop-store-u32 B (fx+ I 1) N X)))
+
+(define loop-store-s32 {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
+  _ I N _ -> N where (fx>= I N)
+  B I N X -> (do (shen-jit.s32! B I X) (loop-store-s32 B (fx+ I 1) N X)))

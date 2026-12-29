@@ -2,6 +2,25 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Typed loops over buffers, against the C runtime (2026-12-29)
+
+Times are ns an element, on an Apple M3 Max (macOS arm64) and the Ryzen
+VM (Linux x86-64), from `make bench-operations` with its typed group.
+The C runtime is that of 0.21, the last release with it, whose machine
+code for these loops was compared instruction by instruction. "Before"
+is the commit before the one described.
+
+- **Stores of fixnums use the limits a loop keeps.** A loop keeps the
+  address of each buffer and the first index past its end, but a store
+  that checks that its value fits left this out and looked at the
+  buffer's header each round.
+
+  | | Before | After | C |
+  | --- | --- | --- | --- |
+  | Fill bytes | 0.94, 1.09 | 0.37, 0.49 | 0.37, 0.43 |
+  | Fill words of 32 bits | 0.96, 0.87 | 0.37, 0.44 | 0.37, 0.44 |
+  | Copy bytes | 1.05, 1.10 | 0.50, 0.71 | 0.51, 0.62 |
+
 ## `shen-jit.apply` is a call (2026-12-25, Apple M3 Max, macOS arm64)
 
 The proof that no register is live across a call, and the checker of

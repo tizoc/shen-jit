@@ -603,7 +603,7 @@
              Read (or (= Op #op.float-load-at) (= Op #op.float-load-index)
                       (and (>= Op #op.word-load8) (<= Op #op.word-load64))
                       (= Op #op.word-load-index) (= Op #op.vec-load))
-             Store (and (store? Op) (not (or (tagged? Op) (checked-store? Op))))
+             Store (and (store? Op) (not (tagged? Op)))
              Write (or (<= Op #op.prim) (= Op #op.float-box) (= Op #op.word-box)
                        (= Op #op.exception))
              Slot (vm.load P (if Read 2 1))
@@ -856,9 +856,10 @@
          Bound (saved E (if Store (wrap+ J 2) J) #r.r2)
          Slow (encoder.op E #machine.ge R Bound 0)
          Wide (wider E I (units Op) R Bound)
+         Big (if (checked-store? Op) (fit E Op B) (usize.of 0))
          Base (saved E (wrap+ J 1) #r.r0)
          _ (transfer E Op D B Store Base (at E Base R (scaled? Op)))
-      (decode.queue E #slow.memory P Slow Wide 0 0 0)))
+      (decode.queue E #slow.memory P Slow Wide Big 0 0)))
 
 (define find {(handle build) --> usize --> usize --> usize}
   E Slot I -> (if (or (= I (build.ranges E)) (= Slot (vm.load (build.slots-address E) I)))
@@ -867,7 +868,7 @@
 (define buffer {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize}
   E P Op D A B ->
     (let I (find E (if (store? Op) D A) 0)
-      (if (or (= I (build.ranges E)) (tagged? Op) (checked-store? Op))
+      (if (or (= I (build.ranges E)) (tagged? Op))
           (fast-access E P Op D A B)
           (cached E P Op D A B I))))
 

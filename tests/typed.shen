@@ -658,6 +658,44 @@
      (loop-mixed-units B 0 8 2 (float 0))
      (typed.error (freeze (typed.call loop-mixed-units [B 3 0 4 (float 0)])))
      (typed.error (freeze (typed.call loop-mixed-units [B 0 17 1 (float 0)])))]))
+\\ Each store and pair of accesses at every edge, in a loop of one round and by the primitives: the same
+\\ bytes, or the same error.
+(define typed.outcome
+  Length F -> (let B (typed.numbered (shen-jit.bytes Length) 0 Length)
+                   E (trap-error (do (F B) none) (/. E (error-to-string E)))
+                [E | (typed.all-bytes B 0 Length)]))
+(define typed.numbered
+  B N N -> B
+  B I N -> (do (shen-jit.u8! B I (+ I 1)) (typed.numbered B (+ I 1) N)))
+(define typed.all-bytes
+  _ N N -> []
+  B I N -> [(shen-jit.u8 B I) | (typed.all-bytes B (+ I 1) N)])
+(define typed.differs
+  Length F G -> (let A (typed.outcome Length F) B (typed.outcome Length G) (if (= A B) [] [[Length A B]])))
+(define typed.edges
+  Length -> [0 1 2 3 4 7 8 (- Length 8) (- Length 4) (- Length 3) (- Length 2) (- Length 1) Length (+ Length 1)
+             -1 -8 1152921504606846975 2305843009213693950])
+(define typed.values
+  -> [0 1 -1 255 256 65535 65536 2147483647 2147483648 -2147483648 -2147483649 4294967295 4294967296
+      2305843009213693951 (- -2305843009213693951 1)])
+(define typed.lengths -> [0 1 2 3 4 7 8 9 15 16 17 24])
+(define typed.store-edges
+  [Name Loop Prim]
+  -> (mapcan (/. Length (mapcan (/. I (mapcan (/. X (typed.differs Length
+                                                      (/. B (typed.call Loop [B I (+ I 1) X]))
+                                                      (/. B (typed.call Prim [B I X]))))
+                                              (typed.values)))
+                                (typed.edges Length)))
+             (typed.lengths)))
+(typed.check "fixnums stored in a loop, at every edge" [[] [] [] [] true true true true]
+  (append (map (fn typed.store-edges)
+               [[u8 loop-store-u8 shen-jit.u8!] [u16 loop-store-u16 shen-jit.u16!]
+                [u32 loop-store-u32 shen-jit.u32!] [s32 loop-store-s32 shen-jit.s32!]])
+          [(typed.has? fix-store8 loop-store-u8) (typed.has? fix-store16 loop-store-u16)
+           (typed.has? fix-store32 loop-store-u32) (typed.has? fix-store-s32 loop-store-s32)]))
+(typed.check "a store in a loop refuses a string, a shared buffer and what is no buffer"
+  (map (/. X (typed.error (freeze (shen-jit.u8! X 0 1)))) ["abc" (isolate.share (shen-jit.bytes 4)) [1]])
+  (map (/. X (typed.error (freeze (typed.call loop-store-u8 [X 0 1 1])))) ["abc" (isolate.share (shen-jit.bytes 4)) [1]]))
 (typed.check "past either end, as an index of bytes says it"
   (let B (typed.doubles [1.0 2.0 3.0])
     (map (/. F (typed.error F)) [(freeze (shen-jit.f64 B (* 3 8))) (freeze (shen-jit.f64 B (* -1 8)))
