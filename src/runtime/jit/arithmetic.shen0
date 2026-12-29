@@ -258,6 +258,15 @@
       (and (< P (build.end E)) (= (vm.load P 0) #op.return)
            (= (decode.next P) (target E (vm.load Branch 2))))))
 
+\\ Only a float can equal the fixnum that X is compared with, and the
+\\ stub is for floats. Any other object goes on to where they differ.
+(define object {(handle build) --> usize --> usize --> usize}
+  E P Target ->
+    (do (operands E P)
+        (float-header E (if (= (index E P) 4) (usize.of #r.r1) #r.r0))
+        (emit.bind E (emit.ne-imm E #r.r2 (value.header #type.float 0)) Target)
+        (emit.imm E #r.r3 0)))
+
 (define cold {(handle build) --> (handle arith-fix) --> usize --> usize --> usize --> usize --> boolean}
   E Fix P Slow Branch Back ->
     (let _ (lower.forget E)
@@ -267,7 +276,7 @@
       (and (> Target 0)
            (let Dispatch (emit.label E)
              (do (if (= Id #prim.eq) (lower.here E Slow) (helper E Id))
-                 (if Literal (do (operands E P) (emit.imm E #r.r3 0)) (usize.of 0))
+                 (if Literal (object E P Target) (usize.of 0))
                  (if (= Id #prim.eq) (equality E 0) (usize.of 0))
                  (reload E Fix)
                  (emit.bind E (emit.eq-imm E #r.r0 #vm.false) Target)

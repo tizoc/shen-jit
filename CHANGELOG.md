@@ -56,6 +56,8 @@ All notable changes to this project are documented in this file. The format is b
   first set.
 - Dividing a float, or an integer that is no multiple, by 2, 4, 8 or another power of two takes a quarter to a half
   of the time.
+- A test such as `(if (= X 5) ...)` takes about half the time when X is a string, a vector or another object that is
+  no number.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.

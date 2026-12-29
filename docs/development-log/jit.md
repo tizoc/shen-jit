@@ -1579,3 +1579,14 @@ and sent all else to the runtime. Now the rest divides in line, as by any other 
 | --- | --- | --- |
 | `(/ X 2)` | 16.3, 4.2 (4.1) | 18.8, 8.2 (8.2) |
 | `(/ X 8)` | 15.8, 3.6 | 18.2, 7.5 |
+
+**`(= X 5)` in a test, where X is an object.** Only a float can equal an integer, and any other
+object now goes on to the other branch at once. It went through the stub that compares
+structures. As a value, not a test, this was done already.
+
+| | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| X is a string | 2.02, 1.12 (1.25) | 2.81, 1.08 (1.51) |
+| X is 5.5 | 2.39, 2.36 | 3.27, 3.05 |
+
+The code generated for `tests/typed.shen` grows by less than 0.1%.
