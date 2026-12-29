@@ -1150,3 +1150,19 @@ Now a call takes the lock only if the address is not there yet, and looks again 
 
 The store that publishes the address is a release, and nothing else is read through it, so
 the load needs no order of its own.
+
+## A poll reads no clock (2026-12-29)
+
+`channel.wait-any` with no time to wait read the clock twice under the lock, to make its
+deadline and to compare with it. The C runtime had stopped doing so ("One wait loop for
+channels"), and the Shen/0 one did not take that over. Now it gives a poll a deadline that
+has always passed. An endpoint that is ready is no longer looked up a second time either. ns
+a poll, before and after, best of 5:
+
+| Poll | M3 Max | Ryzen VM | C runtime |
+| --- | --- | --- | --- |
+| One empty channel | 46.9, 29.8 | 69.4, 38.6 | 11.9, 15.7 |
+| Four, the last ready | 63.4, 53.4 | 85.8, 69.9 | 16.7, 24 |
+
+The rest of the difference from C is in the calls between the runtime's own small functions,
+which the C compiler inlined.

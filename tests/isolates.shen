@@ -201,6 +201,12 @@
 (define pt.wait-long
   Out -> (do (channel.send Out ready) (channel.wait-any [(channel.new 1)] 86400000)))
 
+(define pt.poll-on
+  In -> (do (channel.wait-any [In] 0) (pt.poll-on In)))
+
+(define pt.wait-polling
+  Out -> (do (channel.send Out ready) (pt.poll-on (channel.new 1))))
+
 (define pt.spin
   Out -> (do (channel.send Out ready) (pt.spin-on 0)))
 
@@ -607,6 +613,8 @@
 (pt.check "kill reaches wait-any with no endpoints" killed (pt.kill-when-ready pt.wait-empty))
 
 (pt.check "kill wakes an isolate in wait-any" killed (pt.kill-when-ready pt.wait-long))
+
+(pt.check "kill reaches an isolate that polls" killed (pt.kill-when-ready pt.wait-polling))
 
 (pt.check "stop-each kills what spawn-each started and waits for each to end" [killed killed killed]
   (isolate.spawn-each pt.block [1 2 3]

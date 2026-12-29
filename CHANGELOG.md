@@ -51,6 +51,7 @@ All notable changes to this project are documented in this file. The format is b
 - Isolates that call C functions no longer wait for each other at each call. Four at once took up to twenty times as
   long for a call.
 - Passing a string of 1 KB or more to C takes a fifth of the time or less, and a shorter one up to 15% less.
+- `channel.wait-any` with a time of 0 takes 15 to 45% less time, as it no longer reads the clock.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.

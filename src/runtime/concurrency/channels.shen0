@@ -267,10 +267,10 @@
 \\ dequeued fragment belongs to the receiver, including on allocation
 \\ failure. Root a receive-any endpoint before materializing its graph.
 (define take {(handle state) --> usize --> value --> value}
+  VM #isolate.wait-any X -> (isolates.unlock VM X)
   VM Op X ->
     (let C (chan.make (find VM X))
-      (cases (= Op #isolate.wait-any) (isolates.unlock VM X)
-             (= (chan.base C) 0) (do (isolates.unlock VM 0) (runtime.error VM (bytes "channel closed")))
+      (cases (= (chan.base C) 0) (do (isolates.unlock VM 0) (runtime.error VM (bytes "channel closed")))
              true
                (let F (if (= (chan.count C) 0)
                           (do (release VM (index X) C) (usize.of 0))
@@ -304,6 +304,13 @@
             (listen VM Op (vm.load (value.ptr L) 1) On))
         0))
 
+\\ A wait of no time is a poll, which programs make often, and reads no clock.
+(constant past 1)
+
+(define deadline {(handle state) --> usize --> usize}
+  _ 0 -> #past
+  VM Millis -> (isolates.after VM Millis))
+
 (define wait {(handle state) --> usize --> value --> usize --> value}
   VM Op L Deadline ->
     (let Stop (isolates.stopped VM)
@@ -314,7 +321,7 @@
                    (and (= Op #isolate.receive-any) (not (= (value.tag L) #tag.pair)))
                      (do (isolates.unlock VM 0)
                          (runtime.error VM (bytes "channel.receive-any: no channels")))
-                   (and (= Op #isolate.wait-any) (>= (isolates.now VM) Deadline))
+                   (and (= Op #isolate.wait-any) (or (= Deadline #past) (>= (isolates.now VM) Deadline)))
                      (isolates.unlock VM #vm.nil)
                    true (do (listen VM Op L 1)
                             (isolates.wait VM Deadline)
@@ -328,7 +335,7 @@
   VM #isolate.close A _ -> (close VM A)
   VM #isolate.wait-any A B ->
     (if (and (value.fix? B) (<= (shr B 2) 86400000))
-        (do (isolates.lock VM) (wait VM #isolate.wait-any A (isolates.after VM (shr B 2))))
+        (do (isolates.lock VM) (wait VM #isolate.wait-any A (deadline VM (shr B 2))))
         (message.message VM (bytes "channel.wait-any: ") B
                          (bytes " is not a number of milliseconds up to a day")))
   VM Op A _ ->
