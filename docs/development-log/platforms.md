@@ -2503,6 +2503,56 @@ less, and starting takes the same 2 ms.
 macOS and Windows still choose where compiled code goes. On the M3 Max the
 distance made no difference. Windows was not measured.
 
+## What the Shen/0 compiler's code costs (2026-12-28, Apple M3 Max and Ryzen 5 5600X)
+
+C is still ahead in some primitives, such as `str` of a string, `shen-jit.xxh64` of
+a short key and `shen-jit.dict-remove`: over the fifteen cases measured here it
+takes about 0.6 of our cycles on the M3 Max. On whole programs the order is the
+other way: type checking the kernel's tests takes 308 ms on the Ryzen with C at
+347, and printing and reading 126 with C at 139. The question was how much of what is
+left comes from the machine code that the Shen/0 compiler makes. The baseline is
+`78ce253a`.
+
+These changes to the compiler were tried, and none is kept:
+
+- **Fewer moves between registers.** A local is read last instead of copied first,
+  and on ARM64 an access scales its own index and a shift joins the operation
+  after it. The runtime has 1,652 fewer of its 78,294 instructions on ARM64. The small
+  cases take the same cycles on the M3 Max and the same time on the Ryzen, and so
+  do both programs: these processors rename registers instead of moving values.
+  It took about 40 more lines.
+- **More scratch registers on ARM64,** six or ten where there are three: no clear change.
+- **Larger functions in place of calls.** Doubling the limit for functions that
+  read or write a word adds 1.3% to the instructions. The small cases take 1 to 3%
+  fewer cycles on the M3 Max, about what two runs differ by, and gain nothing on
+  the Ryzen, and the programs take the same time.
+- **Every function with its own exit,** where most jump to a shared one: 16 KB more
+  in a runtime of 437, for up to 3% fewer cycles in the small cases.
+
+Stepping through one call showed where the instructions are. Hashing 8 bytes takes
+440, with 218 in C, and the checks of the two buffers are 131 of them, in thirteen
+calls of five functions. `str` of a string takes 301, with 203 in C, in eleven
+functions where C has six. Clang makes one function of most of these and
+then drops what it has already tested. Doing that here would need an optimizer
+over whole functions, which is too much for what is left. A primitive that
+matters can be written with fewer calls instead.
+
+That was done for the buffers. `pointer.base` and `pointer.size` each called a
+function that read the header, and then read the object again. They now read
+the header once and call nothing, which every primitive over bytes shares:
+
+| | before | after | C |
+| --- | --- | --- | --- |
+| `xxh64`, 8 bytes, M3 Max, cycles | 77 | 67 | 25 |
+| `xxh64`, 200 bytes, M3 Max, cycles | 137 | 127 | 56 |
+| `write-bytes`, 16 bytes, M3 Max, cycles | 111 | 106 | 86 |
+| `xxh64`, 8 bytes, Ryzen, ns | 28.4 | 23.6 | 9.2 |
+| `xxh64`, 200 bytes, Ryzen, ns | 49.2 | 45.5 | 25.8 |
+
+The other cases and both programs take the same time, and the runtime is 13
+instructions smaller. The hashing loop itself is not behind by much: with 4,096
+bytes C is ahead by 1% on the M3 Max and 10% on the Ryzen.
+
 ## Two regressions found by a review (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
 
 A review of the work since 0.23 led to two mistakes in it. The commits that made

@@ -14,19 +14,18 @@
             (let T (value.type (vm.load (value.ptr X) 0))
               (or (<= T #type.bytes) (= T #type.pointer)))))
 
-\\ Whether what memory? accepted is a pointer object.
-(define foreign? {value --> boolean}
-  X -> (= (value.type (data.get X 0)) #type.pointer))
-
 \\ The address in C that a pointer object holds.
 (define address {value --> raw}
   X -> (vm.load (value.ptr X) #value.pointer.address))
 
+\\ Both take what memory? accepted.
 (define base {value --> value}
-  X -> (if (foreign? X) (data.get X #value.pointer.address) (wrap+ (value.ptr X) 8)))
+  X -> (let P (value.ptr X)
+         (if (= (value.type (vm.load P 0)) #type.pointer) (vm.load P #value.pointer.address) (wrap+ P 8))))
 
 (define size {value --> raw}
-  X -> (if (foreign? X) (vm.load (value.ptr X) #value.pointer.length) (data.size X)))
+  X -> (let P (value.ptr X) H (vm.load P 0)
+         (if (= (value.type H) #type.pointer) (vm.load P #value.pointer.length) (value.size H))))
 
 (define read-only? {value --> boolean}
   X -> (let H (vm.load (value.ptr X) 0) T (value.type H)
