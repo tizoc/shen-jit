@@ -423,7 +423,8 @@
       shen.<atom> shen.<digits> shen.<shortnatters> shen.<whitespaces>
       read-from-string read-from-string-unprocessed shen.source-macro-walk shen.beta
       read-file read-file-as-bytelist read-file-as-string pr get fn hash shen.update-lambdatable
-      shen.record-kl shen.record-and-evaluate shen.shendef->kldef-h shen.sysfunc? shen.internal?])
+      shen.record-kl shen.record-and-evaluate shen.shendef->kldef-h shen.sysfunc? shen.internal?
+      shen.lookupsig shen.declare-with-signature destroy])
 
 (define o.any-values
   All -> (do (o.run tuple? 1 (o.cases1 All))
@@ -1357,6 +1358,56 @@ b" (n->string 0) (n->string 255)] (o.strings)))
              skip
              (o.fail (make-string "~A known differences showed, of ~A listed" (length (value o.*known*)) (o.known-clauses))))))
 
+\\ ---------------------------------------------------------------------------
+\\ Signatures
+
+\\ The port keeps a dictionary beside shen.*sigf* and adds a new name in front, so the lists differ in
+\\ order. Each side goes through the same declarations, removals and changes of the list on one of its
+\\ own, in every sequence of four, and after each must find the same signature for each name, also from
+\\ a list that has a name twice. A signature here answers a query with its number.
+(define o.signatures
+  -> (let _ (output "shen.lookupsig, shen.declare-with-signature, destroy~%")
+          Saved (value shen.*sigf*)
+          First [[o.sig-a | (o.signature 100)] [o.sig-b | (o.signature 101)]]
+          Twice [[o.sig-b | (o.signature 102)] | First]
+       (do (o.signature-steps 4 [] First First First First)
+           (o.signature-steps 4 [] Twice Twice Twice Twice)
+           (set shen.*sigf* Saved))))
+
+(define o.signature
+  N -> (/. A Bindings Lock Key Continuation N))
+
+(define o.signature-steps
+  0 _ _ _ _ _ -> done
+  N Done K K0 P P0 ->
+    (o.for-each
+      (/. Op (let K1 (o.signature-step (o.k shen.declare-with-signature) (o.k destroy) Op N K K0)
+                  P1 (o.signature-step (o.p shen.declare-with-signature) (o.p destroy) Op N P P0)
+                  Ops [Op | Done]
+               (do (o.check)
+                   (o.signatures-agree Ops (o.signatures-in (o.k shen.lookupsig) K1) (o.signatures-in (o.p shen.lookupsig) P1))
+                   (o.signature-steps (- N 1) Ops K1 K P1 P))))
+      [[declare o.sig-a] [declare o.sig-b] [declare o.sig-c] [destroy o.sig-a] [destroy o.sig-c] back]))
+
+\\ The list after the step. back returns to the list before the last one.
+(define o.signature-step
+  _ _ back _ _ Before -> Before
+  Declare _ [declare F] N Now _ -> (let _ (set shen.*sigf* Now)
+                                        _ (Declare F symbol (freeze (o.signature N)))
+                                     (value shen.*sigf*))
+  _ Destroy [destroy F] _ Now _ -> (let _ (set shen.*sigf* Now)
+                                        _ (Destroy F)
+                                     (value shen.*sigf*)))
+
+\\ What each name's signature answers, and how many the list holds.
+(define o.signatures-in
+  Lookup Now -> (let _ (set shen.*sigf* Now)
+                     Lock (@v true 0 <>)
+                  [(length Now) | (map (/. F (Lookup F 0 0 Lock 0 0)) [o.sig-a o.sig-b o.sig-c [o.sig-a] 1])]))
+
+(define o.signatures-agree
+  Ops K P -> (if (= K P) skip (o.fail (make-string "signatures after ~S, latest first: the kernel ~S, the port ~S" Ops K P))))
+
 (define o.main
   Kernel Port Dir Composed
   -> (let _ (set o.*dir* Dir)
@@ -1395,6 +1446,7 @@ b" (n->string 0) (n->string 255)] (o.strings)))
            (o.kldefs)
            (output "shen.record-and-evaluate~%")
            (o.evaluate)
+           (o.signatures)
            (o.report-known)
            (output "~A checks, ~A failed~%" (value o.*checks*) (value o.*failures*))
            (shen-jit.exit (if (= (value o.*failures*) 0) 0 1)))))

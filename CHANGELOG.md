@@ -39,6 +39,8 @@ All notable changes to this project are documented in this file. The format is b
 - Every other primitive that calls the runtime takes about a nanosecond less a call.
 - `tuple?` and `vector?` whose result is kept or returned take about half as long, and arithmetic and
   comparisons on floats about a tenth to a quarter less time.
+- Large typed programs load faster, as the typechecker no longer searches a list for each function called: a file
+  of 1,000 typed functions takes 12% less time, one of 8,000 about 40%, and 25 of the libraries together 9%.
 - On Linux, compiled code lies near the runtime's own code. On a Ryzen 5 5600X this takes about a nanosecond off each
   `=` that compares more than a word, up to a fifth off `cn` with a long string, and a sixth off `write-byte`.
 

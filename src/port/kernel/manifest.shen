@@ -1,2 +1,2 @@
 (features "packages" "repl" "loading" "definitions" "expansion" "arity" "collections"
-          "dictionaries" "prolog" "symbols" "numbers" "reader" "writer" "tracing")
+          "dictionaries" "signatures" "prolog" "symbols" "numbers" "reader" "writer" "tracing")

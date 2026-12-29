@@ -290,6 +290,42 @@ saved none. In 13 shuffled rounds, median CPU time for a closed build of
 `depends` went from 124.4 ms with direct substitution to 125.6 and 126.2 ms
 respectively. Kept the existing walks.
 
+### A dictionary of the signatures (2026-12-29)
+
+`shen.*sigf*` holds a pair for each typed function. `shen.lookupsig` searched
+it with `assoc`, and each declaration copied it to add at the end, so a
+program's own functions took longest to find. That was 8% of the time to load
+19 libraries together, and 37% of a generated file of 8,000 typed functions.
+
+The port now keeps a dictionary with the list it describes, as it does for
+`shen-jit.element?`. The dictionary answers only while `shen.*sigf*` is that
+same list: `type-errors` sets an older one for a while. A new name goes in
+front, so that nothing is copied. Declaring a name again still copies the
+list up to it, as does `destroy`.
+
+CPU ms on an M3 Max, the fastest of 17 to 29 alternating runs, startup
+included. Each generated file holds that many similar functions.
+
+| Load | Before | After |
+| --- | ---: | ---: |
+| `json` | 67.6 | 66.7 |
+| `http` | 52.4 | 51.3 |
+| `smt` | 30.8 | 30.1 |
+| 25 libraries, 2,455 signatures | 468.0 | 427.2 |
+| 1,000 typed functions | 68.1 | 60.0 |
+| 2,000 | 140.5 | 116.1 |
+| 4,000 | 326.2 | 228.0 |
+| 8,000 | 801.9 | 471.9 |
+
+The executable grows by 10 KB, most of it the dictionary of the kernel's own
+208 signatures. The kernel could keep such a dictionary itself, for every
+port, but that would have to wait for a release of it.
+
+A closed build clears the dictionary, as it cannot include the typechecker
+and only a program that calls `destroy` or `declare` itself would keep it.
+Clearing it in the main image too would save 8 KB, but the port declares types
+of its own after it sets the reader's dictionaries, which it needs before.
+
 ## Prolog
 
 - **`shen-jit.deref` follows a chain inline** (2026-11-07, A/B against the build before). Past one step it called C, which THORN `ec` did 1.08 million times a run. Three lines more. Ryzen 5 5600X cycles, median of 9: `ec` 0.970, L 0.989, schubert 1.004, set 1.003, kernel suite 1.000, where each run's spread is 1% to 3%. Apple M3 Max, 11 rounds: `ec` 0.98, L 0.993 to 0.997, schubert and set about 1.00.

@@ -583,7 +583,7 @@ endif
 ifdef CHECK_INDEPENDENT
 HOST_ENV := PATH=""
 endif
-KERNEL_OVERRIDES := core declarations dict load macros prolog reader sequent sys toplevel track writer yacc
+KERNEL_OVERRIDES := core declarations dict load macros prolog reader sequent sys t-star toplevel track types writer yacc
 OVERRIDE_DIR := $(BUILD)/overrides
 OVERRIDE_LAYERS := $(wildcard src/port/launcher/*.shen src/port/kernel/*.shen)
 $(BUILD)/port/overrides.shen: $(OVERRIDE_LAYERS) $(COMPOSE_INPUTS) $(KERNEL_EXTENSIONS)/launcher.shen \

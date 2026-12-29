@@ -1338,11 +1338,64 @@ L's tail, else a new one; () for a short list or one that does not end in ()."
 (defun shen-jit.dict-add (Xs D)
   (if (= () Xs) D (do (shen.dict-> D (hd Xs) true) (shen-jit.dict-add (tl Xs) D))))
 
-"A pair that no list ends in, so that the first list asked about gets a dictionary."
+"Typechecking looks up the signature of each function called in shen.*sigf*,
+an association list. shen-jit.*signatures* holds the list as a declaration
+last left it, with a dictionary of it, whose entries are pairs as the list's
+are. It answers for that same object only: for any other list, as type-errors
+sets for a while, the list is searched, and the next declaration makes a new
+dictionary. A new name goes in front, where the kernel copies the list to put
+it at the end, and one declared again keeps its place. The pair is set before
+the dictionary changes, and the caller sets the list after, so that an
+interrupt between them leaves a pair for a list that is not in use."
+
+(defun shen-jit.signature (F L)
+  (let Last (shen-jit.signatures)
+    (if (shen-jit.same? (hd Last) L) (shen-jit.dict-find (tl Last) F) (assoc F L))))
+
+(defun shen-jit.add-signature (F Signature L)
+  (let D (shen-jit.signature-dict L)
+    (let New (if (cons? (shen-jit.dict-find D F))
+                 (shen.assoc-> F Signature L)
+                 (cons (cons F Signature) L))
+      (do (set shen-jit.*signatures* (cons New D))
+          (do (shen.dict-> D F Signature) New)))))
+
+(defun shen-jit.remove-signature (F L)
+  (let D (shen-jit.signature-dict L)
+    (if (cons? (shen-jit.dict-find D F))
+        (let New (shen.unassoc F L)
+          (let Next (assoc F New)
+            (do (set shen-jit.*signatures* (cons New D))
+                (do (if (cons? Next) (shen.dict-> D F (tl Next)) (shen.dict-rm D F)) New))))
+        L)))
+
+"Stage 1 looks a signature up before it has declared any."
+
+(defun shen-jit.signatures ()
+  (trap-error (value shen-jit.*signatures*) (lambda E (cons none none))))
+
+"The kernel lists a name once, but a program can put another entry in front.
+The first answers, as in assoc, so the last goes in first; and removing the
+first leaves the next."
+
+(defun shen-jit.signature-dict (L)
+  (let Last (shen-jit.signatures)
+    (if (shen-jit.same? (hd Last) L)
+        (tl Last)
+        (shen-jit.signatures-> (reverse L) (shen.dict 1)))))
+
+(defun shen-jit.signatures-> (L D)
+  (if (cons? L)
+      (do (shen.dict-> D (hd (hd L)) (tl (hd L))) (shen-jit.signatures-> (tl L) D))
+      D))
+
+"A pair that no list ends in, so that the first list asked about gets a
+dictionary, and the signatures do at the next declaration."
 
 (defun shen-jit.element-initialise ()
   (do (set shen-jit.*external-symbols* (cons (cons none none) none))
-      (set shen-jit.*exports* (cons (cons none none) none))))
+  (do (set shen-jit.*signatures* (cons (cons none none) none))
+      (set shen-jit.*exports* (cons (cons none none) none)))))
 
 (defun shen-jit.horner (Digits N)
   (if (= () Digits) N (shen-jit.horner (tl Digits) (+ (* N 10) (hd Digits)))))

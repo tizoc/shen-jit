@@ -606,7 +606,7 @@
                                           (shen-jit.seal Sealing)
                                           (optimise Optimising))))
        (if (option? closed Options)
-           \\ The reader can rebuild its two membership caches from the export lists.
+           \\ The reader and the typechecker can make their dictionaries again from the lists.
            (do (shen-jit.element-initialise)
                (shen-jit.save-closed Output Main
                  [(map (/. X (hd X)) (option-values keep Options)) (option-values dispatch Options)]))

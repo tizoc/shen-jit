@@ -43,8 +43,12 @@
 (target "sys.shen")
 (exports [update-lambda-table *absolute* shen-jit.absvector3 shen-jit.append
           shen-jit.builder? shen-jit.dict-find shen-jit.hash shen-jit.integer?
-          shen-jit.map-prefix shen-jit.not-builder shen-jit.quiet? shen-jit.set-arity
-          shen-jit.symbol-kind shen-jit.tagged? shen-jit.vector-element shen-jit.vector?])
+          shen-jit.map-prefix shen-jit.not-builder shen-jit.quiet? shen-jit.remove-signature
+          shen-jit.set-arity shen-jit.symbol-kind shen-jit.tagged? shen-jit.vector-element
+          shen-jit.vector?])
+
+(target "t-star.shen")
+(exports [shen-jit.signature])
 
 (target "toplevel.shen")
 (exports [shen-jit.*input-mark* shen-jit.isolate shen-jit.mark-toplevel
@@ -55,6 +59,9 @@
 (exports [shen-jit.install shen-jit.lower.toplevel shen-jit.remove-prefix shen-jit.track
           shen-jit.track-body shen-jit.track-depth shen-jit.track-exit
           shen-jit.track-wrapper])
+
+(target "types.shen")
+(exports [shen-jit.add-signature])
 
 (target "writer.shen")
 (exports [shen-jit.bytes-length shen-jit.insert-at shen-jit.newlines
