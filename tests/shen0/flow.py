@@ -75,6 +75,10 @@ def workers(root, target):
     check(("--unsafe",), b"worker reaches forbidden effect")
 
 
+def added(count):
+    return "(wrap+ " * count + "N" + " 1)" * count
+
+
 def graph(root, target):
     source = root / "graph.shen"
     source.write_text("""(static slot (target : fn-i32 initial))
@@ -107,31 +111,35 @@ def graph(root, target):
 
     # Count sites, even when they share a caller. Preserve the original
     # graph for analysis and charge emitted bytes to the surviving body.
-    # The branch and comparison cost two units, each addition one.
-    for sites, adds, expand in [(16, 3, True), (17, 3, False), (2, 4, False)]:
-        value = "N"
-        for _ in range(adds):
-            value = f"(wrap+ {value} 1)"
+    # The branch and comparison cost two units, each addition one. A body
+    # of ten units moves anywhere, else all the copies cost up to 120.
+    for sites, adds, expand in [(40, 8, True), (10, 9, True), (11, 9, False),
+                                (1, 118, True), (1, 119, False)]:
         calls = " ".join(["(choose N)"] * sites)
-        source.write_text(f"""(define choose {{i32 --> i32}} N -> (if (= N 0) 0 {value}))
-(define main {{i32 --> i32}} N -> (do {calls}))
+        source.write_text(f"""(define choose {{i32 --> i32}} N -> (if (= N 0) 0 {added(adds)}))
+(define main {{i32 --> i32}} N -> (do N {calls}))
 """)
         report = host(NEW, "compile.shen", "--report", target, source, root / "image")
         assert report.count(b"inlined choose into main") == (sites if expand else 0)
         assert (b"reachable choose" in report) != expand
 
-    # One deep caller keeps the helper out of line for both callers.
-    links = "".join(f"(define g{i} {{i32 --> i32}} N -> (g{i+1} N))\n" for i in range(4))
-    source.write_text(links + """(define g4 {i32 --> i32} N -> (if (= N 0) 0 21))
-(define main {i32 --> i32} N -> (wrap+ (g4 N) (g0 N)))
+    # A body weighs what was merged into it, so the inner function moves
+    # but the outer one, now over the limit for two sites, does not.
+    source.write_text(f"""(define inner {{i32 --> i32}} N -> {added(60)})
+(define outer {{i32 --> i32}} N -> (inner (wrap- N 1)))
+(define main {{i32 --> i32}} N -> (wrap+ (outer N) (outer 7)))
 """)
     report = host(NEW, "compile.shen", "--report", target, source, root / "image")
-    assert b"reachable g4" in report and b"inlined g4" not in report
+    assert b"inlined inner into outer" in report
+    assert b"reachable outer" in report and b"inlined outer" not in report
 
-    chain = "".join(f"(define f{i} {{i32 --> i32}} N -> (f{i+1} (wrap+ N 1)))\n"
-                    for i in range(5))
-    source.write_text(chain + """(define f5 {i32 --> i32} N -> (if (= N 0) 0 42))
-(define main {i32 --> i32} N -> (f0 N))
+    # A long chain moves. Each link costs one, to bind its argument.
+    # Analysis still describes every link.
+    links = 70
+    chain = "".join(f"(define f{i} {{i32 --> i32}} N -> (f{i+1} N))\n"
+                    for i in range(links))
+    source.write_text(chain + f"""(define f{links} {{i32 --> i32}} N -> (if (= N 0) 0 42))
+(define main {{i32 --> i32}} N -> (f0 N))
 """)
     facts = host(NEW, "analyze.shen", target, source)
     image = root / "image"
@@ -139,10 +147,32 @@ def graph(root, target):
     reported = image.read_bytes()
     host(NEW, "compile.shen", target, source, image)
     assert image.read_bytes() == reported
-    for i, caller in enumerate(("main", "f0", "f1", "f2")):
-        assert f"reachable f{i}".encode() in facts
-        assert f"inlined f{i} into {caller}".encode() in report
-    assert b"reachable f4" in report and b"reachable f5" in report
+    for i in range(links + 1):
+        assert f" reachable f{i} [".encode() in facts
+        assert f"inlined f{i} into {f'f{i-1}' if i else 'main'}\n".encode() in report
+    assert b" reachable f" not in report
+
+    # A body of bindings or of sequences alone weighs something too. If
+    # it was free it would double at every link and exhaust the heap.
+    for last, link in [("(let A N A)", "(let A (g{0} N) (g{0} A))"),
+                       ("(do N N)", "(do (g{0} 1) (g{0} 2))")]:
+        source.write_text(f"(define g0 {{i32 --> i32}} N -> {last})\n" + "".join(
+            f"(define g{i+1} {{i32 --> i32}} N -> {link.format(i)})\n" for i in range(24))
+            + "(define main {i32 --> i32} N -> (g24 N))\n")
+        report = host(NEW, "compile.shen", "--report", target, source, image)
+        _, _, _, _, name, size, *_ = report.split()
+        assert b"inlined g0 into g1" in report and name == b"code" and int(size) < 2000, report
+
+    # No function on a cycle moves, however long the way back. A call
+    # into the cycle does.
+    ring = "".join(f"(define r{i} {{i32 --> i32}} N -> (wrap+ (r{(i+1) % links} N) 1))\n"
+                   for i in range(1, links))
+    source.write_text(ring + """(define r0 {i32 --> i32} N -> (if (<= N 0) 42 (wrap+ (r1 (wrap- N 1)) 1)))
+(define enter {i32 --> i32} N -> (r0 (wrap+ N 100)))
+(define main {i32 --> i32} N -> (enter N))
+""")
+    report = host(NEW, "compile.shen", "--report", target, source, image)
+    assert b"inlined enter into main" in report and b"inlined r" not in report
 
     # Removing an unreachable installation must leave its target rooted,
     # even if the remaining program contains just one direct call to it.
@@ -157,10 +187,10 @@ def graph(root, target):
 
     # Pruning removes one caller, leaving a single site. The old graph
     # still determines roots, but the report must omit the dead edge.
-    source.write_text("""(define answer {i32 --> i32} N -> (wrap+ N 41))
-(define choose {i32 --> i32} N -> (if (= N 0) 0 (answer N)))
-(define unused {i32 --> i32} N -> (choose N))
-(define main {i32 --> i32} N -> (choose N))
+    source.write_text(f"""(define answer {{i32 --> i32}} N -> {added(60)})
+(define choose {{i32 --> i32}} N -> (if (= N 0) 0 (answer N)))
+(define unused {{i32 --> i32}} N -> (choose N))
+(define main {{i32 --> i32}} N -> (choose N))
 """)
     full = host(NEW, "compile.shen", "--report", "--keep-unused", target, source, image)
     assert b"reachable choose" in full and b"inlined choose" not in full

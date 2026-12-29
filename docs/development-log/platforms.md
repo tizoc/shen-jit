@@ -2691,3 +2691,103 @@ time.
 `values.py`, which compares this function with the C reference, found it. It is part of
 `make test-legacy-shen0`, which CI runs only nightly and for a tag, so it showed a day
 later, in the run for a release tag. `images.py`, which runs on every push, now has such an image.
+
+## Small runtime functions merged into their callers (2026-12-29, Apple M3 Max and the Ryzen VM)
+
+A C call, `channel.wait-any`, a name that is new to an isolate, `gensym` and a
+dozen other small primitives took 1.2 to 3.7 times as long as in 0.21, apart from
+`write-byte` on the M3 Max. The question was how much of that came from the runtime
+being many small functions. The baseline is the commit before.
+
+Stepping through one operation at a time on the Ryzen showed where the
+instructions are. A C call takes 698, 592 of them in the runtime, and enters 20
+functions there, against 220 and 153 in 0.21. Of what the runtime added, about three quarters are
+calls, returns, saved registers and moves between registers. It is similar for
+the other cases with a large difference.
+
+The compiler already merged small functions, under limits on size, callers,
+parameters and depth. Of 2,013 functions it kept 659 only because the
+search for recursion gave up after 64 calls, and 378 of those had one caller. The old
+rule also weighed a body before anything was merged into it.
+
+**Kept: one rule.** A function is decided after those it calls, with their bodies
+in place. One of ten units or less, about as long as the call, moves into
+every caller. A longer one moves if its copies weigh up to 120 together. The
+search for recursion always finishes. The parameter, depth and caller limits are
+gone, with the special cases for functions that read a word, and the compiler
+is 29 lines shorter. In ns, best of five rounds of `bench-operations`:
+
+| | M3 Max: 0.21 | before | after | Ryzen: 0.21 | before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| call C | 7.4 | 27.0 | 17.7 | 16.2 | 36.5 | 27.8 |
+| call C with a string of 7 | 13.0 | 40.5 | 30.5 | 20.3 | 52.5 | 40.5 |
+| poll an empty channel | 11.9 | 29.4 | 25.0 | 16.0 | 38.8 | 34.8 |
+| poll four, the last ready | 16.6 | 51.9 | 42.3 | 24.5 | 69.5 | 59.8 |
+| new names in one isolate | 80 | 205 | 177 | 135 | 300 | 271 |
+| receive 1,000 numbers, µs | 13.8 | 51.7 | 42.6 | 23.3 | 66.3 | 53.9 |
+| `gensym` | 79 | 145 | 125 | 129 | 219 | 213 |
+| XXH64 of 8 bytes | 8.0 | 19.2 | 18.1 | 10.8 | 25.5 | 22.9 |
+| `write-byte` | 17.6 | 9.5 | 7.5 | 8.3 | 12.8 | 9.6 |
+| `write-bytes` of 16 | 24.1 | 29.4 | 27.5 | 15.3 | 23.5 | 21.4 |
+| catch a type error | 7.2 | 11.7 | 9.3 | 10.8 | 15.2 | 12.7 |
+| `str` of a string | 8.6 | 12.6 | 11.5 | 11.6 | 17.3 | 15.7 |
+| `str` of 18 digits | 16.1 | 22.0 | 20.7 | 24.6 | 30.7 | 29.4 |
+| `dict-put` and `dict-remove` | 18.8 | 28.5 | 24.7 | 31.5 | 42.5 | 37.3 |
+| a dictionary, by float | 10.1 | 14.9 | 13.0 | 15.6 | 19.8 | 18.7 |
+| a buffer of 64 | 8.5 | 10.9 | 9.4 | 11.2 | 14.8 | 12.8 |
+| `bytes->string` of 256 | 13.5 | 16.4 | 15.0 | 14.8 | 20.7 | 19.6 |
+| `get-time unix` | 19.3 | 26.6 | 26.4 | 30.1 | 35.5 | 35.0 |
+
+Rows that run compiled code alone did not move. The programs of
+`bench-independent`, best of 15 rounds, take 1 to 4% less time, such as the kernel's
+tests (134 to 132 ms, and 184 to 179) and the standard library's
+installation (48 to 46, and 63 to 61). The code and its literals grow from
+335,979 to 369,583 bytes on ARM64 and from 345,862 to 383,414 on x86-64, of the
+524,288 that an image may have, and the macOS launcher by 32,801 to 1,837,655.
+About 4,700 bytes of that are texts of messages that are now there more than once.
+Compiling the runtime takes 0.53 s of CPU instead of 0.58.
+
+What is left is mostly not calls. The runtime's part of a C call goes from 592
+instructions to 483, with half the calls, against 153 in 0.21, and 218 of the
+330 between them save registers or move values from one to another. For `str` of 18
+digits it is 156 moves of 215, inside one long function, and `get-time` goes from
+215 instructions to 203, against 100. Removing moves alone did not save time when
+it was tried on 2026-12-28.
+
+**Bindings and sequences weigh one.** They were free at first, as they rarely
+take an instruction. A body of nothing else then weighed nothing however long it
+grew, and in a chain of 20 functions that each call the next one twice it doubled
+at every link until the compiler ran out of memory. Every node but a local or a
+constant now weighs at least one, so the weight bounds the size, and
+`flow.py` has such chains. The table above is from before this. The runtime is
+2,301 bytes smaller on ARM64 and 3,426 on x86-64 than with free ones, compiles in
+the same time, and runs the programs of `bench-independent` in the same time. Most
+operations are within 3%. A C call takes 17.3 and 27.0 ns, and polling four
+channels gives back a part of its gain, at 44.8 and 62.0, as does receiving
+`[1 2 3]` on the Ryzen, at 488 ns from 432, against 579 before any of this.
+
+Two other ways to stop the growth, on the M3 Max. A second limit, on the nodes of
+a body, with bindings still free, needs more code, and a C call takes 18.5 to 20.3
+ns. Higher limits on top of the charge gain a little more: with 12 and 140 in place of 10 and
+120, receiving 1,000 numbers takes 39.5 µs from 41.8 and `write-byte` 6.7 ns from
+7.3, for 10 KB more code on ARM64 and 17 on x86-64. With 14 and 160 the first takes
+37.3, for 23 and 32 KB. Neither was tried on the Ryzen or kept.
+
+Tried and left out, as means over the affected rows, before being 1:
+
+- **Every function with one caller, however long.** The code is 4 to 8 KB smaller and most
+  rows are slower, polling four channels by 30% on the Ryzen: the rare paths of a
+  merged function make a hot caller save more registers.
+- **A mark on a definition.** With small hot functions marked, 0.83 on the M3 Max
+  and 0.85 on the Ryzen, for 115 KB more, as a mark also merges into cold
+  callers. A mark on a hot caller that takes in all it calls gave 0.85 and 0.89 for
+  22 KB, but nothing in programs. Both need someone to choose and maintain
+  the marks.
+- **Other limits.** 60 in place of 120 gave 0.89 and 0.93, and 200 gave 0.80 to
+  0.82 and 0.86 to 0.87 for 30 to 55 KB more. The rule as kept gave 0.86 and 0.89.
+- **Merging jump tables and bulk copies like other operations.** 7 KB more code
+  and seven more tables on ARM64, for the same times. They weigh 64, so that only a single
+  caller takes one.
+- **Merging the leaves that cannot be substituted, and binding the computed
+  arguments of a C call** to keep them off the stack: 1% or less, and up to 5%
+  on C calls alone.

@@ -68,6 +68,8 @@ All notable changes to this project are documented in this file. The format is b
   write to it.
 - Typed loops on x86-64 take up to a third less time, among them loops of floats over an array.
 - Typed loops over a list of floats take a quarter less time on x86-64.
+- Calling a C function takes a quarter to a third less time, and `write-byte`, catching an error from a primitive,
+  polling channels, receiving messages, new byte buffers, `gensym` and `dict-remove` up to a quarter less.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.
