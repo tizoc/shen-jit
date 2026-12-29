@@ -494,9 +494,16 @@
          End (message.text B N (bytes ": build it again") 0)
       (refuse VM (read-only B) End)))
 
-\\ The address is cached on a program object. The builder owns its
-\\ dlopen reference even when a worker first resolves the function.
+\\ The address is cached on a program object. Once published it never
+\\ changes, so a call reads it without the program lock, for which every
+\\ isolate that calls C would otherwise wait.
 (define address {(handle state) --> value --> usize}
+  VM F -> (let Known (vm.load (value.ptr F) #value.foreign.address)
+            (if (> Known 0) Known (resolve VM F))))
+
+\\ Another isolate may have resolved it while this one waited. The builder
+\\ owns its dlopen reference even when a worker first resolves the function.
+(define resolve {(handle state) --> value --> usize}
   VM F ->
     (let Shared (> (isolates.group-of VM) 0)
          _ (when Shared (storage.program-lock VM))

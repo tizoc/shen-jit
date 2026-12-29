@@ -1134,3 +1134,19 @@ multiplication, which scatters neighbours too: one list of 1,000,000 took 1.16 t
 on the M3 Max and 1.34 on the Ryzen VM, for the same gain on scattered rows. Multiplying only
 the address of each 64, 128, 512 or 4,096 bytes was worse than either, up to 5 times as long
 for a list of 1,000. Working the stride out only after a collision made no clear difference.
+
+## C addresses without the program lock (2026-12-29)
+
+A program function for C holds its address once it has been looked up. The Shen/0 runtime
+took the program lock at each call to read it, where the C runtime read it with one load.
+Now a call takes the lock only if the address is not there yet, and looks again under it.
+`abs` through `define-foreign`, in ns a call, before and after, best of 7:
+
+| Calls | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| By the builder alone | 26.3, 25.7 | 41.7, 38.0 |
+| By one isolate | 38.3, 25.7 | 48.2, 37.7 |
+| By four isolates at once, each | 550, 27 | 75.9, 38.3 |
+
+The store that publishes the address is a release, and nothing else is read through it, so
+the load needs no order of its own.

@@ -350,4 +350,36 @@
                              R (alias-bytes B B)
                           [R (shen-jit.u8 B 0)])))
 
+\\ ---------------------------------------------------------------------------
+\\ Isolates that call a function together, the first time anything does: each finds its library and its
+\\ address, or waits for the one that does.
+
+(shen-jit.library libc-late ["libc.so.6" "libSystem.dylib" "ucrtbase.dll"])
+(define-foreign c-upper libc-late "toupper" (int32) --> int32)
+
+(define ffi-test.uppers
+  0 X -> X
+  N X -> (ffi-test.uppers (- N 1) (+ X (- (c-upper (+ 96 N)) (+ 64 N)))))
+
+(define ffi-test.caller
+  [Gate Out] -> (do (channel.receive Gate)
+                    (channel.send Out [(c-upper 97) (ffi-test.uppers 26 0)])))
+
+(define ffi-test.gates
+  _ 0 _ -> []
+  Scope N Out -> (let Gate (channel.new 1)
+                      Open (channel.sender Gate)
+                      _ (isolate.spawn-in Scope ffi-test.caller [(channel.give Gate) Out])
+                   [Open | (ffi-test.gates Scope (- N 1) Out)]))
+
+(define ffi-test.together
+  N -> (let In (channel.new N)
+            Out (channel.sender In)
+         (isolate.scope (/. Scope (let Gates (ffi-test.gates Scope N Out)
+                                       _ (map (/. Open (channel.send Open go)) Gates)
+                                    (map (/. Open (channel.receive In)) Gates))))))
+
+(ffi-test.check "isolates that look a function up together" [[65 0] [65 0] [65 0] [65 0] [65 0] [65 0]]
+                (freeze (ffi-test.together 6)))
+
 (ffi-test.report)

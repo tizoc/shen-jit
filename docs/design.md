@@ -659,7 +659,7 @@ tagged indices. For word indices a store checks write permission first.
 ### Tracking open functions
 
 A tracked procedure points at the shared compile stub even if its
-body has already compiled. Under the compile lock, `jit.compile` (`src/runtime/jit/jit.shen0`) checks
+body has already compiled. Under the program lock, `jit.compile` (`src/runtime/jit/jit.shen0`) checks
 the procedure's identity. The builder enters a temporary wrapper that
 prints the call and invokes the original code through a private closure.
 That closure shares the code but bypasses tracking. Workers enter the
@@ -1167,9 +1167,11 @@ acquiring a socket or file and its handler for it.
 **The program is fixed while isolates run.** Defining, foreign definitions and arities are
 refused while an isolate other than the builder has not ended, so nothing patches the code
 isolates run, and the builder never has to stop them. Once they have all ended, the builder
-defines again. The compile lock guards compiling at a first call, the JIT's tables, which
-backtraces read, and the list of native code, which isolates add to; it is recursive, as the
-builder collects while it holds it.
+defines again. One program lock guards what isolates still add to the program: code compiled at
+a first call, the JIT's tables, which backtraces read, the list of native code, published names,
+the numbers of globals, and the address of a C function when it is first called. Later calls of
+that function read its address without the lock. The lock is recursive, as the builder collects
+while it holds it.
 
 **Symbols.** Compiled code first looks for a name in its VM's table of 1,024 symbols that it
 interned lately, and calls the runtime if it is not there. The top 16 bits of an entry hold part
@@ -1185,14 +1187,14 @@ room for the remaining private symbols together. It discards its weak table only
 all have been published. If startup fails, a retry keeps the identities of the symbols
 already published.
 
-After that, an isolate interning a new name checks again under the writer lock and
+After that, an isolate interning a new name checks again under the program lock and
 constructs the symbol with a permanent name. Every isolate sees one symbol for that name,
 so symbols cross by pointer. The table of published symbols is read without the lock. A lookup
 takes one pointer to an array with its own capacity. Growth copies every entry before
 replacing that pointer and keeps the old array for readers until shutdown. A lookup can
 miss a concurrent insertion, so only writers need to check again under the lock. No
 symbol is freed once isolates exist, so names that come from outside belong in strings. Any
-isolate may number a global under the same writer lock. Each VM has slots for the published
+isolate may number a global under the same lock. Each VM has slots for the published
 count rounded up to a batch of 256. A worker joins the table with room for that count. Starting
 a new batch takes the table lock too, commits slots in all live VMs and publishes the count
 before unlocking. If any commitment fails, the count stays at the boundary for retry. Within a
@@ -1204,9 +1206,8 @@ slot address.
 The first thread to end the process runs the profiler and statistics reports once.
 An explicit exit passes its VM directly. At normal exit only the registering thread
 has a reference to the builder for reporting. Only the builder counts its live heap
-and roots. It copies the shared counts under the publication lock. Each VM can read
-the native code totals under the compilation lock. Both locks are released before
-printing those counts.
+and roots. An exit while isolates run takes the program lock before the reports and
+keeps it until the process ends, so nothing adds to the counts or the native code meanwhile.
 
 **Grammars** compile their loops once the functions their guards call exist, which is after
 the form defining the rule has run: the kernel expands a whole file before it evaluates any of
@@ -1257,8 +1258,8 @@ a comparison to every store. It is never freed. C given a shared buffer must not
 
 **Signals.** A Ctrl-C is the builder's: isolates start with SIGINT blocked. Whether loops test for
 an interrupt is the program's, as its code is shared: only code compiled once the REPL catches
-Ctrl-C does, by any isolate, and everything is compiled again then, under the compile lock and the
-lock under which isolates add to the program space, which the walk reads. The builder waits on a
+Ctrl-C does, by any isolate, and everything is compiled again then, under the program lock, under
+which isolates also add to the program space that the walk reads. The builder waits on a
 channel in slices of 50 ms, as a signal handler cannot wake it, and raises "interrupted" between
 them. Isolates read standard input one at a time, through one buffer: the one whose turn it is waits
 for input in slices of 100 ms, between which a kill reaches it, and one waiting for its turn tries
