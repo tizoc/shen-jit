@@ -33,6 +33,9 @@ DRIVER = """
       16 -> (do (vm.store H #machine.cursor.wide A) (usize.of 1))
       17 -> (do (vm.store H #machine.cursor.next (wrap+ H #machine.scratch 1049600)) (usize.of 1))
       18 -> (encoder.op (decode.build.make E) #emit.machine.eq #emit.r.r0 #emit.r.r0 0)
+      19 -> (encoder.op (decode.build.make E) #emit.machine.f-move A B 0)
+      20 -> (encoder.op (decode.build.make E) #emit.machine.f-arg A B 0)
+      21 -> (encoder.op (decode.build.make E) #emit.machine.f-sub A B A)
       _ -> 0))
 
 \\\\ Only macOS keeps a worker. Its reset leaves each area's room, and so the word that says where the room for = ends.

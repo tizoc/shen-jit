@@ -46,6 +46,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
+  takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.
   In the REPL, Ctrl-C ends it with "interrupted", as it ends anything else, also when the error handler reads again.
 

@@ -3,7 +3,8 @@
 #include <stdint.h>
 typedef uintptr_t Word;
 enum { Start, Enter, Finish, Resolve, Size, Close, Free, Label, Pad,
-       Address, Return, Aligned, Imm, Bind, Patch, Branch, Wide, Gap, Equal };
+       Address, Return, Aligned, Imm, Bind, Patch, Branch, Wide, Gap, Equal,
+       FloatMove, FloatArg, FloatSub };
 typedef Word (*Writer)(Word, Word, Word, Word, Word);
 static Writer writer;
 static Word context;
@@ -63,6 +64,34 @@ static Word constant(unsigned value)
     return base;
 }
 
+/* A float register is copied whole. MOVSD between registers keeps the upper
+   half, and so waits for whatever last wrote the one it writes. */
+static void copies(void)
+{
+#if defined(__x86_64__) || defined(_M_X64)
+    for (unsigned op = FloatMove; op <= FloatSub; ++op) {
+        Word c = sj_emit(Enter, 0, 0, 0, 0, 0);
+        assert(c);
+        Word start = EMIT(Size, 0, 0);
+        assert(EMIT(op, op == FloatArg ? 0 : 5 << 3 | 1, 4 << 3 | 1));
+        Word end = EMIT(Size, 0, 0);
+        assert(end > start && EMIT(Return, Result, 0));
+        Word base = EMIT(Finish, 0, 0);
+        assert(base);
+        const unsigned char *code = (const unsigned char *)base;
+        unsigned whole = 0;
+        for (Word k = start; k + 2 < end; ++k)
+            if (code[k] == 0x0F && code[k + 2] >= 0xC0) {
+                assert(code[k + 1] != 0x10 && code[k + 1] != 0x11);
+                whole += code[k + 1] == 0x28;
+            }
+        assert(whole);
+        EMIT(Close, 0, 0);
+        EMIT(Free, base, 0);
+    }
+#endif
+}
+
 static atomic_uint calls;
 static atomic_bool done;
 
@@ -79,6 +108,7 @@ Word exercise(Word h, Writer callback)
 {
     context = h;
     writer = callback;
+    copies();
     for (unsigned n = 0; n < 100; ++n) {
         Word c = sj_emit(Enter, 0, 0, 0, 0, 0);
         assert(c);

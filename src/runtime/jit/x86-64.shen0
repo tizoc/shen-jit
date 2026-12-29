@@ -286,9 +286,14 @@
         (if (float? Source) (rr H W Op R (freg Source))
             (mem H W Op R #xg.sp Source))))
 
+\\ MOVAPS. MOVSD between registers keeps the upper half of the one it
+\\ writes, and so waits for whatever last wrote that.
 (define fmove {(handle cursor) --> usize --> usize --> usize}
   _ R R -> 1
-  H R S -> (sse H 242 (hex "100F") R S))
+  H R S -> (rr H 0 (hex "280F") R S))
+
+(define fload {(handle cursor) --> usize --> usize --> usize}
+  H R X -> (if (float? X) (fmove H R (freg X)) (float-op H 0 (hex "100F") R X)))
 
 (define fsave {(handle cursor) --> usize --> usize --> usize}
   H Dest R ->
@@ -321,8 +326,7 @@
 (define fbinary {(handle cursor) --> usize --> usize --> usize --> usize --> usize}
   H Op A B C ->
     (let R (if (and (= A C) (not (= A B))) (usize.of 4) (fout A))
-      (do (if (and (float? B) (= R (freg B))) (usize.of 1)
-              (float-op H 0 (hex "100F") R B))
+      (do (fload H R B)
           (float-op H 0 Op R C)
           (fsave H A R))))
 
@@ -548,7 +552,7 @@
         #machine.f-abs -> (sign H A B false)
         #machine.f-sqrt -> (do (float-op H 0 (hex "510F") (fout A) B)
                                (fsave H A (fout A)))
-        #machine.f-arg -> (float-op H 0 (hex "100F") (fr A) B)
+        #machine.f-arg -> (fload H (fr A) B)
         #machine.f-result -> (fsave H A 0)
         #machine.f-call -> (invoke H X)
         #machine.f-add -> (fbinary H (hex "580F") A B D)

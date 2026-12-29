@@ -416,3 +416,29 @@ loop counters and converted them at every access.
   61.06 against 23.05 and 61.40 (seven alternated runs). With `fx=` (11 alternated runs), a typed helper for the next
   state took 27.15 and 65.92, the state as the recursive call's first argument 23.99 and 63.04, and the local
   ascription 23.27 and 62.12, which stays.
+
+## x86-64 float registers written whole again (2026-12-29, the idle Ryzen VM, against the commit before)
+
+- **Why.** The performance history showed the typed numeric programs taking 47% longer on x86-64 since 0.22, whose
+  generator, written in Shen/0, replaced SLJIT. It cleared a register before `cvtsi2sd` but copied one to another with
+  `movsd`, so it had lost half of the fix of 2026-11-16 ("x86-64 float registers written whole", above).
+- **What.** A register copy is `movaps` in moves, arguments and the first operand of arithmetic. A load from the frame
+  stays `movsd`, which writes the whole register. arm64 is unchanged.
+- **Measured** with the typed programs built closed, 16 alternating rounds pinned to a core, medians in ms, every
+  check equal:
+
+  | | 0.21 | before | after |
+  | --- | ---: | ---: | ---: |
+  | matmul | 45.6 | 49.8 | 49.8 |
+  | mandelbrot | 13.9 | 22.6 | 14.0 |
+  | spectral | 20.7 | 53.2 | 19.8 |
+  | n-body | 2.76 | 4.46 | 3.84 |
+  | heat | 60.1 | 83.0 | 82.9 |
+
+  The typed tracer did not move: 634 ms before and 633 after, against 648 in 0.21.
+- **Rejected: the same for `sqrtsd`,** which also writes only the low half. Copying its operand into the destination
+  first left n-body no faster, at 3.93.
+- **What is left** of heat, matmul and n-body is where a loop keeps a buffer's address and limits. The C runtime let
+  them compete with the loop's words for registers. Here x86-64 keeps them in the frame and loads two at each access,
+  while arm64 gives them its spare registers ("An addition and a move at every access" in [jit.md](jit.md)).
+- `tests/shen0/runtime/publication.c` reads the bytes of each kind of copy on x86-64, and fails without the change.

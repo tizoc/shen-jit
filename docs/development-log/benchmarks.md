@@ -462,9 +462,9 @@ Of 0.23 against 0.20:
   which brought the code generator written in Shen/0. The Mac's time is within 2%. Three
   runs of each part, pinned to a core, in ms, 0.21 and then 0.23: spectral 20.7 and 53.4,
   n-body 2.7 and 4.5, mandelbrot 13.9 and 22.5, heat 60.0 and 82.9, matmul 45.5 and 49.6.
-  The likely cause, not tested yet: the new generator copies float registers with `movsd`,
-  which waits for what last wrote the destination. SLJIT had been patched to use `movaps`
-  for that reason on 2026-11-16 ([numeric.md](numeric.md)).
+  The new generator copied float registers with `movsd`, which SLJIT had been patched not to
+  do, and keeps a loop's buffer bounds in the frame. The first is fixed after 0.23, and the
+  second is not ([numeric.md](numeric.md)).
 - **Startup on x86-64 went from 1.6 to 2.1 ms** in 0.22. On the Mac it is as it was.
 - **Executables are smaller,** by 1.6% on macOS, 6% on Linux x86-64, 8% on Windows and 28
   and 37% for the static Linux ones. The dynamic Linux arm64 one is 2.6% larger.
