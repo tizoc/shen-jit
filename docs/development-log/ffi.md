@@ -414,3 +414,22 @@ The names given for one library share a key of 2,048 bytes, in C too, and
 a longer list is reported as not found. Sizing the key from the names
 took 16 lines for 12 and worked. Nothing comes near the limit, so
 document it.
+
+## Finding a NUL in a string for C (2026-12-29)
+
+A string given to C is copied with a NUL after it, and one with a NUL inside is refused. The
+Shen/0 runtime looked for it with a loop over the bytes, about 0.33 ns each on the M3 Max and
+0.46 on the Ryzen VM, where the C runtime called `memchr`. Now it makes the copy and compares
+`strlen` of it with the size, as it does for file names. ns a call of `strlen`, before and
+after, best of 7:
+
+| Length | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| 0 | 36.6, 38.1 | 56.0, 55.2 |
+| 7 | 42.3, 40.3 | 60.3, 55.0 |
+| 16 | 43.1, 39.7 | 66.1, 56.5 |
+| 1,024 | 389, 83 | 524, 73 |
+| 65,536 | 21,708, 3,030 | 30,058, 1,933 |
+
+The C runtime took 3,162 and 1,889 ns for the last. A string with a NUL is now copied before
+it is refused.

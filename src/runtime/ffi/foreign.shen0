@@ -28,15 +28,16 @@
     (let N (data.size X)
          Start (storage.used VM #space.convert)
          End (wrap+ Start (shr N 3) 1)
-      (cases (not (clean? X 0 N)) (reject VM X (bytes " has a NUL in it"))
-             (> End (storage.maximum #space.convert)) (oom VM)
-             (storage.ensure VM #space.convert End)
-               (let P (storage.address VM #space.convert Start)
-                 (do (vm.store P (shr N 3) 0)
-                     (io.copy VM P (pointer.base X) N)
-                     (storage.publish VM #space.convert End)
-                     (put VM I Start)))
-             true (oom VM))))
+      (if (or (> End (storage.maximum #space.convert)) (not (storage.ensure VM #space.convert End)))
+          (oom VM)
+          (let P (storage.address VM #space.convert Start)
+               _ (vm.store P (shr N 3) 0)
+               _ (io.copy VM P (pointer.base X) N)
+            \\ C reads the copy up to its first NUL, which must be the one after it.
+            (if (= (ffi.call (io.service VM #io.stdio.strlen) P 0 0 0 0 0) N)
+                (do (storage.publish VM #space.convert End)
+                    (put VM I Start))
+                (reject VM X (bytes " has a NUL in it")))))))
 
 (define word {(handle state) --> usize --> usize --> value --> boolean}
   VM I T X ->

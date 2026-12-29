@@ -122,6 +122,28 @@
 (ffi-test.check "a long string" 5000 (freeze (length-of (ffi-test.repeat 500 "0123456789"))))
 (ffi-test.check "a NUL in a string" "foreign:"
                 (freeze (ffi-test.prefix 8 (hd (tl (ffi-test.result (freeze (length-of (cn "a" (n->string 0))))))))))
+
+\\ Every length up to 40 with no NUL, and with one at each place.
+(define ffi-test.lengths
+  41 -> []
+  N -> [(length-of (ffi-test.repeat N "x")) | (ffi-test.lengths (+ N 1))])
+
+(define ffi-test.with-nul
+  I N -> (@s (ffi-test.repeat I "x") (n->string 0) (ffi-test.repeat (- N (+ I 1)) "x")))
+
+(define ffi-test.refused
+  41 _ -> 0
+  N N -> (ffi-test.refused (+ N 1) 0)
+  N I -> (+ (if (= error (hd (ffi-test.result (freeze [passed (length-of (ffi-test.with-nul I N))])))) 1 0)
+            (ffi-test.refused N (+ I 1))))
+
+(define ffi-test.up-to
+  41 -> []
+  N -> [N | (ffi-test.up-to (+ N 1))])
+
+(ffi-test.check "strings of every length" (ffi-test.up-to 0) (freeze (ffi-test.lengths 0)))
+(ffi-test.check "a NUL at every place of each" 820 (freeze (ffi-test.refused 1 0)))
+(ffi-test.check "and then one without" 5 (freeze (length-of "after")))
 (ffi-test.check "a result pointing into a string" "ello" (freeze (rest "hello")))
 (ffi-test.check "and into a long one" 4999 (freeze (length-of (rest (ffi-test.repeat 500 "0123456789")))))
 
