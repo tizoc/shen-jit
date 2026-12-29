@@ -5,15 +5,15 @@
                 argument-slots physical position push-slots scalar? signed? slot-count
                 code.targets code.targets-> code.literals code.literals-> code.layout->
                 code.writable code.writable->
-                code.verifier code.loop-depth code.loop-depth-> code.cursor-depth
+                code.loop-depth code.loop-depth-> code.cursor-depth
                 code.cursor-depth-> code.invariants code.invariants->
                 code.fast code.fast-> code.leaves code.leaves->)
   (use shen-jit)
   (externals (external shen0.instructions))
   (externals [target-first dispatch ref u8 address array-view atomic back branch bytes bulk clone done first fixed fn-i32
-              i32 i64 install into-capacity linux local machine main mixed none
+              i32 install into-capacity linux local machine main mixed none
               put-byte save-word seq shadow size sys sys.boot
-              sys.restorer sys.sample sys.worker usize widen])
+              sys.restorer sys.sample sys.worker usize])
   (export emit-exports emit-program function-address location lower-functions patch-targets prepare-image
           target-hole)
 
@@ -173,17 +173,16 @@
     (let Start (position C)
          _ (trap-error
              (let _ (if (= F sys.sample) (emit C signal-frame) skip)
-                  E (verified-body C F Params Body)
                   Entry (assoc F (code.fast C))
-                  Leaf (if (= Entry []) (unframed? C F Params E) (nth 3 Entry))
+                  Leaf (if (= Entry []) (unframed? C F Params Body) (nth 3 Entry))
                   _ (emit C (if Leaf loop-enter enter))
-                  _ (loop-entry C F Params (if (or Leaf (registers? Entry)) [] E))
+                  _ (loop-entry C F Params (if (or Leaf (registers? Entry)) [] Body))
                   _ (if Leaf (code.loop-depth-> C (length Params)) skip)
                (allocate C Start (< (calls Counts F) 10) (length Params) (if (= Entry []) [] (nth 2 Entry))
                          (cases Leaf leaf-return
                                 (stack-call? Entry) [leave (length Params)]
                                 true leave)
-                         (/. G (do (code.message-> G (function-site F)) (lower G E Params [F 0] [])))))
+                         (/. G (do (code.message-> G (function-site F)) (lower G Body Params [F 0] [])))))
              (/. E (error "emitting ~S at byte ~A: ~A" F (position C) (error-to-string E))))
       [[F Start] | (emit-functions C Rest Counts)]))
 
@@ -192,14 +191,6 @@
 (define unframed?
   C F [X] E -> (and (not (= X [])) (or (<= (inline.leaf-size E) 5) (word-body? C F true E true)))
   _ _ _ _ -> false)
-
-\\ In proof mode an inconclusive store-range query selects the byte loop.
-(define verified-body
-  C F Params Body ->
-    (let Wide (widen-loop F Params Body)
-      (if (or (shen-jit.same? Wide Body) (= (code.verifier C) []) (certified? C widen [] []))
-          Wide
-          Body)))
 
 (define emit-startup
   _ [] -> []
@@ -270,11 +261,6 @@
     (write-local C X I V Stack Path)
     where (and (not (= (code.loop-depth C) 0)) (proven? [local pair X] I Path))
   C [sys sys.save [save-word A X]] Stack discard Path -> (lower-atomic C sys.save A X Stack Path)
-  \\ A fused word store leaves no result, so only these can use one.
-  C [write-field [At usize] [local usize X] Value] Stack discard Path ->
-    (do (lower C Value Stack [] Path)
-        (emit C [write-field At 8 (cursor C Stack X)]))
-    where (not (= [] (cursor C Stack X)))
   C [write-field [At E] Base Value] Stack discard Path ->
     (do (store-operands C Base Value Stack Path) (emit C [write-field At (field-width E)]))
 
@@ -317,9 +303,6 @@
     (do (lower C B Stack [] Path) (emit C save-pair)
         (lower C I [[] | Stack] [] Path)
         (emit C [load-le K]))
-  C [store-le K B I W] Stack _ Path -> (store-little-endian C K B I W Stack Path)
-  C [read-field [At usize] [local usize X]] Stack _ Path ->
-    (emit C [read-field At 8 (cursor C Stack X)]) where (not (= [] (cursor C Stack X)))
   C [read-field [At E] Base] Stack _ Path ->
     (do (lower C Base Stack [] Path) (emit C [read-field At (field-width E)]))
   C [write-field [At E] Base Value] Stack _ Path ->
@@ -456,10 +439,6 @@
       (emit C [patch jump End (position C)])))
 
 (define lower-branch
-  \\ A dominating literal bound implies every smaller unsigned test.
-  C [binary usize lt [wide 0 I] [size [local pair X]]] Yes No Stack Tail Path ->
-    (lower C Yes Stack Tail [[true [binary usize lt [wide 0 I] [size [local pair X]]]] | Path])
-    where (dominates? [size [local pair X]] [wide 0 I] Path)
   C [into-capacity Test] Yes _ Stack Tail Path ->
     (lower C Yes Stack Tail (assumptions Test true Path))
   \\ A discarded constant or local needs no code. Jump past the other
@@ -538,14 +517,7 @@
   C Jumps -> (map (/. J (table-label C J)) Jumps))
 
 \\ Read an immutable base directly into the left operand register
-\\ after computing the value. Special loop cursors have their own homes.
-(define cursor
-  C Stack X ->
-    (let D (- (length Stack) (local-slot X Stack))
-      (cases (= D (code.loop-depth C)) loop-get
-             (= D (code.cursor-depth C)) cursor-get
-             true [])))
-
+\\ after computing the value. Loop cursors have their own homes.
 (define store-operands
   C [local T X] V Stack Path ->
     (let I (local-slot X Stack)
@@ -750,19 +722,9 @@
   C T B I V Stack Path ->
     (do (access C B I Stack Path)
         (emit C save)
-        (lower C (if (= T u8) (byte-source V) V) [[] [] | Stack] [] Path)
+        (lower C V [[] [] | Stack] [] Path)
         (emit C pop)
         (emit C (store-view T))))
-
-(define store-little-endian
-  C K B I W Stack Path ->
-    (do (lower C W Stack [] Path)
-        (emit C keep-word)
-        (lower C I Stack [] Path)
-        (emit C keep-left)
-        (lower C B Stack [] Path)
-        (emit C [store-le K])
-        (lower C [variant 1 usize [binary usize add I [wide 0 K]]] Stack [] Path)))
 
 \\ Locals and arguments
 
@@ -978,14 +940,6 @@
         (transfer C Rest Stack Path (- I 1)))
     where (and (> (code.loop-depth C) 0) (= (local-slot X Stack) I)
                (proven? [local pair X] J Path))
-  \\ Commit the accumulator before updating an independent counter.
-  \\ No remaining argument can read the newly written slot.
-  \\ Keep two-index loops on their existing transfer path.
-  C [[T E] [usize [binary usize Op [local usize X] [wide 0 N]]]] Stack Path 1 ->
-    (do (lower C E Stack [] Path)
-        (emit C [replace T 1 (- (length Stack) 1)])
-        (emit C [loop-adjust Op N]))
-    where (and (scalar? T) (not (= T usize)) (counter? C Stack X Op N))
   C [[usize [binary usize Op [local usize X] [wide 0 N]]]] Stack _ 0 ->
     (emit C [loop-adjust Op N])
     where (counter? C Stack X Op N)
@@ -1028,7 +982,7 @@
 
 (define write-local
   C X I V Stack Path ->
-    (do (operands C I (byte-source V) Stack Path)
+    (do (operands C I V Stack Path)
         (emit C (read-slot Stack (local-slot X Stack) [write-byte]))))
 
 (define loop-slot
@@ -1243,36 +1197,4 @@
   _ -> false)
 
 (define immediate-shift?
-  T Op N -> (and (element? Op [shl shr sar rotr rotl]) (< N (bits T))))
-
-\\ The store already takes the low byte.
-(define byte-source
-  [convert i64 u8 V] -> V
-  V -> V)
-
-\\ Widening
-
-(define widen-loop
-  F [W N I B] [branch Zero Done [branch End Fail [branch Short Error Step]]] ->
-    [branch Zero Done [branch End Fail [branch Short Error
-      (widths [4 8 2] [local pair B] [local usize I] [local usize N] [local i64 W] Step)]]]
-    where (= [Zero Done End Short Step]
-             [[binary usize eq [local usize N] [wide 0 0]]
-              [variant 1 usize [local usize I]]
-              [binary usize ge [local usize I] [size [local pair B]]]
-              [binary usize gt [local usize N] [binary usize sub [size [local pair B]] [local usize I]]]
-              [call F [[pair [put-byte [local pair B] [local usize I] [convert i64 u8 [local i64 W]]]]
-                       [usize [binary usize add [local usize I] [wide 0 1]]]
-                       [usize [binary usize sub [local usize N] [wide 0 1]]]
-                       [i64 [binary i64 shr [local i64 W] [literal 8]]]]]])
-  _ _ Body -> Body)
-
-\\ Recognize the checked little-endian loop by its entire successful
-\\ path, independent of function and parameter names. Preserve the error
-\\ arms and zero case. At dispatch, 0 < N <= length - I, so a store of
-\\ N bytes fits and I + N cannot wrap. Other widths take the byte step.
-(define widths
-  [] _ _ _ _ Step -> Step
-  [K | Ks] B I N W Step ->
-    [branch [binary usize eq N [wide 0 K]]
-      [store-le K B I W] (widths Ks B I N W Step)]))
+  T Op N -> (and (element? Op [shl shr sar rotr rotl]) (< N (bits T)))))

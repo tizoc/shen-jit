@@ -2,8 +2,8 @@
   (import shen0 bits put? signed?)
   (use shen-jit)
   (use smt)
-  (externals [add array-view binary checked-add checked-mul checked-sub eq ge gt i i8 i16 i32 i64
-              l le literal local lt mul n overflow pair shadow size sub u8 u16 u32 u64 usize wide widen])
+  (externals [add array-view binary checked-add checked-mul checked-sub eq ge gt i8 i16 i32 i64
+              le literal local lt mul overflow pair shadow size sub u8 u16 u32 u64 usize wide])
   (export safe?)
 
 \\ Pass --smt to compile.shen or macos.shen for additional bounds and
@@ -164,12 +164,7 @@
           (prove? Budget (expr-bounds T Y (expr-bounds T X Facts))
                   (overflow-goal T Op [(operator Op) X Y])))))
 
-\\ widen-loop matches the complete byte loop. On its success path I < L
-\\ makes the subtraction exact. The end fits in L, itself a machine word.
 (define check
-  Budget widen _ _ ->
-    (prove? Budget [[<= 0 i] [< i l] [< 0 n] [<= n [- l i]]]
-                  [and [<= [+ i n] l] [< [- [+ i n] 1] l]])
   Budget [overflow T Op] [A B] Path ->
     (if (> (length Path) 24)
         false

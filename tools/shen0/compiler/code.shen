@@ -4,7 +4,7 @@
   (externals
     [diagnose halt i8 u8 i16 u16 float pair tagged
      literal wide variant tag project second join convert
-     i64 checked-add checked-sub checked-mul checked-quot checked-rem overflow binary add sub mul mul-high umull quot rem band bor bxor mask shift shl shr sar rotl rotr
+     i64 checked-add checked-sub checked-mul checked-quot checked-rem overflow binary add sub mul mul-high quot rem band bor bxor mask shift shl shr sar rotl rotr
      fl+ fl* fl- fl/ fl< compare eq lt le gt ge zero nonzero adjust
 
      status initial-stack argc enter leave leaf-return signal-frame exit
@@ -17,7 +17,7 @@
      direct mov registers r-save r-restore frame unframe r-param r-bind r-load r-left v-def v-read v-left v-end v-drop
      read-field write-field field-index load-view scratch view data count zeros at at-i32 at-usize indexed check-array check-index
      fetch fetch-usize fetch-indexed store store-indexed store-byte store-i32 store-usize
-     load-le store-le keep-left keep-word store-pointer
+     load-le keep-left store-pointer
      c-entry c-return c-import sys.ccall sys.kernel sys.thread sys.set-thread kernel kernel-arg write interrupted failed advance remaining
      sys.copy-words sys.fill-words sys.mix-stripes sys.sqrt-bits sys.load16 sys.save16 sys.save sys.word sys.invoke sys.pc sys.exchange sys.increment sys.store-release sys.acquire sys.release
      sys.barrier sys.cache-info sys.clean sys.invalidate sys.publish]))

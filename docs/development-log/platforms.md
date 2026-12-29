@@ -2658,6 +2658,27 @@ runtimes for all four platforms are the same byte for byte.
 one function until the day before. With a function that finds the room, a byte buffer of
 16 bytes takes 11.4 ns, from 10.6, and with a flag 11.7. It would save a few lines.
 
+## Compiler rules that no longer did anything (2026-12-29)
+
+A reviewer suggested looking for special cases of the Shen/0 compiler that later ones
+had made useless. Each of about 130 rules in `lower.shen` and `allocate.shen` was
+removed alone, and the runtime compiled for Linux arm64 and x86-64 and compared.
+
+- **Eight changed nothing, in the runtime or the examples, and are gone:** wide stores
+  for a loop that writes a word byte by byte, with its proof and encoders, UMULL for the
+  product of two halves, which only the scalar XXH3 loop had used before NEON, word
+  fields reached through a loop's register, a bound already known from a larger constant,
+  a store of a byte without its conversion, a word argument set before an independent
+  counter, and a move folded into a binding. Built with the same build id, the runtimes
+  for all four platforms are the same byte for byte, also the closed, static, guarded and
+  diagnosing ones.
+- **About a dozen save up to 60 bytes each** on either processor. Without 11 of them
+  together, loading six libraries and the tests of `=`, JSON and e-graphs took within
+  0.25% of the cycles on an M3 Max. They stay: most shorten the examples too, and they
+  were not timed on x86-64.
+- **The second loop register on ARM64 stays.** It saves 260 bytes, and loading libraries
+  takes 0.7% more cycles without it.
+
 ## An object type that does not exist has no words (2026-12-29, Apple M3 Max)
 
 A first version of the work on `str`, `intern` and new byte buffers took type 0 for a string

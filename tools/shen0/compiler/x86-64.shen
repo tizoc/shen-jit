@@ -483,7 +483,6 @@
   C [scratch N] -> (do (instruction C x-sp) (instruction C x-count N))
   C check-index -> (do (instruction C x-check-index) (x-bounds C))
   C keep-left -> (instruction C x-keep-left)
-  C keep-word -> (instruction C x-keep-word)
   \\ Reject an offset past the end or a short remainder before reading.
   C [load-le K] ->
     (do (instruction C branch-le 5 (x-five 89 90 72 41 194))  \\ pop rcx; pop rdx; sub rdx,rax
@@ -492,7 +491,6 @@
         (cases (= K 2) (instruction C branch-le 4 (x-four 15 183 4 1))
                (= K 4) (instruction C branch-le 3 (x-three 139 4 1))
                (= K 8) (instruction C branch-le 4 (x-four 72 139 4 1))))
-  C [store-le N] -> (instruction C x-store-le N)
   C [project K] -> (do (instruction C branch-le 3 (x-three 69 133 192))  \\ test r8d,r8d
                        (instruction C branch-le 2 (x-two 117 5)) (instruction C x-literal K))
   C [load-view Op] -> (do (instruction C branch-le 2 (x-two 89 90)) (x-indexed C Op))

@@ -152,13 +152,13 @@
   [Op | _] -> false
     where (element? Op [direct literal wide variant project convert binary mask shift adjust
                         patch replace discard v-drop loop-adjust cached cached-left cached-pair indexed cached-indexed
-                        read-field write-field field-index load-view scratch count save-pair check-array load-le store-le])
+                        read-field write-field field-index load-view scratch count save-pair check-array load-le])
   Op -> false
     where (element? Op [tag second join argument wide-argument child-argument
                         save save-pair save-tag restore restore-pair pop
                         loop-get loop-left cursor-left loop-put cursor-get cursor-put view zeros check-index
                         fetch fetch-usize fetch-indexed store store-indexed store-byte store-i32 store-usize
-                        keep-left keep-word store-pointer advance sys.sqrt-bits sys.load16 sys.save16 sys.save sys.word sys.pc
+                        keep-left store-pointer advance sys.sqrt-bits sys.load16 sys.save16 sys.save sys.word sys.pc
                         sys.exchange sys.increment sys.store-release sys.acquire sys.release sys.thread sys.cache-info sys.clean sys.invalidate sys.barrier sys.publish])
   Op -> (error "unclassified register effect ~S" Op))
 
@@ -297,8 +297,6 @@
   cursor-left _ _ -> [r-left 11]
   [cached R] _ _ -> [r-load (+ 9 R)]
   [cached-left R] _ _ -> [r-left (+ 9 R)]
-  [read-field N 8 Base] _ Arm -> [direct sys.word 0 (if (= Base cursor-get) 11 (if Arm 10 7)) N]
-  [write-field N 8 Base] _ Arm -> [direct sys.save 0 (if (= Base cursor-get) 11 (if Arm 10 7)) N]
   [v-read D Op J V] Homes _ ->
     (let R (if (= V []) (home D Homes) (interval.reg V))
       (cases (= R []) [v-read D Op J V]
@@ -353,7 +351,6 @@
     [[I [direct sys.save S A N]] | More]
   [[I [r-left A]] [_ [write-field N 8]] | More] -> [[I [direct sys.save 0 A N]] | More]
   [[I [r-load S]] [_ [direct sys.save 0 A N]] | More] -> [[I [direct sys.save S A N]] | More]
-  [[I [r-load A]] [_ [r-bind D]] | More] -> [[I [direct mov D A]] | More]
   Ops -> Ops)
 
 (define destination
@@ -388,13 +385,6 @@
               (and (element? Op [sub mul mul-high]) (not (x86? C)))))
 
 (define replay
-  \\ UMULL reads the low halves. Shift the high half into w0 and
-  \\ leave the original low operand in its allocated register.
-  C [[I [r-load A]] [_ [mask usize 4294967295]] [_ keep-left] [_ [r-load B]]
-     [_ [shift usize shr 32]] [_ [binary usize mul]] | Rest] Labels Removed P F ->
-    (do (emit C [direct shift 0 B shr 32])
-        (play C [[I [direct binary umull 0 A 0]] | Rest] Labels Removed P F))
-    where (not (x86? C))
   C [[I [r-load A]] [_ [mask usize M]] | Rest] Labels Removed P F ->
     (play C [[I [direct band 0 A M]] | Rest] Labels Removed P F) where (not (x86? C))
   \\ A save stages the value for a later pop. The accumulator dies.

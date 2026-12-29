@@ -228,7 +228,7 @@
   [binary Op D A B] ->
     (+ (cases (= Op add) 2332033024 (= Op sub) 3405774848
               (= Op band) 2315255808 (= Op bor) 2852126720 (= Op bxor) 3388997632
-              (= Op mul) 2600500224 (= Op mul-high) 2613083136 (= Op umull) 2610985984)
+              (= Op mul) 2600500224 (= Op mul-high) 2613083136)
        (* B 65536) (* A 32) D)
   [adjust Op D A N] -> (+ (if (= Op add) 2432696320 3506438144) (* N 1024) (* A 32) D)
   [sys.word D A N] ->
@@ -418,7 +418,6 @@
   C [scratch N] -> (do (instruction C arm-sp) (instruction C arm-movz 2 N))
   C check-index -> (do (instruction C arm-check-index) (arm-bounds C))
   C keep-left -> (instruction C arm-keep-left)
-  C keep-word -> (instruction C arm-keep-word)
   \\ Pop base and length. Subtracting the byte offset must not borrow,
   \\ and the remaining unsigned length must cover the full load.
   C [load-le K] ->
@@ -428,7 +427,6 @@
         (instruction C branch-le 4 1409286210)              \\ b.hs +8
         (arm-fail C "byte range out of bounds")              \\ brk
         (instruction C branch-le 4 (cases (= K 2) 2019584032 (= K 4) 3093325856 (= K 8) 4167067680)))
-  C [store-le N] -> (instruction C arm-store-le N)
   C [project K] -> (do (instruction C branch-le 4 889192515) (instruction C arm-movz 0 K))  \\ cbnz w3,+8
   C [load-view Op] -> (do (instruction C arm-pop) (arm-indexed C Op))
   C store-usize -> (do (instruction C branch-le 4 2852127715) (instruction C arm-restore-pair)

@@ -119,7 +119,7 @@
                    "fixnum overflow accepted")
 (host-check.expect (and (= (fxquotient -7 3) -2) (= (fxremainder -7 3) -1))
                    "wrong signed division")
-(host-check.expect (shen0.proof.safe? widen [] []) "valid widening proof rejected")
+(host-check.expect (shen0.proof.safe? [wide 0 4] [wide 0 3] []) "valid index rejected")
 (host-check.expect (not (shen0.proof.safe? [wide 0 3] [wide 0 3] [])) "invalid index accepted")
 
 (let Query [[< i 0] [>= i 0]]

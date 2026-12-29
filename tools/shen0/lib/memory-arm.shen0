@@ -43,14 +43,4 @@
         (err 1)))
 
 (define arm-keep-left {(span u8) --> usize --> (result.t (i32 * usize))}
-  B I -> (branch-le B I 4 2852127713))
-
-(define arm-keep-word {(span u8) --> usize --> (result.t (i32 * usize))}
-  B I -> (branch-le B I 4 2852127715))
-
-(define arm-store-le {(span u8) --> usize --> i64 --> (result.t (i32 * usize))}
-  B I N ->
-    (cases (= N 2) (branch-le B I 4 2015455235)
-           (= N 4) (branch-le B I 4 3089197059)
-           (= N 8) (branch-le B I 4 4162938883)
-           true (err 2))))
+  B I -> (branch-le B I 4 2852127713)))
