@@ -209,6 +209,7 @@
 
 (shen.x.namespace shen0
   (use shen0.lower => lower)
+  (use shen-jit)
   (export build-forms option? report-image)
 
 \\ Authorize the whole program before selecting bodies. Reporting
@@ -228,7 +229,10 @@
                        (cons? (code.imports Code)) 544
                        (= (nth 3 (code.layout Code)) []) 176
                        true 288)
-         Image (name-functions Options Machine Header (position Code) Bare Starts)
+         \\ The code can start on a page after the headers. ELF's e_entry says
+         \\ where. COFF symbols are relative to .text and don't need it.
+         Entry (shen-jit.u32 Bare 24)
+         Image (name-functions Options Machine Entry (position Code) Bare Starts)
          _ (report-image Options Header Code (tl Selected) Starts Bare Image)
       Image))
 

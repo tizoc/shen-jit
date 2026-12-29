@@ -9,6 +9,13 @@ EXAMPLES = NEW / "examples" / "lines"
 SOURCE = """
 (define grow {i32 --> i32 --> i32} 0 Acc -> Acc N Acc -> (grow (wrap- N 1) (wrap* Acc 3)))
 (define main {i32 --> i32} Argc -> (wrap+ (grow Argc 1) (grow 2 Argc)))"""
+# Writable data puts the code of a Linux executable on a page of its own.
+STATE = """
+(static state (count : i32 0))
+(define bump {i32 --> i32}
+  0 -> (state.count)
+  N -> (do (state.count-> (wrap+ (state.count) 21)) (bump (wrap- N 1))))
+(define main {i32 --> i32} Argc -> (bump (wrap+ Argc 1)))"""
 LIBRARY = """({platform} arena)
 (c-export "second" twice)
 (c-export "first" entry)
@@ -37,11 +44,16 @@ def elf(image):
         return None
     assert names == ["", ".text", *dynamic, ".shstrtab", ".symtab", ".strtab"]
     code, symbols, strings = rows[1], *rows[-2:]
-    # No loaded segment reaches the names.
+    # The entry point is the start of the code. A library has none.
+    entry = struct.unpack_from("<Q", image, 24)[0]
+    assert entry in (0, code[3]), (hex(entry), hex(code[3]))
+    # No loaded segment reaches the names, and the executable one holds the code.
     first, entries = struct.unpack_from("<Q", image, 32)[0], struct.unpack_from("<H", image, 56)[0]
     for i in range(entries):
-        kind, _, offset, _, _, length = struct.unpack_from("<2I4Q", image, first + 56 * i)
+        kind, flags, offset, _, _, length = struct.unpack_from("<2I4Q", image, first + 56 * i)
         assert kind != 1 or offset + length <= symbols[4]
+        if kind == 1 and flags & 1:
+            assert offset <= code[4] and code[4] + code[5] <= offset + length
     assert code[3] == code[4] and symbols[6:8] == (count - 1, symbols[5] // 24)
     found = []
     for i in range(1, symbols[5] // 24):
@@ -107,8 +119,10 @@ def check(root, target, source, *flags):
     host(NEW, "compile.shen", "--strip", *flags, target, source, dest)
     bare = dest.read_bytes()
     assert first[-2] == "names" and int(first[1]) == len(image) == len(bare) + extra and extra
-    end = header + int(first[5]) + int(first[7])
-    assert image[header:end] == bare[header:end]
+    # On Linux the code can start on a page after the headers.
+    start = struct.unpack_from("<Q", bare, 24)[0] if system == "linux" else header
+    end = start + int(first[5]) + int(first[7])
+    assert image[start:end] == bare[start:end]
     assert READERS[system](bare) is None
     if system == "macos":
         assert host(NEW, "macos.shen", *flags, source, dest) == b""
@@ -121,7 +135,7 @@ def check(root, target, source, *flags):
         if not line.startswith("body "):
             continue
         _, at, length, _, _, name = line.split(" ", 5)
-        got = names[header + int(at)]
+        got = names[start + int(at)]
         bodies += 1
         if not name.startswith("["):
             assert got[1] in (name, name + ".c-entry"), (got, line)
@@ -162,6 +176,12 @@ def main():
             if target == NATIVE:
                 for i, image in enumerate(images):
                     run(launch(root, f"names-{i}", image), 12)
+            source.write_text(STATE)
+            names, *images = check(root, target, source)
+            assert "bump" in names, names
+            if target == NATIVE:
+                for i, image in enumerate(images):
+                    run(launch(root, f"state-{i}", image), 42)
             system = target.split("-")[0]
             if system == "linux":
                 # An import adds the dynamic section, writable data and glibc.

@@ -2,6 +2,26 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Function addresses in Linux executables (2026-12-29, the Ryzen VM)
+
+`.text` and every symbol of a Linux executable with imports or static
+data had the wrong address. The pass that names functions was given the
+size of the headers, 544 or 288 bytes, as the place of the code, but
+there the code starts on a page of its own, after the literals: at
+0x8000 in the x86-64 runtime and at 0x10000 in the ARM64 one. Compact
+executables, where the code does follow the headers, and libraries were
+right. In GDB a breakpoint on a function of such a program never stopped
+it. The pass now takes the address from the ELF header's entry point, and
+GDB stops there and names the callers.
+
+`names.py` had looked up each function at the same wrong place. It now
+compares `.text` with the entry point and with the executable segment,
+and also compiles a program with static data.
+
+The launcher is built with `--strip`. Given the same build id, its 24
+runtimes and runners, over four targets, are byte for byte as before.
+Without `--strip` only the section and symbol tables differ.
+
 ## Little-endian reads without their range check (2026-12-24)
 
 `read-le32` and `read-le64` check their range at run time, also under
