@@ -266,13 +266,13 @@
 \\ Reload its name from the root array after allocating the message.
 (define time {(handle state) --> value --> value}
   VM X ->
-    (cases (= (objects.short-name X) (usize.of-halves (hex "78") (hex "696E7504")))   \\ unix
+    (cases (= (objects.short-name X) (packed-name "unix"))
              (let T (scratch VM)
                (if (= (one VM #stdio.gettimeofday T) 0)
                    (let Micro (wrap+ (wrap* (vm.load T 0) 1000000) (bit-and (vm.load T 1) 4294967295))
                      (numbers.box VM (fl/ (float.from-i64 (i64.bits-usize Micro)) (float.from-i64 1000000))))
                    (runtime.error VM (bytes "gettimeofday failed"))))
-           (= (objects.short-name X) (hex "6E757203"))                                \\ run
+           (= (objects.short-name X) (packed-name "run"))
              (let T (ffi.call (service VM #stdio.clock) 0 0 0 0 0 0)
                (numbers.box VM (fl/ (float.from-i64 (i64.bits-usize T)) (float.from-i64 1000000))))
            true (message.message VM (bytes "get-time: ") X (bytes " is not run or unix"))))

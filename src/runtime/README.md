@@ -100,7 +100,8 @@ only exported names are visible to clients. For example, the `emit`,
 The two `.shen` files run at build time. [syntax.shen](syntax.shen)
 expands scoped cleanup and common instruction forms. Its `let-value` binds
 values in turn and returns the first `#vm.cleared`, which means that an
-error was raised, without running the rest. [inventory.shen](inventory.shen)
+error was raised, without running the rest. `packed-name` is the word that
+`objects.short-name` makes of a symbol with that name. [inventory.shen](inventory.shen)
 defines the ordered rows used to derive bytecode numbers, installer names,
 operand roles and instruction widths. The [inventory test](../../tests/shen0/runtime/runtime_input.py)
 compares those tables with the C definitions. Macro expansion precedes

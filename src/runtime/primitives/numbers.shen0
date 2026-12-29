@@ -379,30 +379,29 @@
 (enum operation
   none add sub mul band bor bxor lt le below upto shl shr sar rotl rotr of get fixnum float)
 
-\\ Compare whole names. The hexadecimal spells a name backwards, after
-\\ which comes its length.
+\\ One comparison tells a whole name.
 (define operation {value --> usize}
   Op ->
     (let Name (objects.short-name Op)
-      (cases (= Name (hex "2B7702")) #operation.add                                      \\ w+
-             (= Name (hex "2D7702")) #operation.sub                                      \\ w-
-             (= Name (hex "2A7702")) #operation.mul                                      \\ w*
-             (= Name (usize.of-halves (hex "64") (hex "6E617704"))) #operation.band      \\ wand
-             (= Name (hex "726F7703")) #operation.bor                                    \\ wor
-             (= Name (usize.of-halves (hex "72") (hex "6F787704"))) #operation.bxor      \\ wxor
-             (= Name (hex "3C7702")) #operation.lt                                       \\ w<
-             (= Name (hex "3D3C7703")) #operation.le                                     \\ w<=
-             (= Name (hex "3C757703")) #operation.below                                  \\ wu<
-             (= Name (usize.of-halves (hex "3D") (hex "3C757704"))) #operation.upto      \\ wu<=
-             (= Name (usize.of-halves (hex "6C") (hex "68737704"))) #operation.shl       \\ wshl
-             (= Name (usize.of-halves (hex "72") (hex "68737704"))) #operation.shr       \\ wshr
-             (= Name (usize.of-halves (hex "72") (hex "61737704"))) #operation.sar       \\ wsar
-             (= Name (usize.of-halves (hex "6C74") (hex "6F727705"))) #operation.rotl    \\ wrotl
-             (= Name (usize.of-halves (hex "7274") (hex "6F727705"))) #operation.rotr    \\ wrotr
-             (= Name (hex "666F7703")) #operation.of                                     \\ wof
-             (= Name (usize.of-halves (hex "74") (hex "65677704"))) #operation.get       \\ wget
-             (= Name (usize.of-halves (hex "6D756E78") (hex "69667707"))) #operation.fixnum   \\ wfixnum
-             (= Name (usize.of-halves (hex "74616F") (hex "6C667706"))) #operation.float \\ wfloat
+      (cases (= Name (packed-name "w+")) #operation.add
+             (= Name (packed-name "w-")) #operation.sub
+             (= Name (packed-name "w*")) #operation.mul
+             (= Name (packed-name "wand")) #operation.band
+             (= Name (packed-name "wor")) #operation.bor
+             (= Name (packed-name "wxor")) #operation.bxor
+             (= Name (packed-name "w<")) #operation.lt
+             (= Name (packed-name "w<=")) #operation.le
+             (= Name (packed-name "wu<")) #operation.below
+             (= Name (packed-name "wu<=")) #operation.upto
+             (= Name (packed-name "wshl")) #operation.shl
+             (= Name (packed-name "wshr")) #operation.shr
+             (= Name (packed-name "wsar")) #operation.sar
+             (= Name (packed-name "wrotl")) #operation.rotl
+             (= Name (packed-name "wrotr")) #operation.rotr
+             (= Name (packed-name "wof")) #operation.of
+             (= Name (packed-name "wget")) #operation.get
+             (= Name (packed-name "wfixnum")) #operation.fixnum
+             (= Name (packed-name "wfloat")) #operation.float
              true #operation.none)))
 
 (define binary {(handle state) --> value --> usize --> usize --> usize --> value}

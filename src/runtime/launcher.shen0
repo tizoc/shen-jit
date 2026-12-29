@@ -4,7 +4,7 @@
   (if-embedded standalone) (if-builder builder) (if-static dynamic) (if-guarded runner)
   (when on-true) (unless on-false) (let-value bind-value)
   (with-lock lock) (with-write write) (with-roots roots)
-  (define-emitter emitter) callbacks rex modrm)
+  (define-emitter emitter) callbacks rex modrm packed-name)
 
 (files "core/value" "core/storage" "core/objects" "core/heap" "core/runtime"
        "platform/OS" "program/image" "core/promote")

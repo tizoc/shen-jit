@@ -2647,6 +2647,17 @@ which nothing in the repository was found to need, so it is gone. Such a store t
 Both came out in a review of what the speed work since 0.23 had added: 2% more lines
 in the runtime, for 3 to 6% less time on the independent workloads on the M3 Max.
 
+## The names of the word operations as text (2026-12-29, Apple M3 Max)
+
+`shen-jit.word-op` and `get-time` tell names apart by comparing words, which were spelled
+backwards in hexadecimal. They are now written `(packed-name "wshl")`, which a macro turns
+into the same constants. Built with the same build id, which follows the sources, the
+runtimes for all four platforms are the same byte for byte.
+
+**Rejected: sharing the code of `objects.fresh` and `objects.zeroed`** again, which were
+one function until the day before. With a function that finds the room, a byte buffer of
+16 bytes takes 11.4 ns, from 10.6, and with a flag 11.7. It would save a few lines.
+
 ## An object type that does not exist has no words (2026-12-29, Apple M3 Max)
 
 A first version of the work on `str`, `intern` and new byte buffers took type 0 for a string

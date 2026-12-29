@@ -1,7 +1,8 @@
 (shen.x.namespace shen0.syntax
   (externals [storage.program-lock storage.unlock storage.publish #storage.space.roots #value.vm.cleared
-              pages.write wrap+ usize build handle encoder.op ffi.callback fn shl shr low])
-  (export standalone builder runner dynamic on-true on-false write lock roots bind-value emitter callbacks rex modrm)
+              pages.write wrap+ usize build handle encoder.op ffi.callback fn shl shr low usize.of-halves])
+  (export standalone builder runner dynamic on-true on-false write lock roots bind-value emitter callbacks rex modrm
+          packed-name)
 
 \\ Select the release role before checking and pruning the call graph.
 (define builder [_ Full _] -> Full)
@@ -72,4 +73,20 @@
 (define rex [_ W R M] -> [wrap+ W [shl [shr R 3] 2] [shr M 3]])
 (define modrm
   [_ R M] -> [wrap+ [shl [low R] 3] [low M]]
-  [_ Mode R M] -> [wrap+ Mode [shl [low R] 3] [low M]]))
+  [_ Mode R M] -> [wrap+ Mode [shl [low R] 3] [low M]])
+
+\\ What objects.short-name makes of a symbol with this name: the length
+\\ in the lowest byte, then the name's bytes upwards.
+(define packed-name
+  [_ Name] ->
+    (let Codes (map (/. C (string->n C)) (explode Name))
+      (packed (append [(length Codes) | Codes] [0 0 0 0 0 0 0])))
+    where (and (string? Name) (not (= Name "")) (<= (length (explode Name)) 7))
+  _ -> (error "expected (packed-name String) of one to seven bytes"))
+
+(define packed
+  [A B C D | High] -> [usize.of-halves (little-endian High 4) (little-endian [A B C D] 4)])
+
+(define little-endian
+  _ 0 -> 0
+  [B | Bytes] N -> (+ B (* 256 (little-endian Bytes (- N 1))))))
