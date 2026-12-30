@@ -3299,5 +3299,14 @@ threads of the process.
   hypervisor handles `cpuid`. Not used: it fails under shadow stacks, and half a microsecond a block is little.
 
 On the Ryzen the decimal test took 177 → 178 ms, and `make test-datalog`, which compiles far more, 10.17 → 10.35 s.
-No processor here shows the crash, so neither the tests nor these machines can tell that it is gone. `publication.py` now runs each
-new block at once, which may fail on Intel without the change.
+
+CI then ran the changed build 139,800 times without a crash. This is not proof yet: only 39,800 of those runs were on a Xeon
+6975P-C, where the old rate gives 1.3 crashes, and none at all about once in four times.
+
+`publication.py` now runs each new block at once, but it does not catch this. Without the change it passed all 6,936 runs on
+those Xeons, at 20,000 new blocks a run. No test here fails without the change, apart from the one of `cpuid`'s encoding.
+
+**Left alone: a system that refuses both `membarrier` and write access to the executable mapping.** Nothing reports it, and
+other isolates may then run old bytes. The thread that publishes has run `cpuid`, so a program with one isolate is safe,
+and stopping it or failing the publication would break it for nothing. With both refused by a seccomp filter on the Ryzen,
+the decimal test and the isolate tests pass.

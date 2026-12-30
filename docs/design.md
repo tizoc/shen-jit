@@ -718,7 +718,8 @@ Linux writes code through one mapping and runs it through another. On x86-64 a p
 the second one held, a new block's zeros included, and run that. So `pages.sync` serializes after each block or patch
 and before anything can reach it: this thread with `cpuid`, the process's other threads with `membarrier`. Where
 `membarrier` cannot do that, it changes the protection of the pages. Rosetta needs this too when code that has run
-changes, which a test at startup finds out.
+changes, which a test at startup finds out. If the system refuses both, as an old kernel under a strict security policy
+can, nothing reports it: the thread that publishes is still safe, but other isolates may run the old bytes.
 
 ### Exceptions
 
