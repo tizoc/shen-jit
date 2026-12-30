@@ -491,3 +491,9 @@ the time goes.
 "call C with a string of 65,536" takes 1.9 µs on the Ryzen, but in some runs 16. That is
 glibc's `memcpy`, for about 0.6% of the distances between source and destination, and
 0.21 has it too.
+
+`shen-jit.pointer->bytes` of 256 bytes goes from 17.9 to 17.2 ns on the M3 Max and from
+21.2 to 19.4 on the Ryzen by testing for the operation first in `pointer.invoke`, as
+it is the frequent one, and by taking the new buffer's address without looking up its
+type. 0.21 takes 12.9 and 15.6. Of the difference, 330 instructions against 252, most
+is saved registers, moves and branches between functions.

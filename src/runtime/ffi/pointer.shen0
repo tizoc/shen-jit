@@ -41,7 +41,7 @@
   VM Type Address N ->
     (let X (objects.fresh VM Type N)
       (do (if (or (= X #vm.cleared) (= N 0)) (usize.of 0)
-              (ffi.call (io.service VM #io.stdio.memcpy) (base X) Address N 0 0 0))
+              (ffi.call (io.service VM #io.stdio.memcpy) (heap.after (value.ptr X) 1) Address N 0 0 0))
           X)))
 
 (define make {usize --> usize --> usize --> value}
@@ -126,7 +126,9 @@
 
 (define invoke {(handle state) --> usize --> value --> value --> value}
   VM Id A B ->
-    (cases (= Id #prim.pointerp) (primitives.bool (primitives.is? A #type.pointer))
+    (cases (= Id #prim.pointer-bytes)
+             (if (live? A) (byte-data VM A B (primitives.arg VM 2)) (invalid VM Id))
+           (= Id #prim.pointerp) (primitives.bool (primitives.is? A #type.pointer))
            (= Id #prim.pointers-dead)
              (let Dead (state.dead VM)
                (do (state.dead-> VM #vm.nil) Dead))
@@ -145,7 +147,6 @@
                  (vm.store (value.ptr A) #value.pointer.length 0) A)
            (= (address A) 0) (invalid VM Id)
            (= Id #prim.pointer-string) (api.text VM (address A))
-           (= Id #prim.pointer-bytes) (byte-data VM A B (primitives.arg VM 2))
            (and (= Id #prim.pointer-sized) (not (natural? B)))
              (message.message VM (bytes "shen-jit.pointer-sized: ") B (bytes " is not a valid length"))
            true (copy VM Id)))

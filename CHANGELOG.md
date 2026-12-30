@@ -61,7 +61,7 @@ All notable changes to this project are documented in this file. The format is b
 - A test such as `(if (= X 5) ...)` takes about half the time when X is a string, a vector or another object that is
   no number.
 - Making a vector of 9 to 15 elements, of a length known when compiling, takes a fifth to a third less time.
-- `shen-jit.pointer->bytes` takes a sixth to a third less time.
+- `shen-jit.pointer->bytes` takes up to 40% less time.
 - `shen-jit.popcount` on ARM64, `shen-jit.ctz` on x86-64 and rotating a word by a constant on x86-64 take 15 to 30%
   less time.
 - Typed loops that store integers in a buffer take less than half the time.
