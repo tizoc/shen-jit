@@ -20,7 +20,8 @@
         (if Window
             (do (write E #state.count #r.r2)
                 (emit.call1 E Fn))
-            (emit.call2 E Fn))
+            (do (write E #state.request #r.r1)
+                (emit.call1 E Fn)))
         (read E #r.hp #state.hp)))
 
 (define if-result {(handle build) --> usize --> usize --> usize}

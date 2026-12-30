@@ -67,7 +67,7 @@
                              (tl Row))) (nth 2 Info))
          _ (code.fast-> C (mapcan (/. D (private-entry C D Roots)) Bodies))
          Starts (emit-functions C Bodies Counts)
-      (let All (append Starts (entries C (code.targets C) []))
+      (let All (append Starts (entries C (code.targets C) Starts []))
         (do (trap-stubs C (code.failures C)) All))))
 
 (define trap-stubs
@@ -82,18 +82,21 @@
 \\ Intern C entries separately from ordinary bodies.
 \\ A known function has one stable C entry even when its address
 \\ occurs in multiple expressions. Its private entry stays unchanged.
+\\ Where C passes the only argument as we do, the body is the entry.
 (define entries
-  _ [] Seen -> (reverse Seen)
-  C [[pointer [c-entry F N] _] | Rest] Seen ->
+  _ [] _ Seen -> (reverse Seen)
+  C [[pointer [c-entry F N] _] | Rest] Starts Seen ->
     (let Key [c-entry F N]
       (if (cons? (assoc Key Seen))
-          (entries C Rest Seen)
-          (let At (position C)
-               _ (emit C [c-entry N])
-               _ (target-hole C call F)
-               _ (emit C [c-return N])
-            (entries C Rest [[Key At] | Seen]))))
-  C [_ | Rest] Seen -> (entries C Rest Seen))
+          (entries C Rest Starts Seen)
+          (let Direct (emit C [c-direct N])
+               At (if Direct (function-address F Starts) (position C))
+               _ (if Direct skip
+                     (do (emit C [c-entry N])
+                         (target-hole C call F)
+                         (emit C [c-return N])))
+            (entries C Rest Starts [[Key At] | Seen]))))
+  C [_ | Rest] Starts Seen -> (entries C Rest Starts Seen))
 
 (define all-items?
   _ [] -> true

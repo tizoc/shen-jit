@@ -584,7 +584,9 @@ lifetimes. A mistake can corrupt the process.
   and the owner's lifetime. Respect read-only storage.
 - `(ffi.callback (fn F))` takes the address of a synchronous C entry for
   a known function with one to six `usize` arguments and a `usize`
-  result. Each target gets one wrapper. It saves the caller's return
+  result. Where C passes the only argument in the same register, on ARM64
+  and System V x86-64, the function itself is the entry. Any other
+  target gets one wrapper. It saves the caller's return
   state, stages all but the last argument in aligned private slots,
   and passes the last argument in the ordinary Shen/0 argument register.
   On ARM64 and System V x86-64 the first stack argument shares the

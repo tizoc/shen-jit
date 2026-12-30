@@ -383,6 +383,7 @@
          _ (core.code.imports-> C [[Name At] | (core.code.imports C)])
          _ (instruction C branch-le 4 4181721616)  \\ ldr x16,[x16]
       (instruction C branch-le 4 3594453504))  \\ blr x16
+  _ [c-direct N] -> (= N 1)
   C [c-entry N] ->
     (do (arm64 C enter) (if (> N 1) (arm-c-args C 1 (- N 1)) skip))
   C [c-return N] ->

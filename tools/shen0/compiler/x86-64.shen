@@ -443,6 +443,7 @@
          _ (core.code.imports-> C [[Name At] | (core.code.imports C)])
          _ (instruction C branch-le 2 (x-two 255 21))  \\ call [rip+disp32]
       (core.reserve C 4))
+  _ [c-direct N] -> (= N 1)
   C [c-entry N] ->
     (do (x86-64 C enter) (if (> N 1) (x-c-args C (- N 1) [6 2 1 8 9]) skip))
   C [c-return N] ->
@@ -688,6 +689,7 @@
         (instruction C x-sxtw))
   C sys.ccall -> (win-call C sys.ccall)
   C [c-import Name] -> (win-call C Name)
+  _ [c-direct _] -> false
   \\ rdi and rsi are nonvolatile in Win64. The third push aligns
   \\ the private call and puts incoming stack arguments at 64 and 72.
   C [c-entry N] ->

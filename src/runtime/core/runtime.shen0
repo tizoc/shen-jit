@@ -228,9 +228,10 @@
             (let-value S (objects.prefix VM (read-only B) End)
               (raise VM S))))))
 
-(define alloc {usize --> usize --> value}
-  Address Request ->
+(define alloc {usize --> value}
+  Address ->
     (let VM (state.make Address)
+         Request (state.request VM)
          _ (note VM (shr Request #request-shift))
          P (heap.alloc VM (bit-and Request 262143))
       (if (= P 0) (objects.oom VM) P)))

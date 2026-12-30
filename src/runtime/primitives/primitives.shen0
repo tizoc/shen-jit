@@ -130,9 +130,10 @@
 
 \\ Dispatch in the callback's frame. Keep the arguments rooted in the VM
 \\ until the handler returns, including when it reports an error.
-(define primitive {usize --> usize --> value}
-  Address Request ->
+(define primitive {usize --> value}
+  Address ->
     (let VM (state.make Address)
+         Request (state.request VM)
          Id (bit-and Request #runtime.request-mask)
       (if (>= Id #runtime.helper.push) (service VM Id (shr Request #runtime.request-shift))
           (let _ (runtime.note VM (shr Request #runtime.request-shift))
