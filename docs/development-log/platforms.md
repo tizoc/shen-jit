@@ -2811,3 +2811,41 @@ Tried and left out, as means over the affected rows, before being 1:
 - **Merging the leaves that cannot be substituted, and binding the computed
   arguments of a C call** to keep them off the stack: 1% or less, and up to 5%
   on C calls alone.
+
+## What a constant argument settles (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+Merging small functions left three kinds of work in the callers that had already
+been decided. An argument is often a constant, such as the kind of an endpoint or
+the number of a slot, and the merged body still computed with it. A merged function
+that ends in a test left a binding around the comparison, so its result was made a
+boolean and tested again. And a leaf, which emission puts in place only where its
+arguments are simple, was called wherever one was computed.
+
+**Kept, all in `inline.shen`.** A constant argument sends the merged body through
+the same pass once more. That replaces the names bound to constants, computes sums,
+products and masks of `usize` constants, and drops the arm a constant test does not
+take. Nothing that can fail or trap is folded. A binding around a test moves outside the
+branch. A leaf with a computed argument is bound and put in place like any other
+merged function, so most leaves need no code of their own any more.
+
+Instructions of the runtime, and times against the commit before, best of 5:
+
+| | ARM64 | x86-64 |
+| --- | ---: | ---: |
+| before | 87,722 | 117,037 |
+| constants | 86,126 | 115,260 |
+| and tests | 85,816 | 114,877 |
+| and leaves | 85,757 | 114,856 |
+
+| | M3 Max | Ryzen |
+| --- | --- | --- |
+| call C | 17.4, 16.5 ns | 26.5, 25.3 |
+| receive 1,000 numbers | 20.0, 18.7 µs | 29.1, 28.2 |
+| send 100 rows of 1,000 numbers | 1.80, 1.64 ms | 2.94, 2.71 |
+| poll an empty channel | 24.8, 24.0 ns | 39.1, 33.9 |
+| poll four, the last ready | 44.8, 44.5 ns | 62.5, 57.1 |
+| `gensym` | level | 214, 198 ns |
+
+Tried and left out: replacing a binding that only renames a local (1,656 fewer
+instructions on x86-64, slower polls, and nothing beside the later change of the weights),
+and summing chains of additions of constants (15 instructions).

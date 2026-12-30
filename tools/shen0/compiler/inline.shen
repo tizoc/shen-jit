@@ -1,8 +1,8 @@
 (shen.x.namespace shen0.inline
   (use shen-jit)
-  (import shen0 site-subst inherit-site call-info expand-space scalar?)
+  (import shen0 site-subst inherit-site call-info compute expand-space scalar?)
   (externals (external shen0.instructions))
-  (externals [merge keep bytes u8 at bulk target-first dispatch arena-space branch first i32 into interval local machine seq size sys
+  (externals [merge keep leaf bytes u8 at bulk target-first dispatch arena-space branch first i32 into interval local machine seq size sys
               sys.load-byte sys.save-byte sys.load32 sys.save32 save-word sys.limit sys.origin u32 usize])
   (export summaries expand replacement leaf-size)
 
@@ -115,8 +115,10 @@
   F Table Default -> (let Hit (shen-jit.dict-find Table F) (if (cons? Hit) (tl Hit) Default)))
 
 \\ Settle callees before their caller, so that a body is weighed with
-\\ what was merged into it. Done holds [merge Params Body] or
-\\ [keep Definition], and [keep] while the callees are being settled.
+\\ what was merged into it. Done holds [merge Params Body],
+\\ [leaf Summary Definitions], where only a root still needs its own
+\\ definition, or [keep Definition], and [keep] while the callees are
+\\ being settled.
 (define settle
   [F Params Body] Bodies Calls Counts Roots Leaves Done ->
     (let Seen (found F Done [])
@@ -126,18 +128,26 @@
                Callees (found F Calls [])
                _ (map (/. G (settle [G | (found G Bodies [])] Bodies Calls Counts Roots Leaves Done)) Callees)
                New (expand-sites Body Done)
-               Row (if (and (candidate? F Params Body Roots Leaves)
-                            (worth? (weight New Leaves) (found F Counts 0))
-                            (acyclic? F Callees Calls (shen.dict 64)))
-                       [merge (reverse Params) New]
-                       [keep [F Params New]])
+               Leaf (assoc F Leaves)
+               Row (cases (plain-leaf? Leaf) [leaf Leaf (if (element? F Roots) [[F Params New]] [])]
+                          (and (candidate? F Params Body Roots Leaves)
+                               (worth? (weight New Leaves) (found F Counts 0))
+                               (acyclic? F Callees Calls (shen.dict 64)))
+                            [merge (reverse Params) New]
+                          true [keep [F Params New]])
                _ (shen.dict-> Done F Row)
             Row)))
   _ _ _ _ _ _ _ -> [keep])
 
 (define kept
   [keep D] -> [D]
+  [leaf _ Ds] -> Ds
   _ -> [])
+
+\\ A leaf without a rule of its own, whose parameters are all words.
+(define plain-leaf?
+  [_ [X | Xs] _] -> (not (element? [] [X | Xs]))
+  _ -> false)
 
 \\ Emission selects the leaves. A final aggregate has a dummy argument.
 \\ Skip internal tag and payload pairs.
@@ -186,16 +196,51 @@
       (select-arm T A B Done))
   [arena-space A Size] Done -> (expand-sites (expand-space A Size) Done)
   [call F Args] Done -> (merged F (expand-sites Args Done) (found F Done []))
+  [bind X T Value Body] Done -> (rebind X T (expand-sites Value Done) (expand-sites Body Done))
+  [binary usize Op A B] Done -> (fold Op (expand-sites A Done) (expand-sites B Done))
+    where (element? Op [add sub mul band bor])
   List Done -> (inherit-site List (map (/. E (expand-sites E Done)) List)) where (cons? List)
   E _ -> E)
 
 (define merged
-  _ Actuals [merge Params Body] -> (site-bind Params Actuals Body)
+  _ Actuals [merge Params Body] ->
+    (let New (site-bind Params Actuals Body)
+      (if (element? true (map (/. A (constant? (nth 2 A))) Actuals))
+          (expand-sites New (shen.dict 1))
+          New))
+  \\ Emission expands a leaf only when its arguments are simple. Bind
+  \\ the others here instead of calling it.
+  F Actuals [leaf [F Names Body] _] -> (site-bind Names Actuals Body)
+    where (= (replacement [F Names Body] Actuals) [])
   F Actuals _ -> [call F Actuals])
 
+\\ A constant argument can settle more of the body: what it is bound
+\\ to there, sums of constants and tests. Fold only what cannot fail.
+(define constant?
+  [Op | _] -> (element? Op [wide literal])
+  _ -> false)
+
+(define rebind
+  X T E Body -> (site-subst E [local T X] Body)
+    where (and (scalar? T) (constant? E) (only-read? X T Body))
+  X T E Body -> [bind X T E Body])
+
+(define only-read?
+  X T Body -> (= (occurrences X Body) (occurrences [local T X] Body)))
+
+(define fold
+  Op [wide A B] [wide C D] -> (compute usize Op [wide A B] [wide C D])
+  Op A B -> [binary usize Op A B])
+
 \\ Both arms were checked. A constant platform choice cannot have
-\\ effects in its test, so expand only the selected arm.
+\\ effects in its test, so expand only the selected arm. Let a
+\\ binding around the test take in both arms, under another name if
+\\ they use that one. The comparison is then the test itself.
 (define select-arm
+  [bind X T Value Test] A B Done ->
+    (let Y (if (= (occurrences X [A B]) 0) X (site-name [A B Test]))
+      [bind Y T Value (select-arm (if (= X Y) Test (site-subst Y X Test)) A B Done)])
+    where (scalar? T)
   [literal 0] _ B Done -> (expand-sites B Done)
   [literal 1] A _ Done -> (expand-sites A Done)
   [binary usize eq [wide H L] [wide I J]] A B Done ->
@@ -216,8 +261,7 @@
   \\ formal is a read. A shadowing binder also counts as an occurrence.
   [X | Xs] [[T E] | More] Body ->
     (site-bind Xs More (site-subst E [local T X] Body))
-    where (and (scalar? T) (cons? E) (element? (hd E) [wide literal])
-               (= (occurrences X Body) (occurrences [local T X] Body)))
+    where (and (scalar? T) (constant? E) (only-read? X T Body))
   [X | Xs] [[T E] | More] Body ->
     (let Y (site-name [Xs More Body])
       [bind Y T E (site-bind Xs More (site-subst Y X Body))]))

@@ -50,6 +50,7 @@ def run():
         conditions(root)
         nested_tests(root)
         discarded_arms(root)
+        merged_calls(root)
         direct_words(root)
         joined_arms(root)
         register_operands(root)
@@ -271,6 +272,51 @@ def nested_tests(root):
             execute(exe, 123, "extra")
         host(NEW, *args, direct, image)
         assert image.read_bytes() == nested, target
+
+
+def merged_calls(root):
+    # A constant argument settles what a merged body computes from it, at
+    # any depth. A binding around a merged test goes around the branch, and
+    # a leaf with computed arguments runs in place, after both of them.
+    # Each program is the one with that written out. A name in the test
+    # hides nothing in the arms.
+    source = root / "merged.shen"
+    offset = "(slot (usize.of 2) X)"
+    kind = "(if (odd? X) (mark 1) (mark U))"
+    leaf = "(third (mark 3) (mark 4))"
+    source.write_text(f"""(static log (digits : i32 0))
+(define mark {{i32 --> i32}}
+  D -> (do (log.digits-> (wrap+ (wrap* (log.digits) 10) D)) D))
+(define first-slot {{usize --> usize}} I -> (let J (wrap+ I 3) (wrap* J 5)))
+(define slot {{usize --> usize --> usize}} I X -> (wrap+ X (first-slot (wrap+ I 1))))
+(define odd? {{usize --> boolean}}
+  T -> (let U (bit-and T 7) (or (= U 1) (= U 3) (= U 5))))
+(define third {{i32 --> i32 --> i32}} A B -> (wrap+ A B 8))
+(define visit {{usize --> i32 --> i32}}
+  X U -> (do {kind}
+             (if (let U (bit-and X 7) (= U 5)) (mark U) (mark 6))
+             (if (= {offset} (wrap+ X 30)) (mark {leaf}) (mark 9))))
+(define main {{i32 --> i32}}
+  N -> (let _ (visit (if (= N 1) (usize.of 13) (usize.of 14)) 2)
+            D (log.digits)
+         (cases (= D 12355) 42 (= D 26355) 43 true 1)))
+""")
+    direct = root / "written.shen"
+    direct.write_text(source.read_text()
+                      .replace(offset, "(wrap+ X 30)")
+                      .replace(kind, "(let V (bit-and X 7) (if (or (= V 1) (= V 3) (= V 5)) (mark 1) (mark U)))")
+                      .replace(leaf, "(let A (mark 3) (let B (mark 4) (wrap+ A B 8)))"))
+    for target in TARGETS:
+        image = root / "merged"
+        args = (["macos.shen"] if target == "macos-arm64" else ["compile.shen", target])
+        host(NEW, *args, source, image)
+        merged = image.read_bytes()
+        if target == NATIVE:
+            exe = launch(root, "merged-run", merged)
+            execute(exe, 42)
+            execute(exe, 43, "extra")
+        host(NEW, *args, direct, image)
+        assert image.read_bytes() == merged, target
 
 
 def discarded_arms(root):

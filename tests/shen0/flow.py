@@ -92,9 +92,12 @@ def graph(root, target):
     facts = host(NEW, "analyze.shen", target, source)
     assert b"effect [5 write]" in facts and b"edge [5 1]" in facts, facts
     report = host(NEW, "compile.shen", "--report", "--keep-unused", target, source, root / "image")
-    for row in (b"root initial", b"root replacement", b"unreachable unused",
-                b"reachable test", b"reachable arg"):
+    for row in (b"root initial", b"root replacement", b"unreachable unused"):
         assert row in facts and row in report, (row, facts, report)
+    # A leaf whose calls all run in place needs no body of its own.
+    for name in (b"test", b"arg"):
+        assert b"reachable " + name in facts and b"reachable " + name not in report, report
+        assert b"inlined " + name + b" into main" in report, report
     pruned = host(NEW, "compile.shen", "--report", target, source, root / "image")
     assert b"unused" not in pruned and b"root replacement" in pruned
     source.write_text("""(define start {usize --> usize} I -> I)

@@ -396,7 +396,21 @@ calls, however long the way. As callees settle first, every caller of a
 merged function has its body, and the function on its own can go.
 
 Bind arguments once in source order, renaming formals before introducing
-them so later arguments retain their original meaning.
+them so later arguments retain their original meaning. A constant
+argument replaces its formal, and can settle more: go through the merged
+body again to put constants in place of the names bound to them, compute
+`usize` sums, products and masks of constants, and drop the arm that a
+constant test does not take. Fold only what cannot fail or trap.
+
+A merged function whose result is a test often leaves a binding around
+the comparison. `select-arm` moves the binding outside the branch, under
+another name if an arm uses that one, so that the comparison feeds the
+jump.
+
+Emission can expand a leaf only when its arguments are simple. Where one
+is computed, `merged` binds the arguments and puts the leaf's body there.
+All calls to a leaf whose parameters are words then run in place, so it
+needs no code of its own unless it is a root.
 
 During emission, `lower-call` handles a self transfer first. For any
 other call it asks `inline.replacement` about the saved summary and
@@ -411,8 +425,7 @@ substitution once and check the entire result against the leaf rules.
 A wrapper that computes an offset and passes it to a widening
 conversion can then be substituted at its own call sites.
 Only the original leaves participate in this step, so a chain
-of wrappers cannot grow the budget. Standalone bodies remain available
-for calls that need them.
+of wrappers cannot grow the budget.
 
 ### From logical slots to registers
 
