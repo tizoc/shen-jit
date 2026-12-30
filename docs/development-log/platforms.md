@@ -2935,3 +2935,10 @@ count them and once to insert them. The first pass is needed only for symbols th
 without the table, as an image's are. The test of a name's characters made up to six comparisons
 for each, and makes one for a letter now, on the distance from `a`. Reading the characters
 through an address and not an index gained nothing and was left out.
+
+**The program's areas record their last page.** Symbols and value cells are added one at a time.
+C grew their memory in large steps. Here an area recorded only what was asked for as its capacity,
+although the system had given it whole pages, so every new name went through the path that
+grows it, about 150 instructions, to find that the page was there. It records all of the page
+now. Doing this for every area made a worker's tables larger and its start 5% slower, so
+only those of the program do.

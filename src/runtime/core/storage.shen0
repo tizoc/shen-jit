@@ -347,10 +347,12 @@
                (let Twice (shl Old 1)
                     Size (if (> Twice End) Twice (shr (pages End) 3))
                  (replace VM Area (if (> Size Max) Max Size)))
-               (let A (pages Old) B (pages End)
+               \\ The program's areas grow by a few words at a time. Record all
+               \\ of their last page, so that most calls end at a comparison.
+               (let A (pages Old) B (pages End) Size (shr B 3)
                  (and (> (base VM Area) 0)
                       (or (= A B) (vm.commit-pages (wrap+ (base VM Area) A) (wrap- B A)))
-                      (forget VM Area End)))))))
+                      (forget VM Area (cases (> Area #space.owners) End (> Size Max) Max true Size))))))))
 
 (define forget {(handle state) --> usize --> usize --> boolean}
   VM Area Keep ->
