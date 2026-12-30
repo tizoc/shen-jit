@@ -517,18 +517,20 @@
 (define resolve-edges
   C Jumps -> (map (/. J (table-label C J)) Jumps))
 
-\\ Read an immutable base directly into the left operand register
-\\ after computing the value. Loop cursors have their own homes.
-(define store-operands
-  C [local T X] V Stack Path ->
+\\ Read an immutable local directly into the left operand register.
+\\ Loop cursors have their own homes.
+(define left-local
+  C X Stack ->
     (let I (local-slot X Stack)
          D (- (length Stack) I)
          R (cached-argument C Stack I)
-      (do (lower C V Stack [] Path)
-          (emit C (cases (= D (code.loop-depth C)) loop-left
-                         (= D (code.cursor-depth C)) cursor-left
-                         (= R []) (read-slot Stack I [left-slot])
-                         true [cached-left R]))))
+      (emit C (cases (= D (code.loop-depth C)) loop-left
+                     (= D (code.cursor-depth C)) cursor-left
+                     (= R []) (read-slot Stack I [left-slot])
+                     true [cached-left R]))))
+
+(define store-operands
+  C [local _ X] V Stack Path -> (do (lower C V Stack [] Path) (left-local C X Stack))
   C A V Stack Path -> (operands C A V Stack Path))
 
 (define lower-binding
@@ -570,7 +572,9 @@
   \\ offsets on the right without changing the order of dynamic terms.
   usize add [wide H L] [binary usize add X [wide I J]] ->
     [binary usize add X (compute usize add [wide H L] [wide I J])]
-  usize add [wide H L] B -> [binary usize add B [wide H L]]
+  usize add [wide H L] B -> (fold-integers usize add B [wide H L])
+  \\ The first field of a record lies at its address.
+  usize add A [wide 0 0] -> A
   T Op A B -> [binary T Op A B])
 
 (define lit-value
@@ -654,12 +658,9 @@
   C [binary T Op A B] Stack Path ->
     (let Unary (unary-form T Op A B)
       (if (= Unary [])
-          (do (if (swap-operands? C T Op A B)
-                  (operands C B A Stack Path)
-                  (operands C A B Stack Path))
-              (emit C [binary T Op]))
+          (do (operands C A B Stack Path) (emit C [binary T Op]))
           (lower C Unary Stack [] Path)))
-  C Value _ _ -> (emit C Value))
+  C Value Stack Path -> (lower C Value Stack [] Path))
 
 \\ Bulk memory operations use the first three syscall argument registers.
 (define lower-service
@@ -1136,6 +1137,8 @@
     (do (lower C A Stack [] Path) (emit C keep-left)
         (lower C B Stack [] Path))
     where (simple-right? B)
+  \\ A local cannot change while the other operand is computed.
+  C [local _ X] B Stack Path -> (do (lower C B Stack [] Path) (left-local C X Stack))
   C A B Stack Path ->
     (do (lower C A Stack [] Path) (emit C [v-def (+ 1 (length Stack))])
         (lower C B [[] | Stack] [] Path) (emit C v-left)))
@@ -1146,15 +1149,6 @@
       (if (= R []) [] (+ R 1)))
   C [local T X] Stack -> (cached-argument C Stack (local-slot X Stack))
   _ _ _ -> [])
-
-\\ Reorder only an immutable integer local in a commutative operation.
-\\ Keep the existing stack layout across nested calls.
-(define swap-operands?
-  C T Op [local T _] B ->
-    (and (element? Op [add mul checked-add checked-mul band bor bxor])
-         (not (= T float)) (not (simple-right? B))
-         (or (> (code.loop-depth C) 0) (local-bits? B)))
-  _ _ _ _ _ -> false)
 
 \\ A unary machine operation evaluates its input once. An empty
 \\ replacement leaves both operands on the ordinary binary path.
@@ -1186,11 +1180,6 @@
 (define single-run?
   0 -> false
   N -> (= 0 (shen-jit.bit-and N (+ N (shen-jit.bit-and N (- 0 N))))))
-
-(define local-bits?
-  [local _ _] -> true
-  [binary _ Op A B] -> (and (element? Op [band bor bxor]) (local-bits? A) (local-bits? B))
-  _ -> false)
 
 \\ These right operands write only the result registers. In particular
 \\ they leave the left operand in x1 or rcx intact.

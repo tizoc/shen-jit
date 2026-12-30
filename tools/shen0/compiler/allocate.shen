@@ -329,6 +329,7 @@
   [[I [r-left A]] [_ [r-load B]] [_ [binary usize Op]] | More] ->
     (combine [[I [direct binary Op 0 A B]] | More])
     where (element? Op [add sub band bor bxor])
+  [[_ [r-left A]] [J [hole [compare usize _]]] | More] -> [[J [hole [direct compare A 0]]] | More]
   [[_ [r-load A]] [J [hole [compare T eq literal 0]]] | More] ->
     [[J [hole [direct zero T A]]] | More]
   [[_ [r-load A]] [J [hole [compare usize _ literal N]]] | More] ->
@@ -369,6 +370,17 @@
   [r-load A] D -> [direct mov D A]
   _ _ -> [])
 
+\\ ARM64 can put any result in a third register. The operands of
+\\ these are still in the registers of an ordinary operation.
+(define arm-destination
+  [mask usize M] D -> [direct band D 0 M]
+  [mask usize shl N] D -> [direct mask D 0 N]
+  [shift usize Op N] D -> [direct shift D 0 Op N]
+  [adjust usize Op N] D -> [direct adjust Op D 0 N] where (element? Op [add sub])
+  [binary usize Op] D -> [direct binary Op D 1 0]
+    where (element? Op [add sub band bor bxor mul mul-high])
+  Op D -> (destination Op D))
+
 (define play
   _ [] _ [] _ _ -> skip
   C Ops Labels Removed P N -> (replay C (combine Ops) Labels Removed P N))
@@ -383,6 +395,9 @@
 (define direct-op?
   C Op -> (or (element? Op [add band bor bxor])
               (and (element? Op [sub mul mul-high]) (not (x86? C)))))
+
+(define retargeted
+  C Op D -> (if (x86? C) (destination Op D) (arm-destination Op D)))
 
 (define replay
   C [[I [r-load A]] [_ [mask usize M]] | Rest] Labels Removed P F ->
@@ -402,6 +417,13 @@
   C [[I [r-left A]] [_ [r-load B]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
     (play C [[I [direct binary Op 0 A B]] | Rest] Labels Removed P F)
     where (and (element? Op [mul mul-high]) (not (x86? C)))
+  C [[I [r-left A]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
+    (play C [[I [direct binary Op 0 A 0]] | Rest] Labels Removed P F)
+    where (direct-op? C Op)
+  \\ A constant takes the result's register, and leaves the other as it is.
+  C [[_ [r-left A]] [I [Constant | N]] [J [binary usize Op]] | Rest] Labels Removed P F ->
+    (play C [[I [Constant | N]] [J [direct binary Op 0 A 0]] | Rest] Labels Removed P F)
+    where (and (element? Constant [literal wide]) (direct-op? C Op))
   C [[I [v-left V]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
     (play C [[I [direct binary Op 0 (interval.reg V) 0]] | Rest] Labels (tl Removed) P F)
     where (and (not (= (interval.reg V) [])) (direct-op? C Op))
@@ -439,13 +461,13 @@
     (play C [[J [hole [direct compare (interval.reg V) 0]]] | Rest] Labels (tl Removed) P N)
     where (not (= (interval.reg V) []))
   C [[I Op] [_ [v-def D V]] | Rest] Labels Removed P N ->
-    (do (emit C (destination Op (interval.reg V)))
+    (do (emit C (retargeted C Op (interval.reg V)))
         (play C Rest Labels [D | Removed] P N))
-    where (and (not (= (interval.reg V) [])) (not (= (destination Op (interval.reg V)) [])))
+    where (and (not (= (interval.reg V) [])) (not (= (retargeted C Op (interval.reg V)) [])))
   C [[I Op] [_ [r-bind R]] | Rest] Labels Removed P N ->
-    (do (emit C (destination Op R))
+    (do (emit C (retargeted C Op R))
         (play C Rest Labels Removed P N))
-    where (not (= (destination Op R) []))
+    where (not (= (retargeted C Op R) []))
   C [[I [v-read D [slot usize] J V]] [_ keep-left] | Rest] Labels Removed P N ->
     (play C [[I [v-read D [left-slot] J V]] | Rest] Labels Removed P N)
   C [[I [v-def D V]] [J [r-load R]] | Rest] Labels Removed P N ->

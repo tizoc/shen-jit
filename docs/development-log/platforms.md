@@ -2960,3 +2960,43 @@ What is left in an isolate is partly the table of recent names, which C did not 
 old names from taking the lock. Without it a new name takes 2 to 9 ns less. The other part is the lock,
 which is recursive, as the collector takes it again: 8 ns for a round on the M3 Max against
 4.5 for a plain one, which C had for names alone.
+
+## Results computed where they stay (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+One instruction in five of the runtime moves a register to another, and up to a quarter of those
+that the primitives execute, four to nine times as many as in the C runtime. To see what they
+cost, the ARM64 compiler emitted every move twice: string to bytes took 12% longer, XXH64 of 8
+bytes 12, a call to C 13, messages 11 to 14 and `str` of 18 digits 22. The programs of
+`bench-independent` did not change. So a move is not free, although the processor can rename it away.
+
+Over eight traced primitives, a fifth of the moves put a result into its register right after it was computed in x0,
+and others brought the left operand to x1 or put it aside for a constant.
+
+- A local on the left is read after the right operand has been computed, straight into the
+  instruction. A rule that swapped the operands of some commutative operations did this for a part of
+  the cases, and is gone.
+- On ARM64 a shift, mask, sum or product puts its result into the register that will hold it.
+  x86-64 has two operands, so there it would take the same number of instructions.
+- The first field of a record is read without adding 0 to its address.
+
+| | before | after |
+| --- | --- | --- |
+| instructions of the runtime, ARM64 | 85,656 | 83,888 |
+| x86-64 | 114,116 | 113,322 |
+| `str` of 18 digits, ns | 19.5, 28.8 | 17.3, 27.6 |
+| call C with a string of 7, ns | 14.3, 21.9 | 14.1, 21.2 |
+| `gensym`, ns | 92.5, 162 | 90.1, 165 |
+| receive 1,000 numbers, µs | 13.5, 22.9 | 13.2, 21.4 |
+| send 100 rows of 1,000 numbers, ms | 1.20, 2.13 | 1.17, 1.91 |
+
+Other operations are within 2 to 3%, and so are the independent programs and the time to compile the runtime.
+
+Tried and left out: `ubfx` for a shift and a mask together, which takes 327 instructions off
+and no time.
+
+**One build was slower than its code.** An intermediate step took 7% more cycles for messages, always,
+with 1% fewer instructions. Moving the code by 4 to 600 bytes in front of ten functions did not change this, nor
+did other data, and the addresses of the data were the same. With the same rule in any 15 to 90 of the 118
+functions that it changes, the loss was gone, and it was gone with the next change. The
+cause was not found. A loss like this in one build is no evidence against a rule. Compare
+a few variants of it first.

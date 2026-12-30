@@ -54,6 +54,7 @@ def run():
         direct_words(root)
         joined_arms(root)
         register_operands(root)
+        left_operands(root)
         bare_leaves(root)
         effects(root)
         pressure(root)
@@ -477,6 +478,59 @@ def register_operands(root):
             exe = launch(root, "operands-run", image)
             execute(exe, 42)
             execute(exe, 24, "extra")
+
+
+def left_operands(root):
+    # A local on the left is read after the right operand, wherever it
+    # lives, and a constant leaves it in place. On ARM64 a result is
+    # computed in the register that keeps it.
+    source = root / "left.shen"
+    source.write_text("""(static trace (count : i32 0))
+(define word {usize --> usize}
+  V -> (do (trace.count-> (wrap+ (trace.count) 1)) V))
+(define minus {usize --> usize --> usize}
+  X Y -> (wrap- X (wrap* (word Y) 3)))
+(define narrow {i32 --> i32 --> i32}
+  X Y -> (wrap- X (wrap* Y (wrap+ Y X))))
+(define floats {float --> float --> float}
+  X Y -> (fl- X (fl* Y (fl+ Y X))))
+(define below? {usize --> usize --> boolean}
+  X Y -> (< X (wrap+ (word Y) Y)))
+(define down {usize --> usize --> usize}
+  X 0 -> X
+  X N -> (down (wrap- X (wrap* N (wrap+ N 1))) (wrap- N 1)))
+(define far {usize --> usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  A B C D E F G ->
+    (wrap- A (wrap- B (wrap- C (wrap- D (wrap- E (wrap- F (word (wrap* G G)))))))))
+(define kept {usize --> usize --> usize}
+  X Y -> (let A (shr (word (wrap* X Y)) 4)
+              B (bit-and (wrap* A Y) 255)
+              C (wrap+ (wrap* B Y) 9)
+              D (wrap- (wrap* C X) 11)
+              E (shl (shr (wrap* D A) 3) 3)
+              F (wrap- (wrap* E C) 70000)
+              G (wrap- F 80000)
+              H (usize.mul-high (wrap* F Y) (usize.of-halves 9 7))
+              I (if (< G (wrap* H Y)) (usize.of 1) 2)
+              J (if (< (wrap* H X) G) (usize.of 4) 8)
+           (bit-xor A (wrap+ B (bit-xor C (wrap+ D (bit-xor E (wrap+ F G H (wrap* I J)))))))))
+(define main {i32 --> i32}
+  _ -> (if (and (= (minus 100 7) 79) (= (narrow 100 2) -104)
+                (= (minus 1 1) (usize.of-halves 4294967295 4294967294))
+                (below? 9 5) (not (below? 10 5)) (= (down 1000 5) 930)
+                (= (far 50 40 30 20 10 5 2) 29)
+                (= (usize.bits-float (floats (fl/ (float.from-i64 9) (float.from-i64 2)) (float.from-i64 2)))
+                   (usize.of-halves 3223388160 0))
+                (= (kept 74565 37) (usize.of-halves 240372665 3733222670)))
+           42 1))
+""")
+    for target in TARGETS:
+        image = build(root, target, source)
+        if target != "linux-x86-64":
+            # lsr x0,x0,#N, then mov REG,x0
+            assert not re.search(rb"\x00\xfc[\x40-\x7f]\xd3.\x03\x00\xaa", image, re.S), target
+        if target == NATIVE:
+            execute(launch(root, "left-run", image), 42)
 
 
 def bare_leaves(root):
