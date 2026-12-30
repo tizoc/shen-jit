@@ -989,13 +989,14 @@ static bool watch(Isolates *ps, Isolate *p, size_t i, uint32_t g)
     return true;
 }
 
-/* A monitor given with the spawn is told whatever becomes of the record. One made by a call after
-   it finds the record used again if the isolate has ended and another has started. */
-static V spawn(VM *vm, Isolates *ps, V name, V argument, V monitor)
+static V new_receiver(VM *vm, Isolates *ps, size_t capacity);
+
+/* The isolate, or [Isolate | Monitor] where watched. A monitor made with the spawn is told whatever
+   becomes of the record. One made by a call after it finds the record used again if the isolate has
+   ended and another has started. Its channel is new: a receiver that the program holds may watch
+   another isolate, or belong to one. */
+static V spawn(VM *vm, Isolates *ps, V name, V argument, bool watched)
 {
-    size_t monitor_index;
-    uint32_t monitor_generation;
-    bool watched = handle_of(monitor, ps->tag_receiver, &monitor_index, &monitor_generation);
     V f = is_symbol(name) && in_program(vm, ptr(name)) ? *cell_function(vm, symbol_cell(name)) : V_CLEARED;
     if (!unary(vm, f))
         return sj_raise_value(vm, "isolate.spawn: ~S is not a function of one argument that the builder defined",
@@ -1007,10 +1008,27 @@ static V spawn(VM *vm, Isolates *ps, V name, V argument, V monitor)
     Fragment *fragment = fragment_out(vm, argument, true, &given, &ngiven, &error, &offender);
     if (!fragment)
         return raise_copy(vm, error, offender);
+    /* The pair takes the place of the argument, which has been copied, so that it stays rooted. */
+    size_t monitor_index = 0;
+    uint32_t monitor_generation = 0;
+    if (watched) {
+        V pair = make_pair(vm, V_NIL, V_NIL);
+        vm->args[2] = pair == V_CLEARED ? V_NIL : pair;
+        V monitor = pair == V_CLEARED ? V_CLEARED : new_receiver(vm, ps, 1);
+        if (monitor == V_CLEARED) {
+            free(given);
+            fragment_free(fragment);
+            return sj_raise(vm, "out of memory");
+        }
+        ptr(vm->args[2])[1] = monitor;
+        handle_of(monitor, ps->tag_receiver, &monitor_index, &monitor_generation);
+    }
     pthread_mutex_lock(&ps->lock);
     for (size_t i = 0; i < ngiven; i++) {
         Channel *c = channel_at(ps, (size_t)(given[i] >> 32), (uint32_t)given[i]);
         if (!c || c->receiver != vm->isolate) {
+            if (watched)
+                channel_free(ps, channel_at(ps, monitor_index, monitor_generation));
             pthread_mutex_unlock(&ps->lock);
             free(given);
             fragment_free(fragment);
@@ -1038,9 +1056,14 @@ static V spawn(VM *vm, Isolates *ps, V name, V argument, V monitor)
     V h = p ? handle(vm, ps->tag_isolate, index, generation) : V_CLEARED;
     if (h != V_CLEARED && start_thread(p)) {
         free(given);
-        return h;
+        if (!watched)
+            return h;
+        ptr(vm->args[2])[0] = h;
+        return vm->args[2];
     }
     pthread_mutex_lock(&ps->lock);
+    if (watched)
+        channel_free(ps, channel_at(ps, monitor_index, monitor_generation));
     if (p) {
         for (size_t i = 0; i < ngiven; i++)
             ps->channels[given[i] >> 32].receiver = vm->isolate;
@@ -1390,8 +1413,8 @@ V sj_isolate(VM *vm)
     size_t index;
     uint32_t generation;
     switch (is_fix(op) ? fixval(op) : -1) {
-    case ISOLATE_SPAWN: return spawn(vm, ps, a, b, V_NIL);
-    case ISOLATE_START: return is_pair(b) ? spawn(vm, ps, a, ptr(b)[1], ptr(b)[0]) : V_NIL;
+    case ISOLATE_SPAWN: return spawn(vm, ps, a, b, false);
+    case ISOLATE_START: return spawn(vm, ps, a, b, true);
     case ISOLATE_CHANNEL: {
         if (!is_fix(a) || fixval(a) < 1 || fixval(a) > (1 << 24))
             return sj_raise_value(vm, "channel.new: ~S is not a capacity from 1 to 2^24", a);

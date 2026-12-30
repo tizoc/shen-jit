@@ -792,6 +792,45 @@
        _ (eval [define pt.after-each -> done])
     [(if (string? Why) refused Why) (pt.after-each)]))
 
+\\ Operation 15, which spawn-each uses, makes the monitor that it gives. It took a receiver, and so
+\\ could turn one that watched another isolate, or belonged to one, into a monitor of the new one.
+(define pt.take
+  [R Out] -> (channel.send Out (channel.receive R)))
+
+(pt.check "a spawn with a monitor does not take one that watches another isolate" [refused [down normal] true]
+  (let R (channel.new 1)
+       Out (channel.new 1)
+       A (isolate.spawn pt.take [(channel.give R) (channel.sender Out)])
+       M (isolate.monitor A)
+       Why (pt.message (freeze (shen-jit.isolate 15 pt.id [M | 1])))
+       _ (channel.send (channel.sender R) 1)
+       Down (channel.receive M)
+    [(if (= Why none) Why refused) [(hd Down) (hd (tl (tl Down)))] (= A (hd (tl Down)))]))
+
+(pt.check "a spawn with a monitor does not take a receiver given to another isolate" [refused sent normal]
+  (let R (channel.new 1)
+       Out (channel.new 1)
+       A (isolate.spawn pt.take [(channel.give R) (channel.sender Out)])
+       M (isolate.monitor A)
+       Why (pt.message (freeze (shen-jit.isolate 15 pt.id [R | 1])))
+       _ (channel.send (channel.sender R) sent)
+    [(if (= Why none) Why refused) (channel.receive Out) (hd (tl (tl (channel.receive M))))]))
+
+(pt.check "a spawn with a monitor gives one of the isolate it starts" [true normal]
+  (let Started (shen-jit.isolate 15 pt.id 1)
+       Down (channel.receive (tl Started))
+    [(= (hd Started) (hd (tl Down))) (hd (tl (tl Down)))]))
+
+\\ A channel that is closed is the next one used, so another number means that the monitor's is lost.
+(pt.check "a spawn with a monitor that fails leaves no channel" [refused true]
+  (let R (channel.new 1)
+       Given (channel.give R)
+       _ (channel.close R)
+       Why (pt.message (freeze (shen-jit.isolate 15 pt.id Given)))
+       Next (channel.new 1)
+       _ (channel.close Next)
+    [(if (= Why none) Why refused) (= (<-address R 1) (<-address Next 1))]))
+
 (pt.check "an isolate prints tuples and dictionaries" ["(@p 1 2)" "(dict ...)"] (pt.ask pt.printed []))
 
 \\ Handlers, the pairs left to compare and text being made each have a small table to begin with.

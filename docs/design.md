@@ -1166,8 +1166,9 @@ the reason is `ended`.
 **Scopes** are the port's, over spawning, monitors and kills, with nothing of their own in the runtime: a scope
 is an absvector of its owner, the isolate that made it, and `[I | Monitor]` for each isolate spawned
 in it and not yet seen to end. `isolate.spawn-in` adds one through `spawn-each`, which stops it if
-adding fails. `spawn-each` makes the monitor's channel first and the spawn attaches it, as the record could be
-used again before a separate `isolate.monitor`. Once the scope's function returns, it reads the monitors with `channel.receive-any`,
+adding fails. Its spawn makes the monitor too and gives `[I | Monitor]`, as the record could be used again before a
+separate `isolate.monitor`. It makes the monitor's channel itself, since a receiver that a program holds may watch another
+isolate or belong to one. Once the scope's function returns, it reads the monitors with `channel.receive-any`,
 killing the rest at the first failure; if the function or that wait raises, it kills them all and
 reads each monitor in turn. A kill that comes then is caught and the read tried again, and
 "killed" raised once all have ended, so that a scope inside a killed isolate still waits for its

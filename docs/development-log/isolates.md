@@ -1288,9 +1288,13 @@ isolate ended, and says `ended`. A scope took that for an isolate that could not
 Six isolates that each ran 1,000 scopes in turn, each scope with one isolate that returns at once, failed
 in most runs on the Ryzen and in some on the M3 Max. The C runtime does the same.
 
-Operation 15 of `shen-jit.isolate` spawns with a monitor, a channel that `spawn-each` makes before. It is
-attached under the same lock that takes the record. The C reference has the operation too, as it
-runs the same port. A program that calls `isolate.spawn` and then `isolate.monitor` can still get
+Operation 15 of `shen-jit.isolate` spawns and gives `[I | Monitor]`. The monitor is attached under the same
+lock that takes the record. The C reference has the operation too, as it runs the same port.
+
+The operation first took the monitor's receiver from its caller, and a review found what that allows. A receiver that
+watched another isolate watched the new one instead, and one given to another isolate became a monitor
+there. Checking the owner and the state of what is passed was the other way out. Now the operation makes the channel, so there is
+nothing to check, and `spawn-each` keeps the pair as it gets it. A program that calls `isolate.spawn` and then `isolate.monitor` can still get
 `ended`, as [the guide](../isolates.md) says.
 
 Not done: keeping a record until someone has asked why its isolate ended. Most isolates are

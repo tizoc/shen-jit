@@ -544,16 +544,29 @@
                            4294967295) 1)
                (= H (value.header #type.foreign 1))))))
 
+\\ Room for the isolate's handle and, for [Isolate | Monitor], a new
+\\ channel, made last as only it needs undoing. The pair stays in the
+\\ place of the argument, which has been copied, while the rest is made.
+(define handles {(handle state) --> boolean --> value}
+  VM false -> (objects.new VM #type.vector 3)
+  VM true ->
+    (let-value P (objects.pair VM #vm.nil #vm.nil)
+      (let _ (vm.store (state.args VM) 2 P)
+        (let-value H (objects.new VM #type.vector 3)
+          (let _ (vm.store (value.ptr (primitives.arg VM 2)) 0 H)
+            (let-value M (channels.new VM 1)
+              (let R (primitives.arg VM 2)
+                (do (vm.store (value.ptr R) 1 M) R))))))))
+
 (define spawn {(handle state) --> value --> value --> boolean --> value}
   VM Name X Watched ->
     (let Entry (primitives.function VM Name)
       (if (unary? VM Entry)
           (let F (fragments.message.make (fragments.out VM X true))
-               H (if (= (fragments.message.base F) 0) #vm.cleared (objects.new VM #type.vector 3))
-            (cases (= (fragments.message.base F) 0) H
-                   (= H #vm.cleared) (do (fragments.free VM (fragments.message.base F)) H)
-                   true (do (lock VM)
-                            (begin VM Entry F H (if Watched (vm.load (value.ptr (primitives.arg VM 2)) 0) #vm.nil)))))
+               R (if (= (fragments.message.base F) 0) #vm.cleared (handles VM Watched))
+            (cases (= (fragments.message.base F) 0) R
+                   (= R #vm.cleared) (do (fragments.free VM (fragments.message.base F)) R)
+                   true (do (lock VM) (begin VM Entry F R))))
           (message.message VM (bytes "isolate.spawn: ") Name
                            (bytes " is not a function of one argument that the builder defined")))))
 
@@ -561,16 +574,20 @@
 \\ again until begin has stored it, one aligned word, without the lock.
 (constant starting 1)
 
-\\ Reserve the handle before locking. Commit all the receiver transfers
+\\ Reserve the handles before locking. Commit all the receiver transfers
 \\ and release the lock before the thread starts, as creating one takes
-\\ long and every isolate needs the lock.
-(define begin {(handle state) --> usize --> (handle fragments.message) --> value --> value --> value}
-  VM Entry F H Monitor ->
+\\ long and every isolate needs the lock. The monitor is attached here:
+\\ another spawn could use the record again before a separate call.
+(define begin {(handle state) --> usize --> (handle fragments.message) --> value --> value}
+  VM Entry F R ->
     (let G (group-of VM)
+         Watched (= (value.tag R) #value.tag.pair)
+         H (if Watched (vm.load (value.ptr R) 0) R)
          Valid (fragments.give? VM F)
          P (if Valid (new-actor VM (actor.make (group.first (group.make G)))) 0)
       (if (= P 0)
-          (do (unlock VM 0) (fragments.free VM (fragments.message.base F))
+          (do (when Watched (channels.unwatch VM (vm.load (value.ptr R) 1)))
+              (unlock VM 0) (fragments.free VM (fragments.message.base F))
               (if Valid (objects.oom VM)
                   (runtime.error VM (bytes "channel.give: only a channel's receiver can give it, while it is open"))))
           (let _ (actor.reason-> (actor.make P) (tag VM #group.ended))
@@ -582,17 +599,18 @@
                _ (runtime.bump (state.make G) #group.running)
                _ (runtime.bump (state.make G) #group.active)
                _ (fragments.move VM F P)
-               _ (channels.watch VM Monitor (actor.make P))
+               _ (if Watched (channels.watch VM (vm.load (value.ptr R) 1) (actor.make P)) (usize.of 0))
                _ (unlock VM (identify H (group.isolate (group.make G))
                                         (actor.index (actor.make P)) (actor.generation (actor.make P))))
                Thread (threads.create VM (ffi.callback (fn worker.run-main)) P)
-            (if (= Thread 0) (unstart VM (actor.make P) (group.make G) F)
-                (do (actor.thread-> (actor.make P) Thread) H))))))
+            (if (= Thread 0) (unstart VM (actor.make P) (group.make G) F R)
+                (do (actor.thread-> (actor.make P) Thread) R))))))
 
-(define unstart {(handle state) --> (handle actor) --> (handle group) --> (handle fragments.message) --> value}
-  VM P G F ->
+(define unstart {(handle state) --> (handle actor) --> (handle group) --> (handle fragments.message) --> value --> value}
+  VM P G F R ->
     (do (lock VM)
         (fragments.move VM F (self VM))
+        (when (= (value.tag R) #value.tag.pair) (channels.unwatch VM (vm.load (value.ptr R) 1)))
         (actor.argument-> P 0)
         (actor.ended-> P 1)
         (actor.thread-> P 0)
@@ -633,12 +651,8 @@
         (do (lock VM)
             (when (value.fix? A) (since (state.base VM) (group.first (group.make (group-of VM))) (shr A 2)))
             (unlock VM (shl (tag VM #group.spawned) 2)))
-      \\ B is a channel made for the monitor and the argument. Another
-      \\ spawn could use the record again before a separate call.
       #isolate.start ->
-        (if-embedded (runtime.error VM (bytes "cannot spawn from an embedded runtime"))
-                     (if (= (value.tag B) #value.tag.pair) (spawn VM A (vm.load (value.ptr B) 1) true)
-                         #vm.nil))
+        (if-embedded (runtime.error VM (bytes "cannot spawn from an embedded runtime")) (spawn VM A B true))
       _ -> #vm.nil))
 
 \\ Refuse other values first: starting isolates collects, and Op has no root.

@@ -442,30 +442,27 @@ started, as (isolate.stop-each Started) does, and raises: that kills them all,
 waits for each to end, and closes the monitors. A kill of an isolate that has
 ended does nothing, and a monitor already read or closed is passed over; a
 Ctrl-C ends the wait, as it ends any. What spawn-each has started is in a vector
-made first, [Started I Monitor], by stores, which do not allocate, so that a
-failure to allocate anywhere after a spawn stops it too. The spawn itself takes
-the monitor, a channel made for it: an isolate can end and its record be used
-again before a call of isolate.monitor, which then cannot say why it ended."
+made first, [Started Last], by stores, which do not allocate, so that a failure
+to allocate anywhere after a spawn stops it too. The spawn itself makes the
+monitor and gives [I | Monitor]: an isolate can end and its record be used again
+before a call of isolate.monitor, which then cannot say why it ended."
 
 (defun isolate.spawn-each (F Args G)
-  (let Cell (address-> (address-> (address-> (absvector 3) 0 ()) 1 ()) 2 ())
+  (let Cell (address-> (address-> (absvector 2) 0 ()) 1 ())
     (shen-jit.on-error (freeze (shen-jit.spawn-each-h F Args G Cell)) (freeze (shen-jit.stop-cell Cell)))))
 
 (defun shen-jit.spawn-each-h (F Args G Cell)
   (if (= () Args)
       (G (reverse (<-address Cell 0)))
-      (let Monitor (channel.new 1)
-        (do (address-> Cell 1 (shen-jit.on-error (freeze (shen-jit.isolate 15 F (cons Monitor (hd Args))))
-                                                 (freeze (channel.close Monitor))))
-            (do (address-> Cell 2 Monitor)
-                (do (address-> Cell 0 (cons (cons (<-address Cell 1) Monitor) (<-address Cell 0)))
-                    (do (address-> (address-> Cell 1 ()) 2 ())
-                        (shen-jit.spawn-each-h F (tl Args) G Cell))))))))
+      (do (address-> Cell 1 (shen-jit.isolate 15 F (hd Args)))
+          (do (address-> Cell 0 (cons (<-address Cell 1) (<-address Cell 0)))
+              (do (address-> Cell 1 ())
+                  (shen-jit.spawn-each-h F (tl Args) G Cell))))))
 
 (defun shen-jit.stop-cell (Cell)
-  (do (if (= () (<-address Cell 1)) true (isolate.kill (<-address Cell 1)))
+  (do (if (= () (<-address Cell 1)) true (isolate.kill (hd (<-address Cell 1))))
       (do (isolate.stop-each (<-address Cell 0))
-          (if (= () (<-address Cell 2)) true (shen-jit.await (<-address Cell 2))))))
+          (if (= () (<-address Cell 1)) true (shen-jit.await (tl (<-address Cell 1)))))))
 
 (defun isolate.stop-each (Started)
   (do (shen-jit.kill-each Started) (shen-jit.await-each Started)))

@@ -1093,19 +1093,23 @@ else
     check limited-isolate "$dir/limited.out" "isolate normal"
 fi
 # Without a thread, the channel that the isolate was given comes back, and the program can change,
-# as nothing runs. On Linux threads count as processes, but not for root.
+# as nothing runs. A monitor's channel is free again, so the next one has its number, one after R's.
+# On Linux threads count as processes, but not for root.
 cat > "$dir/refused.shen" <<'EOF'
 (define refused.one R -> (channel.receive R))
 (let R (channel.new 1)
      Why (trap-error (do (isolate.spawn refused.one (channel.give R)) started) (/. E (error-to-string E)))
+     Each (trap-error (isolate.spawn-each refused.one [(channel.give R)] (/. S started)) (/. E (= Why (error-to-string E))))
+     Next (channel.new 1)
      _ (channel.send (channel.sender R) 5)
-  (output "~A~%" (if (= Why started) Why [Why (channel.receive R) (eval [define refused.two -> 6])])))
+  (output "~A~%" (if (= Why started) Why
+                     [Why Each (- (<-address Next 1) (<-address R 1)) (channel.receive R) (eval [define refused.two -> 6])])))
 EOF
 (ulimit -u 1 2> /dev/null || ulimit -p 1 2> /dev/null; exec "$SHEN" script "$dir/refused.shen") > "$dir/refused.out" 2>&1
 if grep -qx 'started' "$dir/refused.out"; then
     check refused-thread "$dir/refused.out" "started"
 else
-    check refused-thread "$dir/refused.out" "[isolate.spawn: cannot start a thread 5 (fn refused.two)]"
+    check refused-thread "$dir/refused.out" "[isolate.spawn: cannot start a thread true 1 5 (fn refused.two)]"
 fi
 
 # Code nests as deep as the native stack allows, and more arguments than a
