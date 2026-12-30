@@ -104,7 +104,7 @@
 
 (namespace objects
   (export boolean-name byte byte-data find fresh global global-index hash-bytes intern kind lookup
-          matches? name? new number oom pair prefix put set short-name string symbol zeroed)
+          matches? name? new number oom pair prefix put same-text? set short-name string symbol zeroed)
   (import data heap io isolates message primitives runtime (storage state space) symbols
           (value vm type tag sym) xxhash))
 
@@ -288,17 +288,20 @@
               (if (= K 0) (do (oom VM) false)
                   (do (vm.store (storage.base VM #space.globals) K Y) true))))
 
+\\ Whether two strings, at their addresses, are equal. The last word of
+\\ each has zero padding. Ignore the shared bit.
+(define same-text? {usize --> usize --> boolean}
+  A B -> (let N (value.size (vm.load A 0))
+           (and (= N (value.size (vm.load B 0)))
+                (data.word-equal? A B (shr (wrap+ N 7) 3)))))
+
 (define probe {table --> usize --> usize --> value --> usize --> fixed}
   Base Mask Hash Name I ->
     (let X (vm.load Base (bit-and I Mask))
       (if (= X 0) 0
           (let P (sym.make (wrap- X #tag.symbol))
             (if (and (= Hash (sym.hash P))
-                     (let A (wrap- Name #tag.object)
-                          B (wrap- (sym.name P) #tag.object)
-                          H (vm.load A 0)
-                       (and (= H (vm.load B 0))
-                            (data.word-equal? A B (shr (wrap+ (value.size H) 7) 3)))))
+                     (same-text? (wrap- Name #tag.object) (wrap- (sym.name P) #tag.object)))
                 X (probe Base Mask Hash Name (wrap+ I 1)))))))
 
 (define find {(handle state) --> usize --> usize --> value --> fixed}

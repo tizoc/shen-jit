@@ -309,18 +309,14 @@
     (let G (generation B)
       (probe B (vm.load G 1) (wrap- (vm.load G 0) 1) Text (xxhash.hash3 Text))))
 
-\\ Compare complete payload words on the intern path. The last word
-\\ of every runtime string has zero padding. Ignore the shared bit.
 (define find-name {(handle state) --> usize --> usize --> usize --> usize --> usize --> usize}
-  B Table Mask Name N Hash ->
-    (let Cell (usize.from-u32 (u32.bits-i32 (vm.acquire (heap.after Table (bit-and Hash Mask)))))
+  B Table Mask Name Hash I ->
+    (let Cell (usize.from-u32 (u32.bits-i32 (vm.acquire (heap.after Table (bit-and I Mask)))))
       (if (= Cell 0) #vm.cleared
           (let P (sym.make (storage.symbol-at B Cell))
-               Candidate (value.ptr (sym.name P))
-            (if (and (= N (value.size (vm.load Candidate 0)))
-                     (data.word-equal? Name Candidate (shr (wrap+ N 7) 3)))
+            (if (and (= Hash (sym.hash P)) (objects.same-text? Name (value.ptr (sym.name P))))
                 (bit-or (sym.base P) #value.tag.symbol)
-                (find-name B Table Mask Name N (wrap+ Hash 1)))))))
+                (find-name B Table Mask Name Hash (wrap+ I 1)))))))
 
 \\ Cache symbols interned lately. Compiled code looks here before calling
 \\ intern. A VM never retains the input string. A collision is harmless
@@ -384,15 +380,15 @@
             (objects.find VM #space.private Hash Name))
           0)))
 
-\\ Reuse a freed symbol's entry, or the first on overflow. Only the
-\\ owning VM writes this table.
+\\ Take an empty entry, or the first of the four when all are in use.
+\\ Only the owning VM writes this table.
 (define place {usize --> usize --> usize --> usize --> usize --> i32}
   Table X First Key Left ->
     (let I (bit-and (shr Key 16) (wrap- #storage.names 1))
          New (bit-or X (shl (shr Key #key-shift) #key-shift))
          Old (vm.load Table I)
       (cases (= Old New) 0
-             (or (= Old 0) (= (vm.load (value.ptr (entry-symbol Old)) 0) 0)) (vm.store Table I New)
+             (= Old 0) (vm.store Table I New)
              (= Left 1) (place Table X First First 0)
              (= Left 0) (vm.store Table I New)
              true (place Table X First (wrap+ Key #key-step) (wrap- Left 1)))))
@@ -405,7 +401,7 @@
          N (value.size (vm.load P 0))
          Hash (if (and (> N 0) (<= N 8)) (xxhash.one-word N (vm.load P 1))
                   (objects.hash-bytes (state.base VM) (wrap+ P 8) N))
-         Hit (find-name B (vm.load G 1) (wrap- (vm.load G 0) 1) P N Hash)
+         Hit (find-name B (vm.load G 1) (wrap- (vm.load G 0) 1) P Hash Hash)
       (if (= Hit #vm.cleared) (miss VM Name Hash) (remember VM Hit))))
 
 \\ Only for a name that existed: most new ones, as from gensym, are never

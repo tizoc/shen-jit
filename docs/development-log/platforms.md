@@ -3184,3 +3184,52 @@ the number of functions on each path, the moves between their registers, and the
 
 XXH64 of 8 bytes takes 17 ns or 22 to 26 on the Ryzen from one build to the next, though none of them changed what it
 runs. It depends on where other code puts it, so read that row over several builds.
+
+## Names looked up again in an isolate, and what is left of a new one (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+[After the earlier work](#what-a-new-name-costs-2026-12-29-apple-m3-max-and-ryzen-5-5600x) a new name still took 1.3 to 1.6
+times as long as in 0.21. The parts apart, medians in ns, with 100,000 different names:
+
+| | M3 Max: 0.21 | before | now | Ryzen: 0.21 | before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| The text, `(cn "zq" (str N))` | 17 | 15 | 13 | 20 | 18 | 20 |
+| `intern`, new | 67 | 89 | 89 | 75 | 112 | 113 |
+| `intern`, an equal string again | 29 | 25 | 26 | 30 | 29 | 29 |
+| `intern`, one literal | 11 | 0.7 | 0.6 | 14 | 0.7 | 0.7 |
+| `gensym` | 169 | 155 | 143 | 145 | 189 | 182 |
+| In an isolate: the text | 16 | 12 | 11 | 20 | 19 | 18 |
+| new | 95 | 203 | 200 | 116 | 170 | 162 |
+| an equal string again | 34 | 95 | 76 | 33 | 81 | 70 |
+| one literal | 8.5 | 0.6 | 0.6 | 11 | 0.7 | 0.7 |
+| `gensym` | 160 | 323 | 294 | 197 | 283 | 254 |
+
+New names in an isolate vary by 15% between runs on the M3 Max, so its columns before and now are of 15 runs there and the others of 5.
+The text costs no more than in C. The rest is the name. A name that exists had not been timed in an isolate with so many of them:
+it took two and a half times as long as in C. Two causes, both removed:
+
+- **The shared table's search read the name of every symbol it passed,** to compare the lengths and then the words. The search
+  of a VM's own table, and C, compare the hash first, which is in the symbol. Both searches now do, with one
+  comparison of names for the two.
+- **A name found again takes a place among the 1,024 recent ones.** To choose it, the runtime read up to four old symbols to see
+  whether one was free. It now takes an empty place, or the first. A place whose symbol was collected
+  is overwritten as any other.
+
+Four isolates that make names together, a whole program, take 120 ms and not 136 on the M3 Max, where 0.21 takes 122, and 141 and not 144 on the
+Ryzen, where it takes 102.
+
+**What is left.** The algorithm is C's: a hash, a search, a second search under the lock in an isolate, a slot, a copy of the
+name, five words and an insertion. Traced, a new name is 941 instructions against 498, and in an isolate 1,176 against 798. The search
+of the recent names comes before all that, and C has none. It makes a literal cost 0.6 ns and not 11. In the main
+program a miss there also searches the VM's own table before calling the runtime. Then the runtime searches it again. The rest
+is spread over some twenty functions of 10 to 100 instructions, and the lock, which C had for names alone.
+
+**What it is worth.** Loading `json`, `http`, `git`, `datalog`, `markdown` and `regex` makes 5,100 new names and calls `gensym` 41,000
+times, from sources of at most 99,000 symbols. At the times above that is 4% of the 218 ms of CPU time it takes on the M3 Max, and the
+difference from 0.21 is nothing there and under 1% on the Ryzen. All of it loaded in an isolate would lose 5 and 3% at most. 0.21 takes 247 ms.
+Decoding JSON makes no names.
+
+**Rejected:**
+
+- **No search of the VM's own table before the call.** A new name takes 10 to 12 ns less, and one that exists twice as long: 54
+  against 24 ns on the M3 Max, 62 against 28 on the Ryzen.
+- **A table of bits for the characters of a name.** Not built: the test is as long as C's, which also looks for signs in a string.
