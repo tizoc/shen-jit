@@ -1,4 +1,4 @@
-(static visits (count : i32 40))
+(static visits (count : i32 40) (turn : usize 0))
 
 (define increment {usize --> usize}
   X -> (wrap+ X 43))
@@ -21,6 +21,22 @@
   F X N -> (and (= (ffi.call F X X 0 0 0 0) 1)
                 (repeat-call F X (wrap- N 1))))
 
+\\ Arguments are computed in order, one of them by another C call, and a
+\\ constant among them stays where it is. Each turn follows the last.
+(define turn {usize --> usize}
+  X -> (let Last (visits.turn)
+            _ (visits.turn-> X)
+         (if (= (wrap+ Last 1) X) X 0)))
+
+(define digits {usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  A B C D E F -> (let Hundreds (wrap+ (wrap* (wrap+ (wrap* A 10) B) 10) C)
+                   (wrap+ (wrap* Hundreds 1000) (wrap* D 100) (wrap* E 10) F)))
+
+(define in-order? {usize --> boolean}
+  X -> (= (ffi.call (ffi.callback (fn digits)) (turn X) (turn (wrap+ X 1)) 9
+                    (ffi.call (ffi.callback (fn turn)) (wrap+ X 2) 0 0 0 0 0) X (turn (wrap+ X 3)))
+          129314))
+
 (define exercise {usize --> i32}
   H ->
     (let Run (ffi.symbol H (bytes "roundtripc#0;"))
@@ -32,7 +48,7 @@
                Total (ffi.call Run 11 22 33 44 55 (ffi.callback (fn again)))
             (if (and (repeat-call Equal (ffi.callback (fn increment)) 3)
                      (= (ffi.call (ffi.callback (fn countdown)) 37 5 0 0 0 0) 42)
-                     (= Same 1) (= Total 202) (= (visits.count) 42)) 0 3)))))
+                     (= Same 1) (= Total 202) (= (visits.count) 42) (in-order? 1)) 0 3)))))
 
 (define handle-ok? {usize --> boolean}
   H -> (let Create (ffi.symbol H (bytes "createc#0;"))

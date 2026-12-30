@@ -2849,3 +2849,14 @@ Instructions of the runtime, and times against the commit before, best of 5:
 Tried and left out: replacing a binding that only renames a local (1,656 fewer
 instructions on x86-64, slower polls, and nothing beside the later change of the weights),
 and summing chains of additions of constants (15 instructions).
+
+## Arguments of a C call stay in registers (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+`ffi.call` pushed its target and six words to the stack, 16 bytes each, and loaded
+them back into the argument registers. Now the ones that are computed are bound to locals
+first, in source order, and the call moves them from there. The runtime goes from
+85,383 to 85,075 instructions on ARM64 and from 114,422 to 113,226 on x86-64. A
+C call takes 10.3 ns instead of 10.6 on the M3 Max and 15.7 instead of 16.6 on the
+Ryzen, and polling four channels 39.5 instead of 44.5 and 53.6 instead of 57. The
+entry on merging small functions had left this out as worth 5% on C calls
+alone. The other bulk operations use it too rarely to gain: 3 and 7 instructions.

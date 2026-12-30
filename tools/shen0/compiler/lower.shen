@@ -352,6 +352,10 @@
         (emit C [kernel-arg 0 direct])
         (emit C sys.ccall))
     where (and (plain-word? First) (all-items? (/. A (direct-arg? C (nth 2 A))) Rest))
+  \\ Compute the others into locals first, in order, so that they do
+  \\ not go through the stack.
+  C [bulk target-first Args] Stack Tail Path -> (lower C (bind-words target-first Args []) Stack Tail Path)
+    where (all-items? (/. A (= (hd A) usize)) Args)
   C [bulk target-first Args] Stack _ Path ->
     (do (stage C Args Stack Path)
         (emit C save)
@@ -761,6 +765,13 @@
   C [call F Args] -> (direct-arg? C (inline.replacement (assoc F (code.leaves C)) Args))
   _ [read-field [_ usize] A] -> (plain-word? A)
   _ E -> (plain-word? E))
+
+(define bind-words
+  Op [] Words -> [bulk Op (reverse Words)]
+  Op [[usize E] | Args] Words -> (bind-words Op Args [[usize E] | Words]) where (plain-word? E)
+  Op [[usize E] | Args] Words ->
+    (let X (gensym (protect Word))
+      [bind X usize E (bind-words Op Args [[usize [local usize X]] | Words])]))
 
 (define direct-args
   _ [] _ _ _ -> skip

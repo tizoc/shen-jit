@@ -487,6 +487,9 @@ position, and passes it on through branches, bindings, sequences, tables
 and inlined leaves. A constant or a local then gives no code, and when it is
 an arm of a conditional the test jumps past the other arm. Everything else
 still runs, with its checks.
+A call to C computes its target and arguments into locals, in order, and
+moves them to their argument registers at the end, so that they do not
+go through the stack.
 A word that is already in a register is pushed from there on both
 targets, and on x86-64 the last word argument is computed in RDI. Both
 leave the accumulator with an unspecified value, so nothing may read it
