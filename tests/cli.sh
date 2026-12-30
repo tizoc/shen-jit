@@ -1092,6 +1092,21 @@ if grep -qx 'isolate ended' "$dir/limited.out"; then
 else
     check limited-isolate "$dir/limited.out" "isolate normal"
 fi
+# Without a thread, the channel that the isolate was given comes back, and the program can change,
+# as nothing runs. On Linux threads count as processes, but not for root.
+cat > "$dir/refused.shen" <<'EOF'
+(define refused.one R -> (channel.receive R))
+(let R (channel.new 1)
+     Why (trap-error (do (isolate.spawn refused.one (channel.give R)) started) (/. E (error-to-string E)))
+     _ (channel.send (channel.sender R) 5)
+  (output "~A~%" (if (= Why started) Why [Why (channel.receive R) (eval [define refused.two -> 6])])))
+EOF
+(ulimit -u 1 2> /dev/null || ulimit -p 1 2> /dev/null; exec "$SHEN" script "$dir/refused.shen") > "$dir/refused.out" 2>&1
+if grep -qx 'started' "$dir/refused.out"; then
+    check refused-thread "$dir/refused.out" "started"
+else
+    check refused-thread "$dir/refused.out" "[isolate.spawn: cannot start a thread 5 (fn refused.two)]"
+fi
 
 # Code nests as deep as the native stack allows, and more arguments than a
 # call can have are applied in turn.

@@ -1062,7 +1062,9 @@ port's Shen source takes definitions only; what the datatypes define is left off
 
 **Spawning** (`src/runtime/concurrency/isolates.shen0`). `isolate.spawn` takes the name of a function of one argument
 whose procedure is in the program space, and a value, which it copies into a fragment
-outside every heap. The fragment has room for at least 32 words of data. The new thread makes a context
+outside every heap. The fragment has room for at least 32 words of data. Under the isolates' lock it takes a
+record, hands over the channels it gives and counts the isolate as running. It creates the thread after
+releasing the lock, and takes everything back if there is no thread. The new thread makes a context
 (`worker.open` in `src/runtime/concurrency/worker.shen0`), with a heap that
 reserves up to 8 GiB for each region, a small stack that grows, and a slot for each global
 number. Reserving and releasing 64 GiB per region took most of a spawn. It

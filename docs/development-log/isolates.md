@@ -1333,3 +1333,24 @@ There is no time for the last row in 0.21, as its scopes fail there in the way d
 
 Reusing a worker's mappings on Linux, as on macOS, was not tried. It helps isolates that start one after
 another, and not many that are alive at once.
+
+**The thread is created without the isolates' lock.** `isolate.spawn` held the lock while it created
+the thread, so that the new isolate could not run before the channels it was given were
+its own. Creating a thread takes 10 µs or more, and the new isolate, like every other one,
+needs the lock at its start and at its end. C handed over the channels first and created the thread
+after releasing the lock, and so does the runtime now. If there is no thread, it takes everything
+back. The attributes of the thread were in a block that the lock protected, and are now on the
+stack, as in C. A thread can end before its spawner has stored it, so its record is not used
+again until then. That is the one new rule: C needed none, as it never waits for its threads.
+
+On top of the block above, with 0.21 again for comparison:
+
+| | M3 Max: 0.21 | block alone | now | Ryzen: 0.21 | block alone | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| one at a time | 24.5 | 21.4 | 21.4 | 42.7 | 54.3 | 46.7 |
+| 100 alive | 142.3 | 152.2 | 144.3 | 50.2 | 66.8 | 63.7 |
+| 500 alive | 173.7 | 226.3 | 199.0 | 59.3 | 69.3 | 57.0 |
+| 2,000 alive | 162.6 | 249.7 | 184.9 | 61.8 | 86.5 | 68.7 |
+| by four isolates at once | | 56.2 | 49.3 | | 57.3 | 57.5 |
+
+Without the block it gained nothing: the isolates then waited for the kernel's lock instead.

@@ -571,13 +571,16 @@
 \\ the blocked mask. Restore the creator's mask even on failure.
 (define create {(handle state) --> usize --> usize --> usize}
   VM Entry Arg ->
-    (let Attr (heap.after (state.mutex VM) 16)
-         Block (heap.after Attr 8)
+    (let A (stack-bytes 72)
+         Masks (stack-bytes 256)
+         Attr (vm.address (read-only A))
+         Out (heap.after Attr 8)
+         Block (vm.address (read-only Masks))
          Saved (heap.after Block 16)
-         Out (heap.after Saved 16)
          How (usize.of #outgoing.apple)
          Mask (service VM #pthread.mask)
          _ (vm.store Block 0 2)
+         _ (storage.fill Block 1 16 0)
       (if (= (call VM #pthread.attr-init Attr 0) 0)
           (let Started (and (= (call VM #pthread.stack-size Attr #io.worker-stack) 0)
                             (= (ffi.call Mask How Block Saved 0 0 0) 0)
