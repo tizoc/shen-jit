@@ -768,7 +768,8 @@ error stops at the boundary and comes back to C by value.
 By default each VM reserves up to 1 GiB of address space for its guest stack.
 The stack grows in place, so a nested call leaves the caller's frame address valid.
 The limit frames check is the mark of how far the stack has been dirtied (see Collection).
-Passing it raises the mark with a margin. When a frame needs more space, the runtime
+Passing it raises the mark with a margin, so a call into the runtime finds the slots it uses under the mark.
+When a frame needs more space, the runtime
 doubles the writable capacity until it fits or reaches the 1 GiB limit.
 
 ## Values

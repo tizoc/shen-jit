@@ -41,12 +41,10 @@
 (define bump {(handle state) --> usize --> i32}
   VM I -> (vm.store (state.base VM) I (wrap+ (vm.load (state.base VM) I) 1)))
 
+\\ A frame has reserved its own slots and those of the windows it
+\\ passes, so this never needs to raise the stack's mark.
 (define note {(handle state) --> usize --> i32}
-  VM Size ->
-    (let FP (state.raw-fp VM)
-         Top (heap.after FP Size)
-      (do (state.top-> VM Top)
-          (when (> Top (state.high VM)) (storage.mark VM Top)))))
+  VM Size -> (state.top-> VM (heap.after (state.raw-fp VM) Size)))
 
 (define window {(handle state) --> i32}
   VM -> (do (state.site-> VM 0)

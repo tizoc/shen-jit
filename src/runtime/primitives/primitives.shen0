@@ -130,18 +130,13 @@
 
 \\ Dispatch in the callback's frame. Keep the arguments rooted in the VM
 \\ until the handler returns, including when it reports an error.
-\\ Every primitive pays for its frame, so write runtime.note out.
 (define primitive {usize --> usize --> value}
   Address Request ->
     (let VM (state.make Address)
          Id (bit-and Request #runtime.request-mask)
       (if (>= Id #runtime.helper.push) (service VM Id (shr Request #runtime.request-shift))
-          (let FP (state.raw-fp VM)
-               Frame (shr Request #runtime.request-shift)
-               Top (heap.after FP Frame)
+          (let _ (runtime.note VM (shr Request #runtime.request-shift))
                _ (state.nargs-> VM (bit-and (shr Request #runtime.request-bits) #runtime.request-mask))
-               _ (state.top-> VM Top)
-               _ (when (> Top (state.high VM)) (storage.mark VM Top))
                Args (state.args VM)
                A (vm.load Args 0)
                B (vm.load Args 1)
