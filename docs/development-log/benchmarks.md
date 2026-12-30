@@ -48,13 +48,10 @@ The parts were timed apart, 800 strings each time. Medians of 5 runs, in ms:
 | Four make them and send them | 115 | 157 | 369 | 490 |
 | Four send new buffers, without a string | 77 | 129 | 196 | 129 |
 
-Four isolates lose nothing as long as the strings stay where they were made, so mapping the originals does not explain
-the difference alone. One isolate does lose a fifth on the Ryzen VM, so it may be a part of it there. The rest shows
-when the string is sent, though the copy has the same allocator as before and is adopted in the same way. **The cause
-has not been isolated.** Two hypotheses, neither tested: the senders map and unmap their originals while other threads
-touch the pages of new copies for the first time, and both need the lock on the process's memory; or the receiver now
-collects at other moments, so `malloc` has fewer touched pages to give out again, which the lower peak would fit. The
-difference is accepted.
+These rows suggest that the sending costs more. It does not: strings that are made once and sent again and again take as
+long as in 0.21. An isolate keeps a dead block for one collection only, and so maps every other string or buffer anew.
+[Keeping it for longer](collector.md#keeping-an-isolates-dead-blocks-for-longer-taken-out-again-2026-12-30-apple-m3-max-and-ryzen-5-5600x)
+gained nothing in ordinary programs, so the difference is accepted.
 
 ## How the comparisons were done
 

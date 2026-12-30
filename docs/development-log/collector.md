@@ -2725,3 +2725,58 @@ costs more than keeping up to a quarter, since the next object then finds smalle
 
 What is still slower than in 0.21 is the buffer that doubles, 1.5 times on the M3 Max and 5% on the Ryzen, and
 there also the cases with four alive, by 7 to 8%. All of them peak at a tenth to seven tenths of its memory.
+
+## Keeping an isolate's dead blocks for longer, taken out again (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+Strings of 0.3 to 3 MB from four isolates [took](benchmarks.md#whole-programs-after-the-work-on-speed-for-024-2026-12-30-apple-m3-max-and-ryzen-5-5600x)
+1.5 times what they took in 0.21 on the M3 Max and 1.2 times on the Ryzen. The parts were timed apart, with four isolates
+and 800 strings of 256 KB. "Tried" is the change below:
+
+| Median ms, thousand page faults | M3 Max: 0.21 | now | tried | Ryzen: 0.21 | now | tried |
+| --- | --- | --- | --- | --- | --- | --- |
+| Strings made once, sent again and again | 42, 15 | 51, 16 | | 97, 169 | 97, 150 | |
+| Made each time and dropped, nothing sent | 17, 3 | 49, 173 | 15, 3 | 147, 15 | 159, 685 | 154, 12 |
+| Made each time and sent | 70, 18 | 97, 184 | 77, 17 | 247, 108 | 219, 770 | 243, 116 |
+
+So sending costs about what it did, and making costs more. An isolate starts with a heap of 16,384 words, where each large
+object brings on a collection. A dead block is kept until the next one, so an object can take only the block of the
+one just before it. A string made from a buffer needs two. One of them is unmapped and mapped again, and the system
+clears all its pages. The C library, which gave out the C runtime's blocks, keeps the pages of those it gets back.
+0.21 on Linux with `MALLOC_MMAP_THRESHOLD_=131072 MALLOC_MMAP_MAX_=100000`, which makes the library map every
+large block, takes as long as this runtime does: the whole program goes from 425 to 640 ms, where this runtime takes 599.
+
+**Tried: a dead block that the runtime mapped stays until the second collection after the one that found it dead,** with one
+more state of a block.
+
+| Median ms, peak MB | M3 Max: 0.21 | now | tried | Ryzen: 0.21 | now | tried |
+| --- | --- | --- | --- | --- | --- | --- |
+| 200 strings of 0.3 to 3 MB from four isolates, each read as bytes in the main program, three times | 115, 2,570 | 270, 1,592 | 200, 1,727 | 416, 2,426 | 553, 1,086 | 412, 1,220 |
+| The same, not read | 83, 2,741 | 155, 1,662 | 147, 1,589 | 284, 2,569 | 340, 1,086 | 340, 1,107 |
+| 400 buffers of mixed sizes from one isolate | 204, 619 | 175, 330 | 153, 339 | 268, 119 | 306, 92 | 285, 95 |
+
+**It was taken out, since ordinary programs do not need it.** Medians of 9 runs or more on the M3 Max, in alternation:
+
+| Median ms, peak MB | now | tried |
+| --- | --- | --- |
+| A JSON file of 3.5 MB, read and decoded four times | 194, 101 | 194, 102 |
+| JSON decoded as it arrives; decoded again after each chunk | 247, 44; 120, 68 | 246, 44; 119, 68 |
+| A file of 60 MB copied by `fs-copy` | 94, 42 | 95, 42 |
+| 16 JSON files of 0.5 to 1.2 MB, read and decoded by four isolates, three times | 170, 105 | 169, 107 |
+| The same files only read, 20 times | 135, 66 | 133, 70 |
+| Small documents parsed by four isolates; parsed values sent back; rows sent back | 116, 47; 131, 51; 270, 51 | 117, 47; 131, 51; 271, 51 |
+| Three stages of messages | 334, 47 | 331, 47 |
+| The guide rendered by `tools/guide.shen` | 105, 52 | 105, 52 |
+| A change map of six commits | 1,025, 163 | 1,028, 163 |
+
+The page faults are the same in each row to within a hundred. The only gain is in programs whose isolates make large strings and buffers
+one after another, and the peak rises there. The large strings are left as they are: twice the page faults of 0.21, for half to two thirds of
+its peak.
+
+**Also rejected:**
+
+- **Blocks from the C library for all large objects once there are threads.** Faster on the Ryzen, with peaks two to five
+  times higher.
+- **Messages' blocks kept for two collections too.** Faster by another 15% on the M3 Max, level on the Ryzen, and one
+  case then peaks higher than in 0.21. The C library already keeps their pages.
+- **Taking a dead block without a collection and without counting it.** Peaks up to nine times higher.
+- **Collecting by the heap's goal and not by its capacity** in an isolate. Slower.
