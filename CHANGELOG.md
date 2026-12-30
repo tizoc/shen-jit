@@ -89,6 +89,8 @@ All notable changes to this project are documented in this file. The format is b
   takes a tenth less.
 - Saving an image takes a sixth to a fifth less time, and an executable a seventh.
 - On Windows every program starts about 1.8 ms sooner, a fifth of the time, as it no longer loads `shell32.dll`.
+- On Windows sending an isolate a byte buffer or string of 256 KB to 1 MB takes a fifth of the time when the isolate
+  drops what it has read. One that an isolate sends to the main program takes up to twice as long.
 - Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
   with static data or calls to C. Their addresses in its symbol table were wrong.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set

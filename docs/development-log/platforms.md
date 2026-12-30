@@ -3101,7 +3101,7 @@ Tried in the compiler for it, and left out:
 
 The operations benchmark ran on Windows for the first time against the 0.21 release, with `NUL` in place of
 `/dev/null`. Most rows keep the ratios of Linux on the same processor. Calls to C are a little faster than in
-0.21, starting an isolate takes 83 µs against 91, and 311 against 567 where many are alive. Two rows were
+0.21, starting an isolate takes 83 µs against 91, and 311 against 567 where many are alive. Three rows were
 slower for reasons of their own.
 
 **Starting a process** took 8.1 ms and 5.8 in 0.21, and `--version` lost as much as evaluating `1`, so the time
@@ -3114,6 +3114,31 @@ which keeps them, so there is nothing to free. Medians of 60 starts:
 | --- | --- | --- | --- |
 | `eval -e 1` | 5.8 | 8.1 | 6.3 |
 | `--version` | 5.2 | 7.5 | 5.7 |
+
+**Large byte buffers in messages.** Each block of 256 KB or more had a mapping of its own since 2026-12-23, when
+workers that send to the builder were measured. Sending the other way was not. There the worker soon frees each
+block and `malloc` gives its pages out again, while a new mapping starts with pages to clear. Medians of three
+runs, each the median of seven, in µs for each message:
+
+| | 0.21 | mapping | `malloc` |
+| --- | --- | --- | --- |
+| 256 KB, one worker to the builder | 98 | 58 | 97 |
+| from the builder | 8 | 54 | 7 |
+| 512 KB, one worker to the builder | 201 | 90 | 212 |
+| from the builder | 36 | 101 | 13 |
+| 1 MB, one worker to the builder | 294 | 203 | 335 |
+| from the builder | 27 | 189 | 37 |
+| 256 KB, four workers to the builder | 48 | 33 | 49 |
+| from the builder | 8 | 55 | 9 |
+| 512 KB, four workers to the builder | 76 | 74 | 98 |
+| from the builder | 14 | 101 | 21 |
+| 1 MB, four workers to the builder | 112 | 136 | 112 |
+| from the builder | 24 | 194 | 40 |
+
+There and back `malloc` is about level with one worker and takes half to two thirds of the time with four. It is
+also what the other systems use, so Windows no longer has a case of its own. Above 1 MB Windows gives each
+`malloc` a mapping, and all three are level. A choice by size could not have both gains, since they lie at the
+same sizes and the sender does not know who will free the block.
 
 **`get-time`** takes 50 ns and 34 in 0.21. Windows gives the time as one number. The runtime splits it in the
 parts that `gettimeofday` has and joins them again, with three divisions and a call back into its own code, so

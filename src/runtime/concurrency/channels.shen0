@@ -387,16 +387,13 @@
   _ 0 -> 0
   VM F -> (do (heap.release-adopted (message.blocks (message.make F))) (isolates.free VM F)))
 
-\\ Windows can transfer the same VirtualAlloc block as a local large
-\\ object. Its zero service selects VirtualFree even on failed delivery.
 (define standalone {(handle state) --> usize --> usize}
   VM Words ->
-    (if (= (usize.of #outgoing.windows) 1) (heap.map Words)
-        (let P (block.make (threads.raw VM (wrap+ #block.payload Words)))
-          (do (when (> (block.base P) 0)
-                (do (block.size-> P Words)
-                    (block.service-> P (threads.service VM #storage.pthread.free))))
-              (block.base P)))))
+    (let P (block.make (threads.raw VM (wrap+ #block.payload Words)))
+      (do (when (> (block.base P) 0)
+            (do (block.size-> P Words)
+                (block.service-> P (threads.service VM #storage.pthread.free))))
+          (block.base P))))
 
 \\ The graph plan maps each identity to one word offset. Rebase it
 \\ before writing so references into detached blocks (including the
