@@ -501,6 +501,7 @@
 (define load {(handle state) --> (handle pthread) --> boolean}
   VM T ->
     (and (io.link (pthread.base T) #pthread.lock (bytes "pthread_mutex_lockc#0;"))
+         (io.link (pthread.base T) #pthread.trylock (bytes "pthread_mutex_trylockc#0;"))
          (io.link (pthread.base T) #pthread.unlock (bytes "pthread_mutex_unlockc#0;"))
          (io.link (pthread.base T) #pthread.create (bytes "pthread_createc#0;"))
          (io.link (pthread.base T) #pthread.join (bytes "pthread_joinc#0;"))

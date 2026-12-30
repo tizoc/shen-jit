@@ -345,7 +345,7 @@
 (define mutexes {(handle state) --> usize --> boolean}
   VM M ->
     (and (> (call VM #pthread.mutex-init M 0) 0)
-         (or (> (call VM #pthread.mutex-init (heap.after M 8) 0) 0)
+         (or (> (call VM #pthread.mutex-init (heap.after M 8) 4000) 0)
              (do (call VM #pthread.mutex-drop M 0) false))))
 
 (define close {(handle state) --> i32}

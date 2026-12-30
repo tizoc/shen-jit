@@ -614,7 +614,7 @@
   VM -> (reclaim VM false))
 
 (layout pthread words
-  library lock unlock create join attr-init stack-size attr-drop mask
+  library lock trylock unlock create join attr-init stack-size attr-drop mask
   mutex-init mutex-drop attr-new recursive attr-free
   condition dispose wake wait timed allocate raw free count)
 
@@ -625,9 +625,16 @@
 
 \\ The program lock is recursive. Compilation can reenter symbol lookup,
 \\ and the builder can collect while it holds the lock. Neither path
-\\ waits on the actor table.
+\\ waits on the actor table. It is held for less than it takes to sleep
+\\ and wake, so try again before waiting, but only a few times: 16
+\\ threads on macOS take five times as long with 100. Windows tries by
+\\ itself, and its table has no trylock.
 (define program-lock {(handle state) --> usize}
-  VM -> (lock VM #pthread.lock 64))
+  VM -> (try VM (if (= (vm.load (state.threads VM) #pthread.trylock) 0) 0 20)))
+
+(define try {(handle state) --> usize --> usize}
+  VM 0 -> (lock VM #pthread.lock 64)
+  VM N -> (if (= (i32.truncate-usize (lock VM #pthread.trylock 64)) 0) 0 (try VM (wrap- N 1))))
 
 (define unlock {(handle state) --> value --> value}
   VM X -> (do (lock VM #pthread.unlock 64) X))

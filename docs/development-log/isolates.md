@@ -1428,3 +1428,65 @@ The launcher's size is the same. `make bench-operations` has the cases apart.
 the M3 Max, and 0.4 to 9 on the Ryzen. That would be a second copy of what makes a handle valid, so they stay
 calls. What else is left is spread over the primitive's entry, the dispatch and the
 functions around the lock.
+
+## Trying the program lock again before sleeping (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+A new name in an isolate takes 1.7 times what it took in 0.21, and from four isolates at once 1.5 times. Traced on the
+M3 Max, a name of 11 characters runs this many instructions between taking the lock and releasing it:
+
+| Under the lock | Now | 0.21 |
+| --- | --- | --- |
+| Classifying the characters | 192 | 0, as it does it before (134) |
+| Taking a slot, with room for its function and arity | 142 | 88 |
+| Copying the name out of the heap | 95 | 80 |
+| Searching again | 45 | 17 |
+| Filling in the symbol and both tables | 158 | 81 |
+| Taking and releasing a recursive lock | 175 | 73 |
+
+**Doing less there changed nothing that can be measured.** With one isolate on the M3 Max, of 64 ns: clearing the cells
+of 64 symbols at a time instead of one's, 76 instructions less, gained 0 to 1 ns; classifying before the lock
+none; both, with four isolates, 0 to 6%. A plain mutex whose owner and depth we keep ourselves gained 2.5 ns on
+the M3 Max and none on the Ryzen. It is also wrong as it stands, since a worker that compiles does so as the
+builder and takes the lock again under that identity.
+
+**What costs is sleeping.** A thread that finds the mutex taken goes to the kernel at once and has to be woken, which
+takes far longer than the lock is held. A first version tried up to 100 times before that, which the next entry
+corrects to 20. macOS and Linux have
+`pthread_mutex_trylock`, static Linux got one of its own, and on Windows a critical section does it given a count. Best
+of 25 runs, ns a name, in the benchmark's loop with `str` and `cn`:
+
+| Isolates at once | M3 Max, 0.21 | Before | Now | Ryzen VM, 0.21 | Before | Now |
+| --- | --- | --- | --- | --- | --- | --- |
+| One | 62 | 108 | 108 | 97 | 158 | 158 |
+| Two | 312 | 583 | 334 | 347 | 577 | 480 |
+| Four | 1,150 | 1,614 | 1,221 | 1,059 | 1,541 | 1,202 |
+
+On static Linux two isolates went from 811 to 634 and four from 1,643 to 1,129. On Windows four went from 1,077 to 965,
+and two did not change. With 25 tries the M3 Max gained more with four isolates and the Ryzen less, with 400 the
+other way round.
+
+**Watching a word that says whether the lock is held**, and taking the mutex once it is free, needs no
+`trylock` but gained nothing: all that wait then rush at the mutex, and all but one sleep.
+
+What is left with one isolate is spread over the whole path of a name, 1,650 instructions against 1,040.
+
+## How often to try the program lock (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+The entry above measured up to four isolates, and only the time that passed. Here every isolate makes names, or one
+compiles functions while the others make names. Medians of 5 runs, ms that passed and ms of processor time:
+
+| M3 Max, 16 cores | 0.21 | No retry | 20 | 100 | 1,000 |
+| --- | --- | --- | --- | --- | --- |
+| 4 make names | 44, 121 | 69, 186 | 45, 126 | 77, 256 | 115, 424 |
+| 16 | 42, 510 | 76, 902 | 74, 954 | 389, 5,517 | 471, 7,026 |
+| 64 | 44, 581 | 73, 1,003 | 70, 947 | 405, 6,021 | 531, 8,033 |
+| 1 compiles, 20 make names | 18, 207 | 37, 388 | 37, 384 | 175, 2,512 | 197, 2,831 |
+
+With many threads, 100 tries took five times as long as none and six times the processor time, as each try takes the
+cache line from the thread that holds the lock. On the Ryzen VM, with four processors, 4 isolates took 72 ms without a
+retry, 68 to 70 with 20, 64 with 40 and 57 with 100, and 16 took 64, 61, 60 and 57. Isolates that only compile take the
+same time with any count up to 100 on both. It is now 20, which keeps the gain with four isolates on the M3 Max and loses
+nowhere against no retry. The Ryzen VM gives back most of its gain with four.
+
+The static Linux mutex was traced again by hand: a failed try leaves its word alone, so no wake that another thread is
+owed can be lost.

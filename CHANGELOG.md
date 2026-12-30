@@ -84,7 +84,8 @@ All notable changes to this project are documented in this file. The format is b
   `bytes->string`, new byte buffers and `dict-remove` take up to a third less time.
 - Making strings and byte buffers of 256 KB or more whose sizes differ takes a quarter to a half of the time, as does
   appending to such a string.
-- Making a name with `gensym` or `intern` takes a quarter less time, and a third less in an isolate.
+- Making a name with `gensym` or `intern` takes a quarter less time, and a third less in an isolate. Four isolates
+  that make names at once take up to two fifths less again.
 - `shen-jit.xxh64` of keys of 64 bytes or more takes a third to a half less time on ARM64, and one short key
   takes a tenth less.
 - Saving an image takes a sixth to a fifth less time, and an executable a seventh.
