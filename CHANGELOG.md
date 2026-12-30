@@ -72,6 +72,8 @@ All notable changes to this project are documented in this file. The format is b
   write to it.
 - Typed loops on x86-64 take up to a third less time, among them loops of floats over an array.
 - Typed loops over a list of floats take a quarter less time on x86-64.
+- Reading a string or a byte buffer in typed code makes one test of its type instead of three, so
+  `hyperloglog.estimate` takes 10 to 17% less time.
 - `write-byte`, catching an error from a primitive, polling channels, receiving messages, hashing a few bytes,
   `bytes->string`, new byte buffers and `dict-remove` take up to a third less time.
 - Making strings and byte buffers of 256 KB or more whose sizes differ takes a quarter to a half of the time, as does

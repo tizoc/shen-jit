@@ -697,14 +697,14 @@
                 (select E (wrap+ I 1) N))))))
 
 \\ A read accepts either string or bytes regardless of the shared bit.
-\\ Only a private byte buffer can pass a store check.
+\\ Its mask also leaves out the bits in which their types differ. Of the
+\\ types that lets through only those two are objects. Only a private
+\\ byte buffer can pass a store check.
 (define kind {(handle build) --> boolean --> usize}
-  E true -> (do (emit.and-bits E #r.r3 #r.r2 255)
-                (emit.ne-imm E #r.r3 (value.header #type.bytes 0)))
-  E false -> (let _ (emit.and-bits E #r.r3 #r.r2 127)
-                  Bytes (emit.eq-imm E #r.r3 (value.header #type.bytes 0))
-                  Wrong (emit.ne-imm E #r.r3 (value.header #type.string 0))
-               (do (lower.here E Bytes) Wrong)))
+  E Store ->
+    (let Mask (if Store (usize.of 255) 103)
+      (do (emit.and-bits E #r.r3 #r.r2 Mask)
+          (emit.ne-imm E #r.r3 (bit-and (value.header #type.bytes 0) Mask)))))
 
 \\ On ARM a free scratch GPR can hold the bound across iterations.
 \\ Reserve a spill slot on calls, exactly as for a raw word. After
@@ -819,14 +819,13 @@
 \\ I < length before I + width - 1 to exclude a wrapping end.
 (define base {(handle build) --> usize --> boolean --> usize}
   E Base Store ->
-    (let Pointer (if Store (emit.eq-imm E #r.r2 (value.header #type.pointer 0))
-                     (do (emit.and-bits E #r.r3 #r.r2 127)
-                         (emit.eq-imm E #r.r3 (value.header #type.pointer 0))))
-         Wrong (kind E Store)
+    (let Other (kind E Store)
          _ (emit.shift-right E #r.r2 #r.r2 8)
          Buffer (emit.branch E)
-      (do (lower.here E Pointer)
-          (emit.load E #r.r2 Base (wrap- (shl #value.pointer.length 3) #tag.object))
+         _ (lower.here E Other)
+         _ (if Store (usize.of 0) (emit.and-bits E #r.r2 #r.r2 127))
+         Wrong (emit.ne-imm E #r.r2 (value.header #type.pointer 0))
+      (do (emit.load E #r.r2 Base (wrap- (shl #value.pointer.length 3) #tag.object))
           (emit.load E Base Base (wrap- (shl #value.pointer.address 3) #tag.object))
           (emit.offset E Base Base (wrap- #tag.object 8))
           (lower.here E Buffer)

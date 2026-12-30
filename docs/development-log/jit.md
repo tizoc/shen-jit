@@ -1638,3 +1638,40 @@ LZCNT's bytes, which gives 63, or 0 on a processor that runs them as BSR. The re
 26.8 with it, best of 5 runs that alternate, where an earlier measurement had it 4% faster. It needed a
 machine operation on both targets, a field, the routine and a test that ran both forms, for one instruction of one
 primitive on one target. Leaving out only the test for zero, which the fixnum form never needs, gave 1.51 ns.
+
+## The libraries' own work against 0.21 (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+Single operations hid a gap in HyperLogLog. So 0.21's libraries, the same Shen code, ran on 0.21's runtime and on this one,
+with a workload for each and a few for plain code. Best of 50 to 75 runs, over 0.21's time:
+
+| | M3 Max | Ryzen |
+| --- | --- | --- |
+| parse JSON, encode it | 1.04, 0.99 | 1.02, 1.00 |
+| compile a regular expression, capture, search | 1.02, 0.97, 0.97 | 1.05, 0.97, 1.01 |
+| prove with `smt` | 0.83 | 0.81 |
+| parse Markdown, run a grammar | 0.94, 0.92 | 0.96, 1.02 |
+| factorials with GMP | 1.03 | 1.06 |
+| add strings to a HyperLogLog | 1.30 | 1.21 |
+| estimate its count | 1.20 | 1.00 |
+| sort a list, `assoc` | 0.94, 1.00 | 0.95, 0.82 |
+| `put` and `get`, split a string into words | 0.83, 0.96 | 0.81, 0.95 |
+| `str`, `read-from-string`, `make-string` | 0.88, 0.95, 0.76 | 0.97, 0.85, 0.66 |
+
+**One test for a string or a byte buffer.** The estimate is a typed loop that reads a byte and adds a float. Before each
+read it tested the buffer's type three times, a foreign pointer first and a byte buffer second. The C runtime
+masks out the bits in which strings and byte buffers differ and compares once, with foreign pointers out of the way. A
+read now does the same here, in less code than before. A register takes 1.32 ns instead of 1.59 on the M3 Max, as in 0.21, and
+1.95 instead of 2.16 on the Ryzen. Adding a string gains 4% on the M3 Max, and filling a view 5% on the Ryzen.
+The other operations are level.
+
+Adding strings stays behind, by the hash of a short key above all: see
+[its fixed cost](platforms.md#the-fixed-cost-of-hashing-one-short-key-2026-12-29-apple-m3-max-and-ryzen-5-5600x).
+
+Tried and left out:
+
+- **`fmov` of a constant on ARM64**, as SLJIT wrote 0.5 and 1, where the JIT builds the bits in an integer register and
+  moves them. Loops that multiply by and add constants, or compare with them, were level. They wait for the
+  arithmetic, not for the constants.
+- **An entry of its own for `=` on two pairs**, without the list of pending comparisons. Equal short lists take 0.65 ns more
+  than in 0.21, and this gained 0.2 ns on the M3 Max and nothing on the Ryzen, where nested lists lost a tenth. As it is, lists
+  that differ take 0.9 to 3.4 ns less than in 0.21 and nested ones 2.3 to 5.
