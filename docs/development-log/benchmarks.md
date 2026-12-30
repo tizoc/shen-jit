@@ -515,6 +515,26 @@ Of 0.23 against 0.20:
 - **Executables are smaller,** by 1.6% on macOS, 6% on Linux x86-64, 8% on Windows and 28
   and 37% for the static Linux ones. The dynamic Linux arm64 one is 2.6% larger.
 
+0.24 was added on 2026-12-30, from its published archives, beside 0.23 and 0.9. After scaling, 0.9 was
+within 3.4% of its record on the Mac and 1.9% on the virtual machine, but for startup, 8.5 and 4.8%.
+Of 0.24 against 0.23, and against 0.21, the last with the C runtime:
+
+| Workload | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| Startup | -11%, -10% | -11%, +17% |
+| The kernel's tests | -12%, -13% | -10%, -12% |
+| Extension tests | -12%, -13% | -6%, -7% |
+| THORN set | -7%, -12% | -8%, -15% |
+| THORN L, schubert, ec | -5, -9, -4%; -6, -8, -3% | -7, -7, -6%; -8, -8, -4% |
+| Loading `datalog`, `http`, `git` | -11, -13, -12%; -12, -15, -11% | -12, -8, -9%; -11, -9, -9% |
+| Closed numeric build | -15%, -16% | -7%, -8% |
+| Closed numeric program | 0%, +1% | -33%, -1% |
+
+- **The closed numeric program is back where 0.21 had it on x86-64,** 148 ms from 219.
+- **Startup on x86-64 is the one workload still behind 0.21,** 1.9 ms from 1.6.
+- **Memory and code are level.** The peak differs by at most 1.2 MiB, and native code by 1% or less, or 2 KB in the two smallest.
+- **Executables grew** by 2.0% on macOS, 2.3% on Linux x86-64, 2.5% on Windows and 3.5 to 3.7% on Linux arm64.
+
 ## Single operations against the C runtime (2026-12-29)
 
 The program benchmarks do not show what one operation costs. 0.22 replaced the C runtime,
