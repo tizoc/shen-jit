@@ -46,6 +46,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- `isolate.scope` and `isolate.spawn-each` no longer fail now and then with "an isolate could not start" when several
+  isolates spawn others at once.
 - Sending a message between isolates and receiving it takes about a third of the time for lists of 30 numbers or more,
   and about half for other data.
 - Sending a large message to an isolate no longer takes up to four times as long when its lists were made at

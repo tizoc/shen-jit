@@ -47,7 +47,7 @@ PLANTS = [
      "               (do (state.hp-> VM (after A N)) A)\n",
      "heap.alloc returns a value read before a collection"),
     ("a value compared after a collection", "concurrency/isolates",
-     "(not (and (value.fix? Op) (<= Op (value.fix #isolate.since))))",
+     "(not (and (value.fix? Op) (<= Op (value.fix #isolate.start))))",
      "(and (heap.collect VM 0) (= Op (primitives.arg VM 1)))",
      "isolates.invoke compares a word that a collection may have moved"),
     ("a value in the embedding interface", "embed",

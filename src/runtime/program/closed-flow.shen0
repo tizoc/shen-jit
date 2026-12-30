@@ -1,6 +1,6 @@
 (namespace flow
   (export body body-of captures code escape inline-path node reject-table repeat safe-range)
-  (import (closed state) data decode heap image install (inventory op prim) objects primitives
+  (import (closed state) data decode heap image install (inventory op prim) (isolates isolate) objects primitives
           promote scalar (storage space) (value vm type tag)))
 
 \\ A parameter used as a name imposes the same requirement on each
@@ -321,7 +321,7 @@
                          (closed.tag S (objects.lookup VM (bytes "shen-jit.print-receiver")))
                          (closed.tag S (objects.lookup VM (bytes "shen-jit.print-sender")))
                          (closed.tag S (objects.lookup VM (bytes "shen-jit.print-given")))
-                         (or (and (value.fix? X) (> X 0))
+                         (or (and (value.fix? X) (> X 0) (not (= X (value.fix #isolate.start))))
                              (do (state.spawns-> S (state.current S))
                                  (use S #use.call (arg S Now P 1)
                                       (objects.lookup VM (bytes "shen-jit.isolate"))))))

@@ -1,5 +1,5 @@
 (namespace channels
-  (export close create destroy end endpoint generation give? index monitor move receive send wait-any)
+  (export close create destroy end endpoint generation give? index monitor move receive send wait-any watch)
   (import fragments heap (isolates actor group isolate) message objects runtime
           (storage state space) (value vm tag)))
 
@@ -171,6 +171,15 @@
         (if (and (> F 0) (= (push VM C F) 0)) (drop VM F) (usize.of 0))
         (stop VM C)))
 
+\\ With the lock held, X will receive why the isolate ended.
+(define watch {(handle state) --> value --> (handle actor) --> usize}
+  VM X P ->
+    (let C (chan.make (if (isolates.valid? X (isolates.tag VM #group.receiver)) (find VM X) 0))
+      (if (= (chan.base C) 0) 0
+          (do (chan.monitor-> C (wrap+ (actor.index P) 1))
+              (chan.version-> C (actor.generation P))
+              1))))
+
 (define monitor {(handle state) --> usize --> usize --> value}
   VM I Gen ->
     (let-value X (new VM 1)
@@ -178,9 +187,7 @@
            Actor (actor.make (isolates.lookup-actor VM I Gen))
         (do (if (or (= (actor.base Actor) 0) (= (actor.ended Actor) 1))
                 (tell VM C (fragments.down VM I Gen Actor))
-                (do (chan.monitor-> C (wrap+ I 1))
-                    (chan.version-> C Gen)
-                    (usize.of 1)))
+                (watch VM X Actor))
             (isolates.unlock VM X)))))
 
 (define end {(handle state) --> usize --> usize}

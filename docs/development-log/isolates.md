@@ -1278,3 +1278,20 @@ and a fixed cost for the smallest messages: sending and receiving `[1 2 3]` take
 against 110 and 182 against 145. From 30 numbers on it is faster than 0.21. A
 first table of 16 entries in place of 64 gains 3 to 5% for three items and loses 10 to 25%
 for 10 to 30.
+
+## A scope monitors its isolates from their start (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+`isolate.spawn-each`, and so `isolate.scope`, spawned an isolate and then asked for a monitor of it with
+a second operation. An isolate that ends at once can have its record used again between the two,
+if another isolate spawns one then. The monitor finds a record with another generation, so it cannot say why its
+isolate ended, and says `ended`. A scope took that for an isolate that could not start, and raised.
+Six isolates that each ran 1,000 scopes in turn, each scope with one isolate that returns at once, failed
+in most runs on the Ryzen and in some on the M3 Max. The C runtime does the same.
+
+Operation 15 of `shen-jit.isolate` spawns with a monitor, a channel that `spawn-each` makes before. It is
+attached under the same lock that takes the record. The C reference has the operation too, as it
+runs the same port. A program that calls `isolate.spawn` and then `isolate.monitor` can still get
+`ended`, as [the guide](../isolates.md) says.
+
+Not done: keeping a record until someone has asked why its isolate ended. Most isolates are
+never asked about, and their records would stay.

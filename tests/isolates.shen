@@ -885,6 +885,20 @@
                                                          (simple-error "gave up"))))))
     [Why (pt.reasons (value pt.spawned))]))
 
+\\ An isolate that starts may use the record of one that has just ended, before anything else reads
+\\ why that one ended. A scope must still see it.
+(define pt.scopes
+  0 -> ok
+  N -> (do (isolate.scope (/. S (isolate.spawn-in S pt.id N))) (pt.scopes (- N 1))))
+
+(define pt.many-scopes
+  Out -> (channel.send Out (pt.message (freeze (pt.scopes 300)))))
+
+(pt.check "scopes in isolates at once each see how theirs ended" [none none none none none none]
+  (let R (channel.new 6)
+       _ (isolate.scope (/. S (map (/. I (isolate.spawn-in S pt.many-scopes (channel.sender R))) [1 2 3 4 5 6])))
+    (map (/. I (channel.receive R)) [1 2 3 4 5 6])))
+
 (pt.check "a scope that has ended refuses to spawn" "isolate.spawn-in: the scope has ended"
   (pt.message (freeze (isolate.spawn-in (isolate.scope (/. S S)) pt.id 1))))
 

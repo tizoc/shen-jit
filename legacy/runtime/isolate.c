@@ -976,8 +976,26 @@ static bool unary(VM *vm, V f)
     return ptr(f)[0] == HEADER(T_FOREIGN, 1);
 }
 
-static V spawn(VM *vm, Isolates *ps, V name, V argument)
+/* With the lock held: the channel numbered i and g is told when p ends. */
+static bool watch(Isolates *ps, Isolate *p, size_t i, uint32_t g)
 {
+    if (p->nmonitors == p->monitors_cap)
+        p->nmonitors = live_monitors(ps, p->monitors, p->nmonitors);
+    uint64_t *monitors = grow_array(p->monitors, &p->monitors_cap, p->nmonitors, sizeof *monitors, 4);
+    if (!monitors)
+        return false;
+    p->monitors = monitors;
+    p->monitors[p->nmonitors++] = (uint64_t)i << 32 | g;
+    return true;
+}
+
+/* A monitor given with the spawn is told whatever becomes of the record. One made by a call after
+   it finds the record used again if the isolate has ended and another has started. */
+static V spawn(VM *vm, Isolates *ps, V name, V argument, V monitor)
+{
+    size_t monitor_index;
+    uint32_t monitor_generation;
+    bool watched = handle_of(monitor, ps->tag_receiver, &monitor_index, &monitor_generation);
     V f = is_symbol(name) && in_program(vm, ptr(name)) ? *cell_function(vm, symbol_cell(name)) : V_CLEARED;
     if (!unary(vm, f))
         return sj_raise_value(vm, "isolate.spawn: ~S is not a function of one argument that the builder defined",
@@ -1000,6 +1018,10 @@ static V spawn(VM *vm, Isolates *ps, V name, V argument)
         }
     }
     Isolate *p = new_isolate(ps, vm->program);
+    if (p && watched && !watch(ps, p, monitor_index, monitor_generation)) {
+        p->ended = true;
+        p = NULL;
+    }
     uint32_t index = 0, generation = 0; /* taken now: one that ends at once can have its record reused */
     if (p) {
         p->entry = f;
@@ -1285,16 +1307,9 @@ static V monitor(VM *vm, Isolates *ps, V isolate)
     Isolate *p = isolate_numbered(ps, index, generation);
     bool listed = true;
     if (p && !p->ended) {
-        if (p->nmonitors == p->monitors_cap)
-            p->nmonitors = live_monitors(ps, p->monitors, p->nmonitors);
-        uint64_t *monitors = grow_array(p->monitors, &p->monitors_cap, p->nmonitors, sizeof *monitors, 4);
-        if (monitors) {
-            p->monitors = monitors;
-            p->monitors[p->nmonitors++] = (uint64_t)i << 32 | g;
-        } else { /* not told at all, nor told while it runs: no monitor */
+        listed = watch(ps, p, i, g);
+        if (!listed) /* not told at all, nor told while it runs: no monitor */
             channel_free(ps, c);
-            listed = false;
-        }
     } else {
         tell_monitor(c, p ? down_of(ps, p) : down_fragment(ps, index, generation, ps->ended, NULL, 0));
     }
@@ -1375,7 +1390,8 @@ V sj_isolate(VM *vm)
     size_t index;
     uint32_t generation;
     switch (is_fix(op) ? fixval(op) : -1) {
-    case ISOLATE_SPAWN: return spawn(vm, ps, a, b);
+    case ISOLATE_SPAWN: return spawn(vm, ps, a, b, V_NIL);
+    case ISOLATE_START: return is_pair(b) ? spawn(vm, ps, a, ptr(b)[1], ptr(b)[0]) : V_NIL;
     case ISOLATE_CHANNEL: {
         if (!is_fix(a) || fixval(a) < 1 || fixval(a) > (1 << 24))
             return sj_raise_value(vm, "channel.new: ~S is not a capacity from 1 to 2^24", a);
