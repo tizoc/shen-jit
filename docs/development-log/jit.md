@@ -1627,3 +1627,14 @@ that is tested for and no check of the processor is needed. A rotation by a cons
   run, where the C runtime held it only while it freed native code. An isolate that interns a new name
   meanwhile waits. Narrowing it means showing that all else a collection reads can change under
   it, for a gain only in that case.
+
+## Counting leading zeros with LZCNT: taken out (2026-12-30, Ryzen 5 5600X)
+
+`shen-jit.clz` takes 1.73 ns on the Ryzen VM against 0.76 in 0.21. It runs BSR, slow on AMD, with a test for zero, where SLJIT used
+LZCNT if the processor had it. For a day the shared stubs had one more routine that counted the zeros in front of 1 with
+LZCNT's bytes, which gives 63, or 0 on a processor that runs them as BSR. The result said which form to emit.
+
+`clz` then took 0.87 ns. That was all: `hyperloglog.add-string!`, for which it was made, takes 25.1 ns without it and
+26.8 with it, best of 5 runs that alternate, where an earlier measurement had it 4% faster. It needed a
+machine operation on both targets, a field, the routine and a test that ran both forms, for one instruction of one
+primitive on one target. Leaving out only the test for zero, which the fixnum form never needs, gave 1.51 ns.
