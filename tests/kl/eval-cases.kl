@@ -285,6 +285,8 @@ Looking the key up first caches a short string's hash, without which the write t
 (value (261796592 413714810) (t.hash 0 130))
 (error (shen-jit.xxh64 (shen-jit.bytes 15) "abcd" 0 2 2))
 (error (shen-jit.xxh64 (shen-jit.bytes 16) "abc" 0 2 2))
+(error (shen-jit.xxh64 (shen-jit.bytes 8) "abc" 1 3 1))
+(error (shen-jit.xxh64 (shen-jit.bytes 8) "abc" 0 4 0))
 (error (shen-jit.xxh64 (shen-jit.bytes 8) "abc" -1 1 1))
 (error (shen-jit.xxh64 (shen-jit.bytes 8) "abc" 0 1 -1))
 (error (shen-jit.xxh64 "readonly" "abc" 0 1 1))

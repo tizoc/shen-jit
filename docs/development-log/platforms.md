@@ -3062,3 +3062,37 @@ for byte, also with pointers, streams, foreign functions, exceptions and buffers
 | --- | --- | --- | --- | --- | --- | --- |
 | save an image | 2.73 | 4.32 | 3.46 | 3.03 | 4.12 | 3.50 |
 | save an executable | 5.10 | 5.95 | 5.11 | 4.97 | 5.33 | 4.71 |
+
+## The fixed cost of hashing one short key (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+`hyperloglog.add-string!` took 26 ns on the Ryzen against 16.5 in 0.21, all of it in `shen-jit.xxh64` for one short key.
+A call with no keys at all separates what goes before the hash. It runs 251 instructions against 156 in C. Versions that
+stop at successive points show where its time goes (ns):
+
+| | Ryzen | M3 Max |
+| --- | --- | --- |
+| 0.21, whole | 6.35 | 5.17 |
+| dispatch, returning at once | 5.27 | 3.55 |
+| and the checks of the types | 6.80 | 4.77 |
+| and the checks of the ranges | 12.5 | 8.2 |
+| and the division that the number of keys needs | 13.4 | 8.5 |
+| and the loop over the keys, for none | 15.0 | 9.5 |
+
+Dispatch is as fast as in C. The division and the loop serve several keys, so one key now skips both. C has the same
+division, but its loop is part of the function.
+
+| ns | Ryzen: 0.21 | before | after | M3 Max: 0.21 | before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| `xxh64`, one key of 8 bytes | 10.8 | 19.9 | 17.5 | 8.0 | 13.5 | 12.2 |
+| `hyperloglog.add-string!` of `(str N)` | 33.2 | 43.2 | 40.5 | 25.0 | 35.4 | 33.6 |
+
+What remains is spread over the range checks, which read the headers again, and over saving seven registers and
+three values on the stack. No single part is worth more than a nanosecond.
+
+Tried in the compiler for it, and left out:
+
+- **Functions aligned to 16, 32 or 64 bytes.** No operation gained on both machines. The executable grows by up to 35 KB.
+- **The arm that reports an error always second**, so that checks that hold fall through. XXH64 gained
+  0.9 ns on the M3 Max and `pointer->bytes` 2, while dictionaries lost 0.7 to 1.1 there and the Ryzen was level.
+- **Dropping a value from the stack without loading it** on x86-64. The call without keys gained 0.8 ns, one key 0.2, other
+  operations nothing.

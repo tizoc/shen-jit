@@ -77,7 +77,8 @@ All notable changes to this project are documented in this file. The format is b
 - Making strings and byte buffers of 256 KB or more whose sizes differ takes a quarter to a half of the time, as does
   appending to such a string.
 - Making a name with `gensym` or `intern` takes a quarter less time, and a third less in an isolate.
-- `shen-jit.xxh64` of keys of 64 bytes or more takes a third to a half less time on ARM64.
+- `shen-jit.xxh64` of keys of 64 bytes or more takes a third to a half less time on ARM64, and one short key
+  takes a tenth less.
 - Saving an image takes a sixth to a fifth less time, and an executable a seventh.
 - Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
   with static data or calls to C. Their addresses in its symbol table were wrong.

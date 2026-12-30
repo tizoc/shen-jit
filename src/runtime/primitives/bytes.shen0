@@ -336,7 +336,8 @@
              true (message.message VM (bytes "bytes: ") C (bytes " does not fit")))))
 
 
-\\ One hash of N bytes from P for each word from To to End.
+\\ One hash of N bytes from P for each word from To to End. A single key
+\\ needs neither this loop nor a division to check its range.
 (define keys {usize --> usize --> usize --> usize --> i32}
   To End _ _ -> 0 where (= To End)
   To End P N -> (do (vm.store To 0 (xxhash.hash64 P N))
@@ -359,8 +360,11 @@
              (or (not (value.fix? Count)) (> K (shr (pointer.size To) 3)))
                (message.message VM (bytes "shen-jit.xxh64: ") Count (bytes " is not a valid count"))
              (and (value.fix? Width) (range? From Start N)
-                  (or (= N 0)
+                  (or (<= K 1) (= N 0)
                       (<= K (quot (wrap- (pointer.size From) I) N))))
                (let Out (pointer.base To)
-                 (do (keys Out (wrap+ Out (shl K 3)) (wrap+ (pointer.base From) I) N) To))
+                    P (wrap+ (pointer.base From) I)
+                 (do (if (= K 1) (vm.store Out 0 (xxhash.hash64 P N))
+                         (keys Out (wrap+ Out (shl K 3)) P N))
+                     To))
              true (message.message VM (bytes "shen-jit.xxh64: ") Start (bytes " is not a valid range")))))
