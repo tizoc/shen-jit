@@ -590,7 +590,7 @@ static void follow_primitive(const uint32_t *op, Fact first, Fact value)
                 add_tag(tag);
         }
         /* A computed operation may spawn too. */
-        if (!is_fix(first) || first == fix(ISOLATE_SPAWN)) {
+        if (!is_fix(first) || first == fix(ISOLATE_SPAWN) || first == fix(ISOLATE_START)) {
             note(&spawns);
             argument_name(prim, CALLED, operand(args[1]));
         }
