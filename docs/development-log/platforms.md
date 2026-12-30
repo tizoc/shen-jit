@@ -3143,3 +3143,44 @@ same sizes and the sender does not know who will free the block.
 **`get-time`** takes 50 ns and 34 in 0.21. Windows gives the time as one number. The runtime splits it in the
 parts that `gettimeofday` has and joins them again, with three divisions and a call back into its own code, so
 that `get-time` is the same on every system. Left as it is.
+
+## What keeping values across calls would gain (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+The hot operations still run 1.2 to 1.8 times the instructions that they ran in 0.21, so the question was whether the Shen/0
+compiler needs another register allocator. It does not. Six operations, traced one instruction at a time on x86-64, show
+what goes through the stack. A register is saved and restored by the function that uses it, and a value is spilled when
+no register is left for it:
+
+| x86-64 | Instructions | On the stack | Registers saved | Values spilled | With exact liveness |
+| --- | --- | --- | --- | --- | --- |
+| `str` of an integer | 286 | 59 | 18 | 6 | 279, 50 on the stack |
+| XXH64 of 8 bytes | 373 | 67 | 10 | 9 | 366, 61 |
+| `pointer->bytes` of 256 | 323 | 77 | 14 | 9 | 319, 73 |
+| A call to C | 352 | 74 | 24 | 10 | 349, 69 |
+| `dict-put` and `dict-remove` | 582 | 155 | 32 | 20 | 574, 146 |
+| Polling four channels | 760 | 85 | 27 | 7 | 754, 78 |
+
+On ARM64, with ten such registers instead of six, 4 to 11 values are spilled in the five of these that were traced, and
+values that live across calls are in registers already.
+
+**The allocator is imprecise in two ways.** It walks the operations in order, not by path. A value read in the last arm of a
+dispatch seems to cross the calls of every arm before, and so takes a saved register. And it keeps its register
+in the arms that never read it. Two changes were built to see what that costs:
+
+- **Calls by path**, about 20 lines: remember the last call that reaches each branch, and join them where paths meet. 102
+  functions save fewer registers on ARM64 and 54 on x86-64.
+- **Exact liveness**, about 60 lines: walk the recorded operations backwards, and let two values share a register
+  unless both are live somewhere. 132 and 66 functions save fewer, none saves more, and x86-64 code has 8% fewer
+  accesses to the stack and 1% fewer instructions. ARM64 has 2% and 0.2%.
+
+**Neither is worth it.** Most of the operations timed take 0 to 4% less with either, `write-byte` and catching a type
+error 3 to 7%, and a few take that much more. Starting, loading and checking libraries, and mapping over
+long lists take as long as before on both machines, within 2%. So neither was kept.
+
+**The ceiling is low too.** With one and then two more pairs of registers saved in every function that saves any,
+a pair costs 0.3 to 0.35 ns on the Ryzen and about 0.1 on the M3 Max. A call to C saves 12 pairs on its way, so
+with none at all it would take 4 ns less of 16, and C saves registers as well. What is left of the gaps is in
+the number of functions on each path, the moves between their registers, and the tests that each repeats.
+
+XXH64 of 8 bytes takes 17 ns or 22 to 26 on the Ryzen from one build to the next, though none of them changed what it
+runs. It depends on where other code puts it, so read that row over several builds.
