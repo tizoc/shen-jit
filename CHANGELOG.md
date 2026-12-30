@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.24] - 2026-12-30
+
 ### Security
 
 - **0.22 and 0.23 can write outside a buffer without an error, on every platform. Upgrade from them to this
@@ -15,42 +17,74 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- `shen-jit.bytes?` compiles to a test of the value's header, as `string?` does, and no longer calls the runtime.
+- Calling a C function takes less than a third of the time, also with short strings, and a seventh or less with a string
+  of 1 KB or more.
+- Sending a message between isolates and receiving it takes about half the time, and about a third for lists of 30
+  numbers or more.
+- `channel.wait-any` with a time of 0 takes about a third of the time, as it no longer reads the clock and gets to
+  the channels sooner.
+- Starting and ending isolates takes a quarter to a half less time when many are alive, or when several isolates start
+  others at once. On Linux an isolate that runs alone takes a fifth less.
+- On Windows sending an isolate a byte buffer or string of 256 KB to 1 MB takes a fifth of the time when the isolate
+  drops what it has read. One that an isolate sends to the main program takes up to twice as long.
 - `=` is faster on byte buffers, and on vectors, tuples and lists with lists, strings, floats, buffers or other
   vectors in them, often by half or more.
 - `=` takes about a tenth to a quarter less time on lists, strings, vectors and floats, and the code compiled for it
   is smaller.
-- `shen-jit.bytes->string` of 256 bytes to 4 KB takes a tenth to two fifths less time.
+- A test such as `(if (= X 5) ...)` takes about half the time when X is a string, a vector or another object that is
+  no number.
+- Making a name with `gensym` or `intern`, and so with `concat`, takes a quarter to a half less time, and about half in
+  an isolate. Four isolates that make names at once take less than half.
+- `str`, `shen-jit.string->bytes` and new byte buffers of up to 100 bytes take half the time or less, and longer
+  buffers 10 to 40% less.
+- Making strings and byte buffers of 256 KB or more whose sizes differ takes about half the time or less, as does
+  appending to such a string. New byte buffers of that size take little memory until they are written.
+- `shen-jit.bytes->string` takes a fifth to two thirds less time, and `shen-jit.pointer->bytes` a third to three fifths.
+- `shen-jit.xxh64` takes about a third of the time on keys of up to 64 bytes, and a fifth to a half on longer ones.
 - `read-byte` from a file takes a tenth of the time or less, as compiled code takes the byte from a buffer itself.
-- `write-byte` to a file takes less than half the time on macOS, as it no longer locks the file. A program that
-  embeds Shen must not call `fflush(NULL)` or `exit` from another thread while Shen code runs.
-- Storing a signed 32-bit integer in a buffer, with `shen-jit.s32!` or `buffer.s32-le->`, takes about a third
-  of the time or less, as it no longer calls the runtime.
-- `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.
-- `shen-jit.quotient` and `shen-jit.remainder` of integers that are not negative, `shen-jit.sqrt`,
-  `shen-jit.float` and `shen-jit.rotate32` take a fifth of the time or less, as they no longer call the runtime.
-- `integer?` of a value that is not an integer and `shen-jit.truncate` of a float take half as long or less, and
-  `shen-jit.word-op` a third or less.
-- Making a byte buffer takes about 10 to 35% less time, and one of 100 to 1,000 bytes on x86-64 another tenth to a
-  third less.
+- `write-byte` to a file takes about a quarter of the time on macOS, as it no longer locks the file, and half on Linux.
+  A program that embeds Shen must not call `fflush(NULL)` or `exit` from another thread while Shen code runs.
 - Catching an error takes less time. When the handler does not use the error, as in
   `(trap-error (hd X) (/. E default))`, one from `hd` or `tl` takes under a nanosecond, from 12 to 18, and one from
-  `+`, `<`, `cn`, `pos` or `tlstr` about half as long. When the handler uses it, it takes a fifth to two fifths less.
-- `str` of an integer, `shen-jit.string->bytes` and `shen-jit.bytes` of a small size take a quarter to a half less
-  time. `intern` of a name made while the program runs, and so `concat` of two symbols, takes less than half,
-  unless the program uses many hundreds of such names in turn.
-- `shen-jit.f32` and `shen-jit.f32!` take a tenth of the time or less, as they no longer call the runtime.
-- Patterns that take a string apart with `@s` take about a tenth less time, and `hdstr`, `pos` and a false `=`
-  about a sixth less on x86-64.
-- `shen-jit.xxh64` takes less than half the time on keys of 200 bytes, about a quarter on 4 KB and about half on
-  keys of 8 bytes.
-- Every other primitive that calls the runtime takes about a nanosecond less a call.
+  `+`, `<`, `cn`, `pos` or `tlstr` about two fifths as long. When the handler uses it, it takes a fifth to two fifths
+  less.
+- Reading or setting a global takes a third to three fifths less time in code that was compiled before the global was
+  first set.
+- Dividing a float, or an integer that is no multiple, by 2, 4, 8 or another power of two takes a fifth to a third
+  of the time.
+- Making a vector of 9 to 15 elements, of a length known when compiling, takes a tenth to a third less time.
+- `shen-jit.dict-put` and `shen-jit.dict-remove` take about a third less time, and `shen-jit.dict-find` of a float less
+  than half the time.
+- `arity`, and `fn` of a name held in a variable, take less time, as compiled code reads the arity itself.
 - `tuple?` and `vector?` whose result is kept or returned take about half as long, and arithmetic and
   comparisons on floats about a tenth to a quarter less time.
+- `integer?` of a value that is not an integer and `shen-jit.truncate` of a float take half as long or less, and
+  `shen-jit.word-op` a third or less.
+- `shen-jit.quotient` and `shen-jit.remainder` of integers that are not negative, `shen-jit.sqrt`,
+  `shen-jit.float` and `shen-jit.rotate32` take a fifth of the time or less, as they no longer call the runtime.
+- `shen-jit.f32` and `shen-jit.f32!` take a tenth of the time or less, as they no longer call the runtime.
+- `shen-jit.bytes?` compiles to a test of the value's header, as `string?` does, and no longer calls the runtime.
+- Storing a signed 32-bit integer in a buffer, with `shen-jit.s32!` or `buffer.s32-le->`, takes about a third
+  of the time or less, as it no longer calls the runtime.
+- `shen-jit.popcount` on ARM64, and `shen-jit.ctz` and rotating a word by a constant on x86-64, take about a third
+  less time.
+- Patterns that take a string apart with `@s` take about a tenth less time, and `hdstr`, `pos` and a false `=`
+  about a sixth less on x86-64.
+- Other primitives that call the runtime take a nanosecond or more less a call.
+- On Linux, compiled code lies near the runtime's own code. On a Ryzen 5 5600X this takes about a nanosecond off each
+  `=` that compares more than a word, and up to a fifth off `cn` with a long string.
+- Typed loops that store integers in a buffer take half the time or less, and so do those that read a buffer both by
+  element and by byte.
+- Typed loops over a view take a third to a half of the time where they only read it, and 5 to 35% less where they
+  write to it.
+- Typed loops on x86-64 take up to a third less time, among them loops of floats over an array, and loops over a list
+  of floats a quarter less.
+- Reading a string or a byte buffer in typed code makes one test of its type instead of three, so
+  `hyperloglog.estimate` takes 10 to 17% less time.
 - Large typed programs load faster, as the typechecker no longer searches a list for each function called: a file
   of 1,000 typed functions takes 12% less time, one of 8,000 about 40%, and 25 of the libraries together 9%.
-- On Linux, compiled code lies near the runtime's own code. On a Ryzen 5 5600X this takes about a nanosecond off each
-  `=` that compares more than a word, up to a fifth off `cn` with a long string, and a sixth off `write-byte`.
+- Saving an image or an executable takes a sixth to a quarter less time.
+- On Windows every program starts about 1.8 ms sooner, a fifth of the time, as it no longer loads `shell32.dll`.
 
 ### Fixed
 
@@ -58,54 +92,16 @@ All notable changes to this project are documented in this file. The format is b
   isolates spawn others at once.
 - An isolate that makes a new name or calls a function for the first time no longer waits while the builder collects,
   which took as long as the collection.
-- Starting and ending isolates takes a quarter to a half less time when many are alive, or when several isolates start
-  others at once. On Linux an isolate that runs alone takes a fifth less.
-- Sending a message between isolates and receiving it takes about a third of the time for lists of 30 numbers or more,
-  and about half for other data.
-- Sending a large message to an isolate no longer takes up to four times as long when its lists were made at
-  different times and lie apart in memory.
 - Isolates that call C functions no longer wait for each other at each call. Four at once took up to twenty times as
   long for a call.
-- Calling a C function takes less than half the time, also with short strings. With a string of 1 KB or more it takes
-  a fifth of the time or less.
-- `channel.wait-any` with a time of 0 takes a third to a half of the time, as it no longer reads the clock and gets to
-  the channels sooner.
-- Reading or setting a global takes a third to a half less time in code that was compiled before the global was
-  first set.
-- Dividing a float, or an integer that is no multiple, by 2, 4, 8 or another power of two takes a quarter to a half
-  of the time.
-- A test such as `(if (= X 5) ...)` takes about half the time when X is a string, a vector or another object that is
-  no number.
-- Making a vector of 9 to 15 elements, of a length known when compiling, takes a fifth to a third less time.
-- `shen-jit.pointer->bytes` takes up to 40% less time.
-- `shen-jit.popcount` on ARM64, `shen-jit.ctz` on x86-64 and rotating a word by a constant on x86-64 take 15 to 30%
-  less time.
-- Typed loops that store integers in a buffer take less than half the time.
-- Typed loops that read a buffer both by element and by byte take less than half the time.
-- Typed loops over a view take a third to a half of the time where they only read it, and 5 to 35% less where they
-  write to it.
-- Typed loops on x86-64 take up to a third less time, among them loops of floats over an array.
-- Typed loops over a list of floats take a quarter less time on x86-64.
-- Reading a string or a byte buffer in typed code makes one test of its type instead of three, so
-  `hyperloglog.estimate` takes 10 to 17% less time.
-- `write-byte`, catching an error from a primitive, polling channels, receiving messages, hashing a few bytes,
-  `bytes->string`, new byte buffers and `dict-remove` take up to a third less time.
-- Making strings and byte buffers of 256 KB or more whose sizes differ takes a quarter to a half of the time, as does
-  appending to such a string. New byte buffers of that size take little memory until they are written.
-- Making a name with `gensym` or `intern` takes a quarter less time, and a third less in an isolate. Four isolates
-  that make names at once take up to two fifths less again.
-- `shen-jit.xxh64` of keys of 64 bytes or more takes a third to a half less time on ARM64, and one short key
-  takes a tenth less.
-- Saving an image takes a sixth to a fifth less time, and an executable a seventh.
-- On Windows every program starts about 1.8 ms sooner, a fifth of the time, as it no longer loads `shell32.dll`.
-- On Windows sending an isolate a byte buffer or string of 256 KB to 1 MB takes a fifth of the time when the isolate
-  drops what it has read. One that an isolate sends to the main program takes up to twice as long.
-- Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
-  with static data or calls to C. Their addresses in its symbol table were wrong.
+- Sending a large message to an isolate no longer takes up to four times as long when its lists were made at
+  different times and lie apart in memory.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set
   takes two thirds of the time, and a spectral norm less than two fifths.
 - `read-byte` goes on waiting for a pipe when a signal of the host program interrupts it, where it raised an error.
   In the REPL, Ctrl-C ends it with "interrupted", as it ends anything else, also when the error handler reads again.
+- Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
+  with static data or calls to C. Their addresses in its symbol table were wrong.
 
 ## [0.23] - 2026-12-26
 
@@ -1363,7 +1359,8 @@ Shen programs, the command line, libraries and the C API work as before.
 
 - Initial release
 
-[Unreleased]: https://github.com/tizoc/shen-jit/compare/v0.23...HEAD
+[Unreleased]: https://github.com/tizoc/shen-jit/compare/v0.24...HEAD
+[0.24]: https://github.com/tizoc/shen-jit/compare/v0.23...v0.24
 [0.23]: https://github.com/tizoc/shen-jit/compare/v0.22...v0.23
 [0.22]: https://github.com/tizoc/shen-jit/compare/v0.21...v0.22
 [0.21]: https://github.com/tizoc/shen-jit/compare/v0.20...v0.21
