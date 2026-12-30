@@ -3035,3 +3035,30 @@ took 2 to 16% longer.
 "receive [1 2 3]" came out 8% slower in three comparisons on the Ryzen, where no code on its path
 had changed but the offsets in a jump table. Over seven builds with the same message code its median went
 from 263 to 278 ns, so a difference of this size in that row says nothing.
+
+## Startup and saving against 0.21 (2026-12-29, Ryzen 5 5600X and Apple M3 Max)
+
+`eval -e 1` takes 0.32 ms longer on the Ryzen than in 0.21, with 348 system calls against 110. That is the one
+case that compiles no code. The rest starts sooner (best of 300 and 100, ms):
+
+| | Ryzen: 0.21 | now | M3 Max: 0.21 | now |
+| --- | --- | --- | --- | --- |
+| `eval -e 1` | 1.51 | 1.84 | 2.25 | 2.26 |
+| `eval -e '(+ 1 0)'` | 3.31 | 3.17 | 3.62 | 3.12 |
+| `eval -e` with a definition | 5.41 | 4.89 | 5.11 | 4.31 |
+| a script of two lines | 6.18 | 5.38 | 5.50 | 4.61 |
+
+Restoring the image takes 0.11 ms of the 0.32, in the same passes over the same data as the C. Of the calls, about 100 map
+memory for compiled code, twice for each of 20 slabs. Cutting the slabs out of one mapping of 4 MB took 100 calls off
+and 0.03 ms, so it was left out. Ending without freeing anything saves nothing.
+
+Saving took 1.75 ms to encode the image, against 0.51 in C, which copies the areas and then changes the
+pointers in them. The writer looked up which fields of an object are values again for each
+word, and wrote a word at an odd position as two halves, each read, changed and written back. Now an object's
+values are one loop between two for its other fields, and any position takes a whole store. The images are the same, byte
+for byte, also with pointers, streams, foreign functions, exceptions and buffers in them.
+
+| ms, best of 200 and 80 | Ryzen: 0.21 | before | after | M3 Max: 0.21 | before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| save an image | 2.73 | 4.32 | 3.46 | 3.03 | 4.12 | 3.50 |
+| save an executable | 5.10 | 5.95 | 5.11 | 4.97 | 5.33 | 4.71 |

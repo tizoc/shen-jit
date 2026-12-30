@@ -32,25 +32,18 @@
                (bit-or (value.tag X) (block.link (block.make (wrap- P (shl #block.payload 3)))))
              true (wrap- X (storage.base VM (storage.state.live VM))))))
 
-\\ At counts 32-bit units. A symbol or range can leave an odd count,
-\\ so split unaligned 64-bit fields across adjacent aligned words.
+\\ At counts 32-bit units, so a word can lie across two aligned ones.
 (define u32 {(ref writer) --> usize --> i32}
-  W X ->
-    (let I (writer.at W)
-         P (heap.after (writer.out W) (shr I 1))
-      (do (vm.store P 0 (if (= (bit-and I 1) 0) (bit-and X 4294967295)
-                            (bit-or (vm.load P 0) (shl X 32))))
-          (writer.at-> W (wrap+ I 1))
-          0)))
+  W X -> (let I (writer.at W)
+           (do (vm.store32 (wrap+ (writer.out W) (shl I 2)) X)
+               (writer.at-> W (wrap+ I 1))
+               0)))
 
 (define u64 {(ref writer) --> usize --> i32}
-  W X ->
-    (let I (writer.at W)
-      (if (= (bit-and I 1) 0)
-          (do (vm.store (writer.out W) (shr I 1) X)
-              (writer.at-> W (wrap+ I 2))
-              0)
-          (do (u32 W X) (u32 W (shr X 32))))))
+  W X -> (let I (writer.at W)
+           (do (vm.store64 (wrap+ (writer.out W) (shl I 2)) X)
+               (writer.at-> W (wrap+ I 2))
+               0)))
 
 (define pack {value --> usize}
   X ->
@@ -72,17 +65,14 @@
           (symbols W (heap.after P #sym.words) End))))
 
 \\ No native address or stream handle survives a save.
-(define field {(handle storage.state) --> usize --> usize --> value --> usize}
-  VM H I X ->
+(define field {usize --> usize --> value --> usize}
+  H I X ->
     (let Type (value.type H)
-         First (value.first H)
-      (cases (and (= Type #type.pointer) (= I #value.pointer.owner)) #vm.nil
-             (and (>= I First) (< (wrap- I First) (value.count H))) (value VM X)
-             (= I 0) X
+      (cases (= I 0) X
              (and (= Type #type.code) (= I #code.native)) 0
              (and (= Type #type.closure) (= I #value.proc.entry)) 0
              (= Type #type.foreign) 0
-             (= Type #type.pointer) 0
+             (= Type #type.pointer) (if (= I #value.pointer.owner) #vm.nil (usize.of 0))
              (and (= Type #type.stream) (= I #value.stream.handle)) 0
              (and (= Type #type.stream) (= (bit-and X #io.stream-kind-mask) #image.stream-kind.file))
                (bit-xor X (bit-and X #image.stream-open))
@@ -93,18 +83,31 @@
 (define fields {(ref writer) --> usize --> usize --> usize --> usize --> i32}
   _ _ _ End End -> 0
   W P H I End ->
-    (do (u64 W (field (writer.vm W) H I (vm.load P I)))
+    (do (u64 W (field H I (vm.load P I)))
         (fields W P H (wrap+ I 1) End)))
+
+(define values {(ref writer) --> usize --> usize --> usize --> i32}
+  _ _ End End -> 0
+  W P I End ->
+    (do (u64 W (value (writer.vm W) (vm.load P I)))
+        (values W P (wrap+ I 1) End)))
+
+\\ An external pointer's owner is a value, but not one to keep.
+(define object {(ref writer) --> usize --> usize --> usize --> i32}
+  W P H N ->
+    (let First (value.first H)
+         Last (if (= (value.type H) #type.pointer) (usize.of #value.pointer.owner)
+                  (wrap+ First (value.count H)))
+      (do (fields W P H 0 First)
+          (values W P First Last)
+          (fields W P H Last N))))
 
 (define objects {(ref writer) --> usize --> usize --> i32}
   _ P P -> 0
   W P End ->
     (let H (vm.load P 0)
          N (value.words H)
-      (do (if (value.header? H)
-              (fields W P H 0 N)
-              (do (u64 W (value (writer.vm W) H))
-                  (u64 W (value (writer.vm W) (vm.load P 1)))))
+      (do (if (value.header? H) (object W P H N) (values W P 0 2))
           (objects W (heap.after P N) End))))
 
 (define blocks {(ref writer) --> usize --> usize --> i32}
