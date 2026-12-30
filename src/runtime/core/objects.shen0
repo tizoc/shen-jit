@@ -348,7 +348,7 @@
   VM Name ->
     (cases (not (primitives.is? Name #type.string)) (message.message VM (bytes "intern: ") Name (bytes " is not a string"))
            true (let X (boolean-name Name (data.size Name))
-                  (if (> X 0) X (isolates.remember VM (symbol VM Name))))))
+                  (if (> X 0) X (symbol VM Name)))))
 
 (define boolean-name {value --> usize --> fixed}
   Name N ->
@@ -367,9 +367,9 @@
                               (xxhash.one-word N (vm.load (value.ptr Name) 1))
                               (hash-bytes (state.base VM) (wrap+ (value.ptr Name) 8) N))
                      X (find VM #space.published Hash Name)
-                  (if (> X 0) X
+                  (if (> X 0) (isolates.remember VM X)
                       (let Y (find VM #space.private Hash Name)
-                        (if (> Y 0) Y (insert VM Name Hash N)))))))
+                        (if (> Y 0) (isolates.remember VM Y) (insert VM Name Hash N)))))))
 (define byte-data {(slice u8) --> value --> usize --> i32}
   B A I ->
     (if (>= I (length B)) 0

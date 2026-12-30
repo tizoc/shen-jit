@@ -73,7 +73,8 @@ All notable changes to this project are documented in this file. The format is b
 - Typed loops on x86-64 take up to a third less time, among them loops of floats over an array.
 - Typed loops over a list of floats take a quarter less time on x86-64.
 - `write-byte`, catching an error from a primitive, polling channels, receiving messages, hashing a few bytes,
-  `bytes->string`, new byte buffers, `gensym` and `dict-remove` take up to a third less time.
+  `bytes->string`, new byte buffers and `dict-remove` take up to a third less time.
+- Making a name with `gensym` or `intern` takes a quarter less time, and a third less in an isolate.
 - Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
   with static data or calls to C. Their addresses in its symbol table were wrong.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set

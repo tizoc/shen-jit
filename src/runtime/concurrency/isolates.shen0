@@ -411,23 +411,22 @@
          Hash (if (and (> N 0) (<= N 8)) (xxhash.one-word N (vm.load P 1))
                   (objects.hash-bytes (state.base VM) (wrap+ P 8) N))
          Hit (find-name B (vm.load G 1) (wrap- (vm.load G 0) 1) P N Hash)
-      (if (= Hit #vm.cleared) (miss VM Name) Hit)))
+      (if (= Hit #vm.cleared) (miss VM Name Hash) (remember VM Hit))))
 
-\\ Read the name after interning, which can collect.
+\\ Only for a name that existed: most new ones, as from gensym, are never
+\\ looked up again, and would drive out those that are.
 (define remember {(handle state) --> usize --> usize}
   VM X ->
-    (do (when (= (value.tag X) #value.tag.symbol)
-          (let P (value.ptr (sym.name (sym.make (value.ptr X))))
-               Key (name-key P (value.size (vm.load P 0)))
-            (place (heap.after (state.base VM) (storage.names-base 0)) X Key Key #probes)))
-        X))
+    (let P (value.ptr (sym.name (sym.make (value.ptr X))))
+         Key (name-key P (value.size (vm.load P 0)))
+      (do (place (heap.after (state.base VM) (storage.names-base 0)) X Key Key #probes)
+          X)))
 
-(define miss {(handle state) --> value --> usize}
-  VM Name ->
+(define miss {(handle state) --> value --> usize --> usize}
+  VM Name Hash ->
     (let _ (storage.program-lock VM)
          B (state.make (builder VM))
          N (data.size Name)
-         Hash (objects.hash-bytes (state.base VM) (wrap+ (value.ptr Name) 8) N)
          Old (objects.find B #space.published Hash Name)
          Count (wrap+ (state.published-count B) 1)
          Cap (storage.used B #space.published)

@@ -1177,7 +1177,8 @@ that function read its address without the lock. The lock is recursive, as the b
 while it holds it. While other isolates run it holds the lock for all of a collection.
 
 **Symbols.** Compiled code first looks for a name in its VM's table of 1,024 symbols that it
-interned lately, and calls the runtime if it is not there. The top 16 bits of an entry hold part
+found lately, and calls the runtime if it is not there. A name joins when it is looked up
+again, and not when it is made. The top 16 bits of an entry hold part
 of the name's hash, which rules out nearly every other name without a load. The table keeps no
 symbol alive. A collection can free one that it still holds, whose header is then zero until the
 slot is used again, so a lookup tests the header and then compares the whole name.

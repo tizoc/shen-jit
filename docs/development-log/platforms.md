@@ -2942,3 +2942,21 @@ although the system had given it whole pages, so every new name went through the
 grows it, about 150 instructions, to find that the page was there. It records all of the page
 now. Doing this for every area made a worker's tables larger and its start 5% slower, so
 only those of the program do.
+
+**A name is hashed once, and joins the recent ones when found again.** An isolate looks for a name
+in its table of recent names, then in the program's under the lock, and
+hashed it for each. Every new name also took a place in the table of recent names. Most are
+never looked up again, as those of `gensym`, and they drove out those that are.
+Only a name that existed joins now.
+
+| ns | M3 Max: 0.21 | before | counted once | last page | hashed once | Ryzen: 0.21 | before | counted once | last page | hashed once |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `gensym` | 87 | 123 | 112 | 112 | 101 | 150 | 201 | 195 | 183 | 166 |
+| `intern`, 300,000 new names | 79 | 111 | 104 | 106 | 95 | 142 | 172 | 171 | 177 | 159 |
+| new names in an isolate | 64 | 146 | 140 | 121 | 108 | 112 | 222 | 213 | 192 | 168 |
+| `intern`, 200 old names | 30 | 30 | 30 | 30 | 30 | 39 | 44 | 44 | 44 | 44 |
+
+What is left in an isolate is partly the table of recent names, which C did not have and which keeps
+old names from taking the lock. Without it a new name takes 2 to 9 ns less. The other part is the lock,
+which is recursive, as the collector takes it again: 8 ns for a round on the M3 Max against
+4.5 for a plain one, which C had for names alone.
