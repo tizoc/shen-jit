@@ -55,6 +55,7 @@ def run():
         joined_arms(root)
         register_operands(root)
         left_operands(root)
+        loop_words(root)
         bare_leaves(root)
         effects(root)
         pressure(root)
@@ -531,6 +532,50 @@ def left_operands(root):
             assert not re.search(rb"\x00\xfc[\x40-\x7f]\xd3.\x03\x00\xaa", image, re.S), target
         if target == NATIVE:
             execute(launch(root, "left-run", image), 42)
+
+
+def loop_words(root):
+    # A loop takes up to eight words in registers on ARM64 and permutes
+    # them at each step. A rotation happens in the register that keeps it,
+    # and one kind of word becomes another with no code between. A narrow
+    # signed value still extends its sign, and a wide one is still cut.
+    source = root / "loops.shen"
+    source.write_text("""(define turn {usize --> i32 --> usize}
+  X N -> (usize.bits-word.t (word.rotl (word.bits-usize X) N)))
+(define six {usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  0 A B C D E -> (wrap+ A (wrap* B 2) (wrap* C 3) (wrap* D 5) (wrap* E 7))
+  N A B C D E -> (six (wrap- N 1) B C D E (wrap+ A (wrap* N 3))))
+(define seven {usize --> usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  0 A B C D E F ->
+    (wrap- A (wrap+ (wrap* B 2) (wrap* C 3) (wrap* D 5) (wrap* E 7) (wrap* F 11)))
+  N A B C D E F -> (seven (wrap- N 1) F A B C D (bit-xor E (wrap* N 9))))
+(define eight {usize --> usize --> usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  A B C D E F G 0 ->
+    (bit-xor A (bit-xor (turn B 3) (bit-xor (turn C 5) (bit-xor (turn D 9)
+      (bit-xor (turn E 11) (bit-xor (turn F 13) (turn G 17)))))))
+  A B C D E F G N ->
+    (eight G A (wrap+ B C) D (turn E 7) (turn (wrap* F A) 1) (turn B 63) (wrap- N 1)))
+(define spin {usize --> usize}
+  X -> (let Y (wrap* X 2654435761)
+            Z (turn Y 31)
+            Low (usize.from-u32 (u32.truncate-usize Y))
+            Byte (usize.from-u8 (u8.truncate-usize (shr Y 8)))
+            Signed (usize.bits-i64 (i64.from-i32 (i32.truncate-usize Y)))
+         (wrap+ (turn Z 55) (shr Low 5) (turn Y 33) (wrap* Byte 3) Signed)))
+(define main {i32 --> i32}
+  _ -> (if (and (= (six 5 1 2 3 4 5) 186)
+                (= (seven 6 1 2 3 4 5 6) (usize.of-halves 4294967295 4294966421))
+                (= (eight 3 5 7 11 13 17 19 4) (usize.of-halves 2147485312 254186133))
+                (= (spin 4886718345) (usize.of-halves 200672329 465247222)))
+           42 1))
+""")
+    for target in TARGETS:
+        image = build(root, target, source)
+        if target != "linux-x86-64":
+            # ror x0,x0,#N, then mov REG,x0
+            assert not re.search(rb"\x00.\xc0\x93.\x03\x00\xaa", image, re.S), target
+        if target == NATIVE:
+            execute(launch(root, "loops-run", image), 42)
 
 
 def bare_leaves(root):

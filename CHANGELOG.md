@@ -75,6 +75,7 @@ All notable changes to this project are documented in this file. The format is b
 - `write-byte`, catching an error from a primitive, polling channels, receiving messages, hashing a few bytes,
   `bytes->string`, new byte buffers and `dict-remove` take up to a third less time.
 - Making a name with `gensym` or `intern` takes a quarter less time, and a third less in an isolate.
+- `shen-jit.xxh64` of keys of 64 bytes or more takes a third to a half less time on ARM64.
 - Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
   with static data or calls to C. Their addresses in its symbol table were wrong.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set

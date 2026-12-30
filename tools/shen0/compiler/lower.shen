@@ -95,7 +95,9 @@
             (entries C Rest [[Key At] | Seen]))))
   C [_ | Rest] Seen -> (entries C Rest Seen))
 
-\\ Direct word calls can pass four extra arguments in registers.
+\\ Direct word calls can pass four extra arguments in registers, and
+\\ on ARM64 seven to a loop, which reads them at every step. Another
+\\ function would move each one into a saved register and out again.
 \\ Only leaves that keep those registers intact can omit the frame.
 (define all-items?
   _ [] -> true
@@ -105,7 +107,7 @@
   C [F Params Body] Roots ->
     (let N (length Params)
       (cases (or (< N 2) (element? F Roots)) []
-             (and (<= N 5) (not (element? [] Params))
+             (and (<= N (if (and (nth 3 (emit C registers)) (element? F (edges [] Body))) 8 5)) (not (element? [] Params))
                   (all-items? (/. X (and (> (occurrences X Body) 0)
                                      (= (occurrences X Body) (occurrences [local usize X] Body)))) Params))
                [[F (incoming (- N 1)) (and (<= N 4) (word-body? C F false Body true))]]
@@ -128,7 +130,9 @@
   2 -> [[1 6] [2 8]]
   3 -> [[1 6] [2 8] [3 2]]
   \\ The left operand register is loaded last and consumed on entry.
-  4 -> [[1 1] [2 6] [3 8] [4 2]])
+  4 -> [[1 1] [2 6] [3 8] [4 2]]
+  \\ Only ARM64 gets here: x3 and up hold no allocated value.
+  N -> (append (incoming (- N 1)) [[N (- N 2)]]))
 
 \\ The overflow tests of a product and of narrow types use a register
 \\ that can hold an argument, as division does. No operation writes the
@@ -275,7 +279,7 @@
 
   C [convert T U A] Stack _ Path ->
     (do (lower C A Stack [] Path)
-        (emit C [convert T U]))
+        (if (same-word? T U) skip (emit C [convert T U])))
   C [pair A B] Stack _ Path ->
     (do (lower C A Stack [] Path)
         (emit C save)
@@ -1180,6 +1184,12 @@
 (define single-run?
   0 -> false
   N -> (= 0 (shen-jit.bit-and N (+ N (shen-jit.bit-and N (- 0 N))))))
+
+\\ A word read as another type of word stays in its register, and so
+\\ does an unsigned value, which already fills one.
+(define same-word?
+  i64 float -> false
+  T U -> (and (= (bits U) 64) (or (= (bits T) 64) (not (signed? T)))))
 
 \\ These right operands write only the result registers. In particular
 \\ they leave the left operand in x1 or rcx intact.

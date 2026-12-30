@@ -6,7 +6,7 @@
                 code.loop-depth code.loop-depth-> code.cursor-depth code.cursor-depth->
                 code.invariants code.invariants-> code.returns code.returns-> code.fast code.fast-> code.leaves code.leaves->)
   (externals (external shen0.instructions))
-  (externals [usize])
+  (externals [usize word.t rotr])
   (export allocate discard-slots)
 
 \\ One function at a time. A scalar binding or left operand gets an
@@ -375,7 +375,7 @@
 (define arm-destination
   [mask usize M] D -> [direct band D 0 M]
   [mask usize shl N] D -> [direct mask D 0 N]
-  [shift usize Op N] D -> [direct shift D 0 Op N]
+  [shift T Op N] D -> [direct shift D 0 Op N] where (element? T [usize word.t])
   [adjust usize Op N] D -> [direct adjust Op D 0 N] where (element? Op [add sub])
   [binary usize Op] D -> [direct binary Op D 1 0]
     where (element? Op [add sub band bor bxor mul mul-high])
@@ -411,9 +411,9 @@
     (play C [[I [r-save 31]] | Rest] Labels Removed P F) where (not (x86? C))
   C [[I [r-load A]] [_ [mask usize shl N]] | Rest] Labels Removed P F ->
     (play C [[I [direct mask 0 A N]] | Rest] Labels Removed P F) where (not (x86? C))
-  C [[I [r-load A]] [_ [shift usize Op N]] | Rest] Labels Removed P F ->
+  C [[I [r-load A]] [_ [shift T Op N]] | Rest] Labels Removed P F ->
     (play C [[I [direct shift 0 A Op N]] | Rest] Labels Removed P F)
-    where (and (element? Op [shr shl sar]) (not (x86? C)))
+    where (and (element? T [usize word.t]) (not (x86? C)))
   C [[I [r-left A]] [_ [r-load B]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
     (play C [[I [direct binary Op 0 A B]] | Rest] Labels Removed P F)
     where (and (element? Op [mul mul-high]) (not (x86? C)))

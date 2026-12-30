@@ -223,6 +223,7 @@
   [shift Op D A B Shift N] ->
     (+ (arm-direct [binary Op D A B]) (if (= Shift shr) 4194304 0) (* N 1024))
   [mask D A N] -> (+ (shift-word 301989888 64 (- 64 N) (- 63 N)) (* 32 A) D)
+  [shift D A rotr N] -> (+ (arm-shift rotr N 64) (* 65568 A) D)  \\ A twice
   [shift D A Op N] -> (+ (arm-shift Op N 64) (* 32 A) D)
   [mov D A] -> (+ 2852127712 (* A 65536) D)
   [binary Op D A B] ->

@@ -3000,3 +3000,38 @@ did other data, and the addresses of the data were the same. With the same rule 
 functions that it changes, the loss was gone, and it was gone with the next change. The
 cause was not found. A loss like this in one build is no evidence against a rule. Compare
 a few variants of it first.
+
+## Loops of many words, and conversions without code (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+XXH64 takes 12.6 ns for a key of 8 bytes against 7.1 in 0.21, and 96 for 1,024 bytes against 56 on the M3 Max.
+Both follow the same algorithm. Over a call with one short key the dispatcher runs 47
+instructions and C's 48. Checking the arguments takes 158 against 80, as the
+type, size, base and permission of a buffer each read its header, and hashing 101 against 47. Over long keys it was
+the loop, and three things in it that the compiler does in general.
+
+- A loop with more than five words read them from the stack at each step. On ARM64 it now gets up to
+  eight in registers. A function that only passes them on gains nothing, as it moves each into a
+  saved register and out again: with this for all functions `ffi.call` went from 11
+  instructions to 24, and short copies took 2 to 4% longer. So it is only for functions that jump back to themselves.
+- A rotation always went through x0. It can now read and write any register, as shifts do.
+- `usize.bits-word.t` and the like take no code, but stood between a load and the operation that uses
+  it, so no rule about neighbours applied. They are not recorded any more, nor is widening an unsigned value.
+
+| ns a key | M3 Max: 0.21 | before | after | Ryzen: 0.21 | before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| one of 8 bytes | 7.1 | 12.6 | 12.7 | 9.2 | 19.5 | 19.3 |
+| 1,000 of 8 bytes | 2.1 | 3.2 | 2.9 | 3.1 | 4.1 | 3.9 |
+| 1,000 of 20 bytes | 2.4 | 6.2 | 5.3 | 4.1 | 6.1 | 5.9 |
+| 1,000 of 64 bytes | 5.5 | 12.5 | 8.5 | 10.4 | 14.4 | 13.9 |
+| 100 of 1,024 bytes | 56 | 96 | 45 | 82 | 99 | 99 |
+
+ARM64 code shrinks from 83,888 instructions to 83,704. Other operations and the independent
+programs are level.
+
+Tried and left out: passing the two multipliers of a round to the loop over the last bytes, as the loop over
+blocks has them. It saves eight instructions a step on ARM64 and no time, and on the Ryzen every length
+took 2 to 16% longer.
+
+"receive [1 2 3]" came out 8% slower in three comparisons on the Ryzen, where no code on its path
+had changed but the offsets in a jump table. Over seven builds with the same message code its median went
+from 263 to 278 ns, so a difference of this size in that row says nothing.
