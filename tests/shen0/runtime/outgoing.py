@@ -48,7 +48,8 @@ DRIVER = """
   VM Lib A Name Double Fixed ->
     (let Addr (ffi.symbol Lib Name)
       (and (> Addr 0)
-           (= (outgoing.call (storage.state.make VM) Addr A Double Fixed)
+           (= (outgoing.call (storage.state.make VM) Addr A
+                             (if Double #foreign.ctype.double #foreign.ctype.int64) Fixed)
               (if Double (usize.bits-float 42.5) 42)))))
 
 (define check.calls {usize --> usize --> (arena u8) --> i32}

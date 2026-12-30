@@ -1,6 +1,6 @@
 (namespace convert
-  (export call clean? room)
-  (import api binary data heap (foreign ctype) (inventory prim) io message numbers objects outgoing
+  (export clean? convert result room)
+  (import api binary data heap (foreign ctype) (inventory prim) io message numbers objects
           pointer primitives runtime (storage state space) (value vm type)))
 
 \\ Ordinary calls cannot reenter Shen. The per-VM scratch holds six
@@ -162,19 +162,6 @@
       _ -> (let X (shl Bits 2)
              (if (= Bits (usize.bits-i64 (value.fixval X))) X (overflow VM Bits)))))
 
-(define call {(handle state) --> usize --> value --> usize --> value}
-  VM Address F N ->
-    (let D (foreign.desc.make (foreign.descriptor F))
-         T (shr (foreign.desc.result D) 2)
-         Fixed (shr (foreign.desc.flags D) 3)
-      (if (convert VM (foreign.desc.base D) N)
-          (let Bits (outgoing.call VM Address (storage.base VM #space.convert) (= T #ctype.double) Fixed)
-               _ (when (= (usize.of #outgoing.windows) 1)
-                   (state.win-error-> VM (ffi.call (state.win-get VM) 0 0 0 0 0 0)))
-               _ (state.errno-> VM (foreign.errno VM))
-            (result VM D T Bits))
-          #vm.cleared)))
-
 (namespace paths
   (export beside env home lib modules self split)
   (import api entries outgoing io objects (storage state space) (value vm)))
@@ -275,7 +262,7 @@
 
 (namespace foreign
   (export call close ctype definition desc descriptor double errno foreign name open root unroot)
-  (import api convert data heap install io isolates jit message numbers objects paths
+  (import api convert data heap install io isolates jit message numbers objects outgoing paths
           primitives runtime (storage state space) (value vm type tag)))
 
 \\ The descriptor is copied to permanent storage only after validation.
@@ -579,9 +566,7 @@
       (if (and (= (data.size F) N) (= (desc.flags D) 0)
                (= (desc.result D) (shl #ctype.double 2))
                (= (doubles (desc.types-address D) N 0 false) N))
-          (if-static (unresolved VM)
-            (if-embedded (if (= (session.ffi) 1) (address VM F) (unresolved VM))
-                         (address VM F)))
+          (if-static (unresolved VM) (if (allowed? 0) (address VM F) (unresolved VM)))
           (unresolved VM))))
 
 \\ C owns these locations. Only addresses live on this stack, and
@@ -660,33 +645,42 @@
           (storage.publish VM #space.locals Roots)
           (if (= Result #vm.cleared) Result (api.checked VM Result (bytes "it returned"))))))
 
-(define foreign {usize --> value}
-  VM ->
-    (let _ (runtime.window (state.make VM))
-         F (vm.load (state.raw-fp (state.make VM)) 1)
-         N (state.count (state.make VM))
-      (if (= N (data.size F))
-          (if-static (runtime.error (state.make VM) (bytes "foreign: this static build cannot load libraries"))
-            (if-embedded
-              (if (= (session.ffi) 1) (invoke-linked VM F)
-                  (runtime.error (state.make VM) (bytes "foreign calls disabled")))
-              (invoke-linked VM F)))
-          (runtime.arity VM))))
+(define allowed? {i32 --> boolean}
+  _ -> (if-embedded (= (session.ffi) 1) true))
 
-(define invoke-linked {usize --> value --> value}
-  VM F ->
-    (let Address (address (state.make VM) F)
-            (cases (= Address 0) #vm.cleared
-                   (= (desc.result (desc.make (descriptor F))) (shl #ctype.limit 2))
-                     (procedure (state.make VM) Address)
-                   true (convert.call (state.make VM) Address F (state.count (state.make VM))))))
+\\ The ordinary path comes first at each test, where it falls through.
+(define foreign {usize --> value}
+  Base ->
+    (let VM (state.make Base)
+         _ (runtime.window VM)
+         F (vm.load (state.raw-fp VM) 1)
+         N (state.count VM)
+      (if (= N (data.size F))
+          (if-static (runtime.error VM (bytes "foreign: this static build cannot load libraries"))
+            (if (allowed? 0)
+                (let D (desc.make (descriptor F))
+                     T (shr (desc.result D) 2)
+                     Address (address VM F)
+                  (cases (and (> Address 0) (< T #ctype.limit))
+                           (if (convert.convert VM (desc.base D) N)
+                               (let Bits (outgoing.call VM Address (storage.base VM #space.convert)
+                                                        T (shr (desc.flags D) 3))
+                                    _ (when (windows? 0)
+                                        (state.win-error-> VM (ffi.call (state.win-get VM) 0 0 0 0 0 0)))
+                                    _ (state.errno-> VM (errno VM))
+                                 (convert.result VM D T Bits))
+                               #vm.cleared)
+                         (> Address 0) (procedure VM Address)
+                         true #vm.cleared))
+                (runtime.error VM (bytes "foreign calls disabled"))))
+          (runtime.arity Base))))
 
 (namespace outgoing
   (export call close open)
-  (import (decode build) (emit r machine) encoder heap lower (storage state)))
+  (import (decode build) (emit r machine) encoder (foreign ctype) heap lower (storage state)))
 
 \\ One ABI bridge per VM. Its four saved input registers are S0 (the
-\\ 14-word bank), S1 (target address), S2 (double result?) and S3 (first
+\\ 14-word bank), S1 (target address), S2 (type of the result) and S3 (first
 \\ variable argument). The backend supplies the prologue and epilogue.
 (define floats {(handle build) --> usize --> usize}
   _ 8 -> 1
@@ -749,8 +743,7 @@
     (let _ (cases (= (usize.of #outgoing.windows) 1) (encoder.op E #machine.fast-call #r.vm 0 0)
                   (= (usize.of #outgoing.sysv) 1) (x86 E)
                   true (arm E))
-         _ (emit.imm E #r.r1 0)
-         Word (emit.eq E #r.cache #r.r1)
+         Word (emit.ne-imm E #r.cache #ctype.double)
       (do (encoder.op E #machine.float-bits 0 #r.r0 0)
           (lower.here E Word)
           (encoder.op E #machine.return4 #r.r0 0 0)
@@ -775,8 +768,6 @@
               (do (emit.free VM Base)
                   (state.outgoing-> VM 0)))))
 
-(define call {(handle state) --> usize --> usize --> boolean --> usize --> usize}
-  VM Address Args Double Fixed ->
-    (let Kind (if Double (usize.of 1) (usize.of 0))
-         Variadic (heap.after Args Fixed)
-      (ffi.call (state.outgoing VM) Args Address Kind Variadic 0 0)))
+(define call {(handle state) --> usize --> usize --> usize --> usize --> usize}
+  VM Address Args Result Fixed ->
+    (ffi.call (state.outgoing VM) Args Address Result (heap.after Args Fixed) 0 0))

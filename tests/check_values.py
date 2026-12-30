@@ -60,8 +60,8 @@ PLANTS = [
      "         _ (storage.publish VM #space.mapping 0)\n         _ (plan.vm->", "         _ (plan.vm->",
      "read before a collection"),
     ("arguments for C that have moved", "ffi/foreign",
-     "(if (convert VM (foreign.desc.base D) N)",
-     "(if (let _ (convert VM (foreign.desc.base D) N) true)",
+     "(if (convert.convert VM (desc.base D) N)",
+     "(if (let _ (convert.convert VM (desc.base D) N) true)",
      "gives C work memory with values that have moved"),
     # Stored where the collector does not look.
     ("a value in a queue outside the heap", "concurrency/channels",

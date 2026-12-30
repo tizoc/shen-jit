@@ -506,3 +506,49 @@ call does not ask. A call goes from 10.65 to 10.39 ns on the M3 Max and does not
 
 **Rejected:** `storage.ensure` in place of the comparison written out in the conversion of a string. It takes 2 ns more a
 string, and calls 7 to 17% longer.
+
+## A C call in one function (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+A call still took 2 to 3 ns more than in 0.21 on the M3 Max. One call with an integer was traced in both runtimes: 294
+instructions against 185, and 32 taken branches against 22. With a string of 7 characters both take 42 branches, for 387 instructions
+and 305, and the time is the same. So on that machine the time follows the branches. What this runtime did more, in order:
+
+- **A check that nothing needs.** Each call into the runtime compared the end of its frame with the mark of how far the stack
+  has been used, in a function of its own for a C call and written out for a primitive. Compiled code has already reserved
+  its frame and 64 words after it against the same mark. 0.21 has no such check. A build that crashes where the check
+  would have acted ran `test-core`, `test-embed`, `test-closed-library` and the two GC stress suites of the kernel without a crash.
+  A build that must crash there did at once. The check is gone, and so is its second copy.
+- **Three functions, one after another,** for the arguments' number, the address and the call, each with five pairs of saved
+  registers. It is one function now, with the ordinary path first at each test.
+- **A wrapper between C's convention and ours** where compiled code enters the runtime. On ARM64 and System V x86-64, C passes
+  a single argument in the register that we use, so the wrapper of a function with one argument did nothing. The Shen/0
+  compiler now gives its own address. A primitive got its request as a second argument. It is stored in the VM, as
+  the number of arguments of a C call already was, so primitives gain this too.
+- **The type of the result turned into a boolean** for the bridge, which now compares the type itself.
+
+| ns a call | M3 Max: 0.21 | before | now | Ryzen: 0.21 | before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| `int32` to `int32` | 7.8 | 10.6 | 9.1 | 16.0 | 15.7 | 12.3 |
+| a pointer, no result | 8.1 | 11.0 | 9.0 | 16.4 | 15.4 | 11.7 |
+| a byte buffer | 8.7 | 11.1 | 9.3 | 17.0 | 16.1 | 12.8 |
+| two buffers and an `int64` | 13.1 | 16.7 | 14.1 | 20.4 | 20.6 | 17.7 |
+| a string of 7 | 13.8 | 15.0 | 13.0 | 20.5 | 21.0 | 17.8 |
+| a string of 16 | 13.0 | 16.6 | 14.5 | 20.1 | 22.8 | 20.0 |
+| a string of 100 | 17.1 | 20.3 | 17.8 | 21.3 | 23.0 | 20.3 |
+| two strings | 24.1 | 20.6 | 18.2 | 25.9 | 28.0 | 25.5 |
+| three doubles | 14.7 | 15.0 | 12.8 | 21.2 | 20.8 | 17.3 |
+
+Medians of 5 runs. A program of 12 million calls, a third with a string, goes from 169 to 145 ms on the M3 Max, where 0.21 takes 130,
+and from 230 to 191 on the Ryzen, where it takes 217. Primitives that call the runtime take 3 to 12% less: `write-byte`, `str` of a
+string, an error that is caught, `bytes->string`, a new byte buffer. `pointer->bytes` of 256 bytes takes 1 ns longer on the M3 Max.
+The launcher is 170 bytes smaller.
+
+**What is left** on the M3 Max, about 1 ns for a number, is the frame and the jump table of the conversion, the copy of
+the arguments that a function with a variable number of them needs on Apple's systems, and an epilogue that several exits share.
+
+**Rejected:**
+
+- **Skipping Apple's copy where a function takes no variable arguments.** The test costs a taken branch: 0.5 ns slower.
+- **An `int32` result extended with shifts,** and the type read after the conversion. No difference.
+- **Direct entries for functions with more arguments,** by giving a private function the registers of C's convention. It needs a
+  second way to pass arguments in the compiler. Storing the request gains the same.
