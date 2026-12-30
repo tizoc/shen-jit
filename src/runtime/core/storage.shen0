@@ -3,7 +3,7 @@
           failed forget fill fixed? guarded-map guarded-free
           free-symbol function gib-words hashes header heap-size holes keyword layout lock mark
           map-heap maximum names names-base objects owner owner-fixed owner-shift pages permanent?
-          program-lock promote pthread publish release reset-check resize roots short-hashes space
+          place program-lock promote pthread publish release reset-check resize roots short-hashes space
           stack-index state sweep sym-cell-mask sym-mark sym-published symbol symbol-at symbol? unlock unmap
           used with)
   (import launch (value vm sym)))
@@ -48,7 +48,7 @@
   old-handler saved-entry
   stats-clock gc-time longest peak large-at-peak append-stub equal-stub same-stub join-stub
   profile threads mutex
-  group actor program spare-words shared-index globals-end heap-map reserved spare-worker
+  group actor program spare-words shared-index globals-end heap-map reserved spare-worker placed
   check-limit slow-prims perf-map equal-steps equal-last
   win-error win-get win-set win-main chunks next-pinned end-pinned bases)
 
@@ -87,8 +87,8 @@
   #space.roots -> (shl 1 24)
   #space.sites -> 8192
   #space.paths -> 28672
-  #space.io -> 8192
-  #space.api -> 8192
+  #space.io -> 1024
+  #space.api -> 64
   #space.shared-index -> 64
   #space.arguments -> 256
   #space.output -> 2049
@@ -223,19 +223,41 @@
   P -> (let Next (vm.load P 0)
          (do (vm.free-pages P (vm.load P 1)) (free-chunks Next))))
 
+\\ A worker's small areas follow its header, committed up to placed.
+(define placed? {(handle state) --> usize --> boolean}
+  VM P -> (and (>= P (state.base VM)) (< P (state.placed VM))))
+
+\\ Give Area room for N words at P, in the mapping of its worker. A
+\\ reused worker has its areas already. A guarded table needs its own
+\\ mapping from the start.
+(define place {(handle state) --> usize --> usize --> usize --> i32}
+  VM Area P N ->
+    (when (and (= (base VM Area) 0) (if-guarded (not (movable? Area)) true))
+      (let _ (set-base VM Area P)
+           _ (settle VM Area N)
+        0)))
+
+\\ Compiled code adds pairs up to the last that fits.
+(define settle {(handle state) --> usize --> usize --> boolean}
+  VM Area N ->
+    (do (when (= Area #space.equals) (state.equal-last-> VM (address VM Area (wrap- N 2))))
+        (forget VM Area N)))
+
 (define capacity {(handle state) --> usize --> usize}
   VM Area -> (vm.load (state.base VM) (wrap+ #state.bases #space.count #space.count Area)))
+
+(define unplace {(handle state) --> usize --> usize --> usize --> i32}
+  VM Area P N -> (if (placed? VM P) 0
+                     (if-guarded (guarded-free P N) (vm.free-pages P (pages N)))))
 
 (define drop {(handle state) --> usize --> i32}
   VM #space.count -> (free-chunks (state.chunks VM))
   VM Area ->
     (let P (base VM Area)
       (do (when (> P 0)
-            (if (movable? Area)
-                (if-guarded (guarded-free P (capacity VM Area))
-                            (vm.free-pages P (pages (capacity VM Area))))
-                (if (or (heap? Area) (> (state.program VM) 0)) 0
-                    (vm.free-pages P (pages (bound VM Area))))))
+            (cases (movable? Area) (unplace VM Area P (capacity VM Area))
+                   (or (heap? Area) (> (state.program VM) 0)) 0
+                   true (vm.free-pages P (pages (bound VM Area)))))
           (drop VM (wrap+ Area 1)))))
 
 (define cleanup {(handle state) --> i32}
@@ -334,10 +356,8 @@
                (do (vm.free-pages Q Bytes) false)
              true (do (when (and (> Old 0) (> N 0)) (vm.copy Q P (if (< Old N) Old N)))
                       (set-base VM Area Q)
-                      (when (> P 0) (if-guarded (guarded-free P Old) (vm.free-pages P (pages Old))))
-                      \\ Compiled code adds pairs up to the last that fits.
-                      (when (= Area #space.equals) (state.equal-last-> VM (address VM Area (wrap- N 2))))
-                      (forget VM Area N)))))
+                      (when (> P 0) (unplace VM Area P Old))
+                      (settle VM Area N)))))
 
 (define grow {(handle state) --> usize --> usize --> usize --> boolean}
   VM Area Old End ->
@@ -345,13 +365,15 @@
       (and (<= End Max)
            (if (movable? Area)
                (let Twice (shl Old 1)
-                    Size (if (> Twice End) Twice (shr (pages End) 3))
+                    Whole (shr (pages End) 3)
+                    Size (if (> Twice Whole) Twice Whole)
                  (replace VM Area (if (> Size Max) Max Size)))
                \\ The program's areas grow by a few words at a time. Record all
                \\ of their last page, so that most calls end at a comparison.
                (let A (pages Old) B (pages End) Size (shr B 3)
                  (and (> (base VM Area) 0)
-                      (or (= A B) (vm.commit-pages (wrap+ (base VM Area) A) (wrap- B A)))
+                      (or (= A B) (placed? VM (base VM Area))
+                          (vm.commit-pages (wrap+ (base VM Area) A) (wrap- B A)))
                       (forget VM Area (cases (> Area #space.owners) End (> Size Max) Max true Size))))))))
 
 (define forget {(handle state) --> usize --> usize --> boolean}

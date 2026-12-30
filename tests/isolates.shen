@@ -794,6 +794,21 @@
 
 (pt.check "an isolate prints tuples and dictionaries" ["(@p 1 2)" "(dict ...)"] (pt.ask pt.printed []))
 
+\\ Handlers, the pairs left to compare and text being made each have a small table to begin with.
+(define pt.nested
+  0 -> (simple-error "deep")
+  N -> (trap-error (pt.nested (- N 1)) (/. E (simple-error (error-to-string E)))))
+
+(define pt.tower
+  0 -> []
+  N -> [(pt.tower (- N 1))])
+
+(define pt.outgrow
+  [N Out] -> (channel.send Out [(pt.message (freeze (pt.nested N))) (= (pt.tower N) (pt.tower N))
+                                (= (make-string "~A" (pt.tower N)) (make-string "~A" (pt.tower N)))]))
+
+(pt.check "an isolate's tables outgrow their first place" ["deep" true true] (pt.ask pt.outgrow 3000))
+
 \\ What an isolate registers with shen-jit.at-end runs once as it ends. A shared exception formats
 \\ alike each time, keeping nothing of a heap.
 (define pt.tell-end

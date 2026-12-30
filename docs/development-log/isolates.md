@@ -1295,3 +1295,41 @@ runs the same port. A program that calls `isolate.spawn` and then `isolate.monit
 
 Not done: keeping a record until someone has asked why its isolate ended. Most isolates are
 never asked about, and their records would stay.
+
+## What it costs to start and end many isolates (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+With hundreds of isolates alive, one took up to twice as long to start and end as in 0.21. A trace of
+500 on the Ryzen showed why. Each isolate made 32 calls that map, commit, unmap or advise memory, and
+14 in 0.21. All of them take the lock on the process's memory, and so does the first touch of each page, so
+isolates that start or end at the same time wait for each other in the kernel.
+
+The Shen/0 runtime gave each of an isolate's areas 64 KB of its own, at an address of its own.
+Four of them (handlers, comparison, conversion for C and I/O buffers) were separate mappings, each
+mapped, committed and unmapped by itself. C had all of this in one block, with small tables from
+`malloc`.
+
+**One block for the small areas.** They follow the header's words, at their real sizes, and one
+call commits them. An isolate now makes 15 such calls. A table that outgrows its place moves out, as it moved before.
+
+**Fewer pages touched.** An isolate touched 13.7 pages for the first time, where in 0.21 it was 5.7, and now it
+is 10.7. It copied 4 KB for the name of a directory, of which it now copies the part in use. The handler
+table was on a page that nothing touched until the isolate ended, when it runs its last function under a
+handler. With 1,000 isolates ending together, each then waited for the lock that all the others needed to unmap
+their memory. Before the table moved to a page already in use, ending 1,000 took 300 µs for
+each in half of the runs. The median is now 34 µs, and 36 in 0.21.
+
+Start and end, in µs for each isolate, medians:
+
+| | M3 Max: 0.21 | before | now | Ryzen: 0.21 | before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| one at a time | 24.5 | 22.4 | 21.4 | 42.7 | 57.9 | 54.3 |
+| 20 alive | 75.9 | 105.8 | 78.3 | 48.2 | 78.9 | 63.1 |
+| 100 alive | 142.3 | 204.7 | 152.2 | 50.2 | 77.5 | 66.8 |
+| 500 alive | 173.7 | 275.9 | 226.3 | 59.3 | 102.1 | 69.3 |
+| 2,000 alive | 162.6 | 312.6 | 249.7 | 61.8 | 193.5 | 86.5 |
+| by four isolates at once | | 69.1 | 56.2 | | 88.4 | 57.3 |
+
+There is no time for the last row in 0.21, as its scopes fail there in the way described above.
+
+Reusing a worker's mappings on Linux, as on macOS, was not tried. It helps isolates that start one after
+another, and not many that are alive at once.

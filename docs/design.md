@@ -1068,6 +1068,15 @@ reserves up to 8 GiB for each region, a small stack that grows, and a slot for e
 number. Reserving and releasing 64 GiB per region took most of a spawn. It
 starts as above and copies the fragment into its heap.
 
+A worker has two mappings, its heap and one block for everything else that is private. The
+block begins with the header, the areas of fixed small size and first places for the tables
+that every worker fills, all committed by one call. The ranges for the stack, the globals
+and the roots follow. What every worker touches lies together on a few pages. A table that
+outgrows its place moves to a mapping of its own. This matters because mapping, committing and
+unmapping memory, and the first touch of each page, all take one lock of the process, for which
+isolates that start or end at the same time wait. With `GUARD_PAGES=1` each table has its own
+mapping from the start.
+
 On Windows, `threads.create` (`src/runtime/platform/windows.shen0`) passes an
 8 MiB stack size with `STACK_SIZE_PARAM_IS_A_RESERVATION` to `_beginthreadex`,
 so Windows reserves 8 MiB and commits pages on demand as the stack grows.

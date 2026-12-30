@@ -28,24 +28,38 @@
           (if (or (= Area #space.symbols) (= Area #space.objects) (= Area #space.cells))
               (storage.bound B Area) 0))))
 
-\\ Pack only the fixed private ranges with the header. Movable
-\\ scratch mappings belong to this worker and grow on first use.
-(define private? {usize --> boolean}
-  Area -> (or (= Area #space.stack) (= Area #space.globals) (= Area #space.roots)
-              (= Area #space.arguments) (= Area #space.io) (= Area #space.api)
-              (= Area #space.paths)))
+\\ One mapping holds the header and every private range. The small ones
+\\ follow the header's words, with what every worker touches first, and
+\\ are committed with it. Mapping, committing and the first touch of a
+\\ page all take a lock of the whole process. A table that outgrows its
+\\ place moves to a mapping of its own.
 
-(define layout {(handle state) --> usize --> usize --> usize}
-  _ #space.count End -> End
-  VM Area Base ->
-    (let Own (private? Area)
-         Next (if Own (wrap+ Base (storage.pages (storage.maximum Area))) Base)
-      (do (cases (= (state.base VM) 0) 0
-                 Own (vm.store (state.base VM) (wrap+ #state.bases Area) Base)
-                 (or (<= Area #space.consts) (= Area #space.sites))
-                   (borrow VM (state.make (isolates.builder VM)) Area)
-                 true 0)
-          (layout VM (wrap+ Area 1) Next))))
+\\ Give Area these words from P, the first of them ready for use, and
+\\ return their end. Without a state, only count them.
+(define at {(handle state) --> usize --> usize --> usize --> usize --> usize}
+  VM Area Words Ready P ->
+    (do (when (> (state.base VM) 0) (storage.place VM Area P Ready))
+        (wrap+ P (shl Words 3))))
+
+(define small {(handle state) --> usize}
+  VM ->
+    (let P (wrap+ (state.base VM) (shl (storage.header 0) 3))
+         P (at VM #space.arguments 256 256 P)
+         P (at VM #space.api 64 64 P)
+         P (at VM #space.handlers 128 128 P)
+         P (at VM #space.io 1024 1024 P)
+         P (at VM #space.convert 512 512 P)
+         P (at VM #space.paths 28672 2048 P)
+         P (at VM #space.buffer 512 512 P)
+         P (at VM #space.equals 512 512 P)
+      (wrap+ (state.base VM) (storage.pages (shr (wrap- P (state.base VM)) 3)))))
+
+\\ The first pages of the stack are committed too.
+(define large {(handle state) --> usize --> usize}
+  VM P ->
+    (let P (at VM #space.stack (storage.maximum #space.stack) 4096 P)
+         P (at VM #space.globals (storage.maximum #space.globals) 0 P)
+      (at VM #space.roots (storage.maximum #space.roots) 0 P)))
 
 (constant words 1073741824)
 
@@ -114,7 +128,13 @@
          _ (state.profile-> VM (state.profile B))
          _ (state.stats-clock-> VM (state.stats-clock B))
          _ (state.stress-> VM (state.stress B))
-         _ (layout VM 0 (wrap+ (state.base VM) (storage.pages (storage.header 0))))
+         _ (state.placed-> VM (small VM))
+         _ (large VM (state.placed VM))
+         _ (borrow VM B #space.symbols)
+         _ (borrow VM B #space.objects)
+         _ (borrow VM B #space.cells)
+         _ (borrow VM B #space.consts)
+         _ (borrow VM B #space.sites)
          _ (storage.layout VM Heap Words)
          Status (run VM)
       (do (unless (keep? VM) (storage.dispose-worker (state.base VM))) Status)))
@@ -128,11 +148,11 @@
                Heap (state.heap-map VM)
                Bytes (state.worker-size VM)
             (do (reset VM) (start P VM Heap Bytes)))
-          (let Header (storage.pages (storage.header 0))
-               Bytes (layout (state.make 0) 0 Header)
+          (let Small (small (state.make 0))
+               Bytes (large (state.make 0) Small)
                Base (vm.reserve-pages Bytes)
             (cases (= Base 0) 1
-                   (not (vm.commit-pages Base Header)) (do (vm.free-pages Base Bytes) 1)
+                   (not (vm.commit-pages Base (wrap+ Small 65536))) (do (vm.free-pages Base Bytes) 1)
                    true (let Words (heap.minimum #words (state.maximum B))
                              Heap (vm.reserve-pages (storage.heap-size Words))
                           (if (= Heap 0) (do (vm.free-pages Base Bytes) 1)
@@ -182,10 +202,11 @@
 
 (define execute {(handle state) --> (handle actor) --> boolean}
   VM P ->
-    (and (storage.ensure VM #space.paths 1537)
-         (let B (state.make (isolates.builder VM))
-           (do (vm.copy (storage.address VM #space.paths 513) (storage.address B #space.paths 513) 512)
-               (storage.publish VM #space.paths (storage.used B #space.paths))
+    (and (let B (state.make (isolates.builder VM))
+              N (storage.used B #space.paths)
+           (do (vm.copy (storage.address VM #space.paths 513) (storage.address B #space.paths 513)
+                        (shr (wrap+ N 7) 3))
+               (storage.publish VM #space.paths N)
                true))
          (constants VM 0)
          (set VM (bytes "*stinput*") (stream VM #image.stream-kind.stdin #state.stdin))
