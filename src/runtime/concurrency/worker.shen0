@@ -1,6 +1,6 @@
 (namespace worker
   (export run-main stubs take words)
-  (import api channels closed data fragments heap image io (isolates actor group)
+  (import api channels closed convert data fragments heap image io (isolates actor group)
           message objects primitives report runtime (storage state space) trace
           (value vm type tag)))
 
@@ -31,35 +31,29 @@
 \\ One mapping holds the header and every private range. The small ones
 \\ follow the header's words, with what every worker touches first, and
 \\ are committed with it. Mapping, committing and the first touch of a
-\\ page all take a lock of the whole process. A table that outgrows its
-\\ place moves to a mapping of its own.
-
-\\ Give Area these words from P, the first of them ready for use, and
-\\ return their end. Without a state, only count them.
-(define at {(handle state) --> usize --> usize --> usize --> usize --> usize}
-  VM Area Words Ready P ->
-    (do (when (> (state.base VM) 0) (storage.place VM Area P Ready))
-        (wrap+ P (shl Words 3))))
-
+\\ page all take a lock of the whole process. These numbers are the
+\\ words ready for use at the start. A table has room for no more, and
+\\ an area that cannot move has room for its maximum.
 (define small {(handle state) --> usize}
   VM ->
     (let P (wrap+ (state.base VM) (shl (storage.header 0) 3))
-         P (at VM #space.arguments 256 256 P)
-         P (at VM #space.api 64 64 P)
-         P (at VM #space.handlers 128 128 P)
-         P (at VM #space.io 1024 1024 P)
-         P (at VM #space.convert 512 512 P)
-         P (at VM #space.paths 28672 2048 P)
-         P (at VM #space.buffer 512 512 P)
-         P (at VM #space.equals 512 512 P)
+         P (storage.place VM #space.arguments 0 P)
+         P (storage.place VM #space.api 0 P)
+         P (storage.place VM #space.handlers 128 P)
+         P (storage.place VM #space.io 0 P)
+         P (storage.place VM #space.convert #convert.room P)
+         P (storage.place VM #space.paths 0 P)
+         P (storage.place VM #space.buffer 512 P)
+         P (storage.place VM #space.equals #data.room P)
       (wrap+ (state.base VM) (storage.pages (shr (wrap- P (state.base VM)) 3)))))
 
-\\ The first pages of the stack are committed too.
+\\ Only the first words of the stack are committed too.
+(constant stack 4096)
 (define large {(handle state) --> usize --> usize}
   VM P ->
-    (let P (at VM #space.stack (storage.maximum #space.stack) 4096 P)
-         P (at VM #space.globals (storage.maximum #space.globals) 0 P)
-      (at VM #space.roots (storage.maximum #space.roots) 0 P)))
+    (let P (storage.place VM #space.stack #stack P)
+         P (storage.place VM #space.globals 0 P)
+      (storage.place VM #space.roots 0 P)))
 
 (constant words 1073741824)
 
@@ -152,7 +146,7 @@
                Bytes (large (state.make 0) Small)
                Base (vm.reserve-pages Bytes)
             (cases (= Base 0) 1
-                   (not (vm.commit-pages Base (wrap+ Small 65536))) (do (vm.free-pages Base Bytes) 1)
+                   (not (vm.commit-pages Base (wrap+ Small (storage.pages #stack)))) (do (vm.free-pages Base Bytes) 1)
                    true (let Words (heap.minimum #words (state.maximum B))
                              Heap (vm.reserve-pages (storage.heap-size Words))
                           (if (= Heap 0) (do (vm.free-pages Base Bytes) 1)
@@ -204,10 +198,11 @@
   VM P ->
     (and (let B (state.make (isolates.builder VM))
               N (storage.used B #space.paths)
-           (do (vm.copy (storage.address VM #space.paths 513) (storage.address B #space.paths 513)
-                        (shr (wrap+ N 7) 3))
-               (storage.publish VM #space.paths N)
-               true))
+              Words (shr (wrap+ N 7) 3)
+           (and (storage.ensure VM #space.paths (wrap+ 513 Words))
+                (do (vm.copy (storage.address VM #space.paths 513) (storage.address B #space.paths 513) Words)
+                    (storage.publish VM #space.paths N)
+                    true)))
          (constants VM 0)
          (set VM (bytes "*stinput*") (stream VM #image.stream-kind.stdin #state.stdin))
          (set VM (bytes "*stoutput*") (stream VM #image.stream-kind.stdout #state.stdout))

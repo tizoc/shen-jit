@@ -227,15 +227,17 @@
 (define placed? {(handle state) --> usize --> boolean}
   VM P -> (and (>= P (state.base VM)) (< P (state.placed VM))))
 
-\\ Give Area room for N words at P, in the mapping of its worker. A
-\\ reused worker has its areas already. A guarded table needs its own
-\\ mapping from the start.
-(define place {(handle state) --> usize --> usize --> usize --> i32}
-  VM Area P N ->
-    (when (and (= (base VM Area) 0) (if-guarded (not (movable? Area)) true))
-      (let _ (set-base VM Area P)
-           _ (settle VM Area N)
-        0)))
+\\ Put Area at P in the mapping of its worker, with N words ready for
+\\ use, and return the end of its room. Without a state, only measure.
+\\ A reused worker has its areas already. A table that outgrows its room
+\\ moves to its own mapping, which a guarded one needs from the start.
+(define place {(handle state) --> usize --> usize --> usize --> usize}
+  VM Area N P ->
+    (do (when (and (> (state.base VM) 0) (= (base VM Area) 0) (if-guarded (not (movable? Area)) true))
+          (let _ (set-base VM Area P)
+               _ (settle VM Area N)
+            (i32.of 0)))
+        (wrap+ P (shl (if (movable? Area) N (maximum Area)) 3))))
 
 \\ Compiled code adds pairs up to the last that fits.
 (define settle {(handle state) --> usize --> usize --> boolean}
@@ -359,9 +361,10 @@
                       (when (> P 0) (unplace VM Area P Old))
                       (settle VM Area N)))))
 
-(define grow {(handle state) --> usize --> usize --> usize --> boolean}
-  VM Area Old End ->
-    (let Max (if (heap? Area) (state.reserved VM) (bound VM Area))
+(define grow {(handle state) --> usize --> usize --> boolean}
+  VM Area End ->
+    (let Old (capacity VM Area)
+         Max (if (heap? Area) (state.reserved VM) (bound VM Area))
       (and (<= End Max)
            (if (movable? Area)
                (let Twice (shl Old 1)
@@ -382,9 +385,7 @@
         true))
 
 (define ensure {(handle state) --> usize --> usize --> boolean}
-  VM Area End ->
-    (let Old (capacity VM Area)
-      (or (<= End Old) (grow VM Area Old End))))
+  VM Area End -> (or (<= End (capacity VM Area)) (grow VM Area End)))
 
 (define fill {usize --> usize --> usize --> value --> i32}
   Base I End Value ->
