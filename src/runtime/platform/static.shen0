@@ -67,7 +67,7 @@
   (export init trim malloc calloc free realloc memcpy memmove strlen getenv getrlimit
           open close read lseek realpath chmod umask rename unlink getpid exit quit
           clock clock_gettime gettimeofday mmap memfd_create ftruncate mprotect
-          madvise sigaction setitimer select strerror)
+          madvise syscall sigaction setitimer select strerror)
   (import raw streams))
 
 \\ A sender allocates a fragment and the receiving isolate frees it.
@@ -247,6 +247,9 @@
 (define madvise {usize --> usize --> usize --> usize}
   P N Hint -> (raw.call (raw.number 233 28) P N Hint 0 0 0))
 
+(define syscall {usize --> usize --> usize --> usize --> usize}
+  N A B C -> (raw.call N A B C 0 0 0))
+
 \\ Translate the POSIX service's 128-byte mask to the kernel's one
 \\ word. The old action must round-trip when the REPL releases SIGINT.
 (define sigaction {usize --> usize --> usize --> usize}
@@ -336,6 +339,7 @@
       (same? Name (bytes "ftruncatec#0;") 0) (ffi.callback (fn native.ftruncate))
       (same? Name (bytes "mprotectc#0;") 0) (ffi.callback (fn native.mprotect))
       (same? Name (bytes "madvisec#0;") 0) (ffi.callback (fn native.madvise))
+      (same? Name (bytes "syscallc#0;") 0) (ffi.callback (fn native.syscall))
       (same? Name (bytes "sigactionc#0;") 0) (ffi.callback (fn native.sigaction))
       (same? Name (bytes "setitimerc#0;") 0) (ffi.callback (fn native.setitimer))
       (same? Name (bytes "selectc#0;") 0) (ffi.callback (fn native.select))

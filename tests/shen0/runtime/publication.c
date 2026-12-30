@@ -164,9 +164,13 @@ Word exercise(Word h, Writer callback)
     assert(pthread_create(&reader, NULL, execute, (void *)entries[1]) == 0);
     while (!atomic_load(&calls))
         sched_yield();
+    /* Run each new block at once: the processor may have fetched ahead
+       into it before it was written. */
     for (unsigned i = 0; i < Count; ++i)
-        if (i != 1)
+        if (i != 1) {
             entries[i] = constant(i);
+            assert(((Entry)entries[i])(0) == i);
+        }
     for (unsigned i = 0; i < Count; i += 2)
         sj_emit(Free, 0, entries[i], 0, 0, 0);
     for (unsigned i = 0; i < Count; i += 2) {

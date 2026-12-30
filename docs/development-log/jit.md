@@ -57,7 +57,8 @@ Lowering rules, the collector and the kernel port have their own sections.
 - **Make Rosetta translate rewritten Shen/0 code again** (2026-12-21,
   Linux x86-64 under Rosetta on macOS ARM64). Shen/0 writes code through
   one mapping of a memfd and runs it through another. Coherent caches need
-  no flush on a processor, but Rosetta kept its translation of a reused
+  no flush on a processor (but it must
+  [serialize](platforms.md#new-code-run-as-the-bytes-it-replaced-2026-12-30)), and Rosetta kept its translation of a reused
   block or patched guard, so loading Datalog failed with "expected 2
   arguments, got 2". Never reusing a block fixed the loads but left
   patched guards stale. Dropping execute access and restoring it crashed

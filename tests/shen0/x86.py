@@ -36,6 +36,8 @@ def run():
         ("shift usize shr 1", "48 d1 e8"),
         ("shift usize shr 2", "48 c1 e8 02"),
     ]
+    # Without it a processor can run what new code replaced.
+    words = [("sys.publish", "53 31 c0 0f a2 5b 31 c0")]
     # Win64 preserves rsi/rdi and puts argument five above the four
     # home slots. Check both directions of a six-word callback.
     windows = [
@@ -67,9 +69,10 @@ def run():
              _ (shen0.emit C Op)
           (shen-jit.write-bytes B 0 (shen0.position C) (stoutput))))
 """ + "".join(f"(encode (function shen0.machine.x86-64) [{op}])\n" for op, _ in cases)
+        + "".join(f"(encode (function shen0.machine.x86-64) {op})\n" for op, _ in words)
         + "".join(f"(encode (function shen0.machine.windows-x86-64) {op})\n" for op, _ in windows))
         raw = host(root, p.name)
-        for op, expected in cases + windows:
+        for op, expected in cases + words + windows:
             b = bytes.fromhex(expected)
             assert raw.startswith(b), (op, raw[:len(b)].hex(), expected)
             raw = raw[len(b):]

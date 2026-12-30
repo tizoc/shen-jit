@@ -378,6 +378,13 @@
   C sys.acquire -> (instruction C branch-le 2 (x-two 139 0))
   C sys.release -> (instruction C branch-le 2 (x-two 137 1))
   C sys.exchange -> (instruction C branch-le 2 (x-two 135 1))  \\ xchg [rcx],eax
+  \\ CPUID serializes: the processor fetches again what follows it.
+  C sys.publish ->
+    (do (x-stack-reg C 80 3)                        \\ push rbx
+        (x-self32 C 49 0)                           \\ xor eax,eax
+        (instruction C branch-le 2 (x-two 15 162))  \\ cpuid
+        (x-stack-reg C 88 3)                        \\ pop rbx
+        (x-self32 C 49 0))                          \\ xor eax,eax
   C initial-stack -> (do (instruction C x-sp) (instruction C x-wide-argument))
   \\ Copy backwards only when the destination starts inside the source.
   \\ For short forward copies and fills the scalar loop avoids REP

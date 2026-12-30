@@ -3270,3 +3270,34 @@ nothing but make a key and add it.
 - **The numbers decoded where they are used,** so that x86-64 keeps six values and not nine. 0.5 ns less on the Ryzen, nothing on the M3 Max.
 - **A compiler rule for a test behind a computed binding,** eight lines. 0.4 to 0.6 ns less on the M3 Max, nothing on the Ryzen. With the
   change above, keys of 64 bytes and batches take 7 to 12% longer there.
+
+## New code run as the bytes it replaced (2026-12-30)
+
+On x86-64 Linux the decimal part of the differential test ended now and then with SIGSEGV or SIGILL, in dynamic and
+static builds. CI ran it 155,780 times on `9e018772` and kept the core dumps. Three runs crashed, all among the 93,650
+on an Intel Xeon 6975P-C. An earlier round had one more on that processor and one on a Xeon 8573C. About 81,000 runs on AMD
+EPYCs in CI and 19,000 on a Ryzen 5 5600X had none.
+
+In each dump the code in memory was right, and the crash lay in the newest block of its slab. Two zero bytes are
+`add %al,(%rax)`, which adds AL to the byte at RAX. In each dump that byte was wrong by a multiple of AL, and the multiple
+gave where the zeros began: 124, 64 and 18 bytes before the crash, each the start of an instruction. The
+processor had fetched the block before it was written, and ran those zeros until it reached bytes fetched later.
+
+Code is written through one mapping and run through another. Intel's manual asks for a serializing instruction between a
+write and a fetch at different linear addresses, and there was none. `pages.sync` now serializes after every block and patch.
+`sys.publish`, which is `isb` on ARM64, is `cpuid` on x86-64, and `membarrier`'s sync-core command does the same on the other
+threads of the process.
+
+- **`membarrier` alone is not enough.** Linux before 5.10 leaves out the thread that asks, returns at once in a process
+  of one thread, and reports success. Stable 5.4 still does: on 5.4.0-216 it takes 39 ns, as a plain barrier does.
+- **Only for code that replaces code that has run,** as the first attempt had it, misses all three crashes. In the earlier
+  round a build with it crashed too.
+- **Changing the protection of every new block** where Rosetta runs made loading `smt` take 194 ms instead of 158. Rosetta
+  needs that only for code that has run, and it accepts `membarrier`. Where `membarrier` is refused, as a seccomp filter did in
+  a test, every block takes that way.
+- **`iretq` to itself** serializes too, in 30 ns against 545 for `cpuid` in the Ryzen's virtual machine, where the
+  hypervisor handles `cpuid`. Not used: it fails under shadow stacks, and half a microsecond a block is little.
+
+On the Ryzen the decimal test took 177 → 178 ms, and `make test-datalog`, which compiles far more, 10.17 → 10.35 s.
+No processor here shows the crash, so neither the tests nor these machines can tell that it is gone. `publication.py` now runs each
+new block at once, which may fail on Intel without the change.

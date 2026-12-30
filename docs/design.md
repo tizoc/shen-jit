@@ -714,6 +714,12 @@ On Linux the stubs and each slab of compiled code ask for addresses near the pro
 stubs and compiled code, and some x86-64 processors take longer over a jump that far. If the addresses are taken, Linux
 picks others, which costs only time.
 
+Linux writes code through one mapping and runs it through another. On x86-64 a processor may already have fetched what
+the second one held, a new block's zeros included, and run that. So `pages.sync` serializes after each block or patch
+and before anything can reach it: this thread with `cpuid`, the process's other threads with `membarrier`. Where
+`membarrier` cannot do that, it changes the protection of the pages. Rosetta needs this too when code that has run
+changes, which a test at startup finds out.
+
 ### Exceptions
 
 There is a handler stack with direct resumption. A handler record holds a frame offset and a catch address, and no

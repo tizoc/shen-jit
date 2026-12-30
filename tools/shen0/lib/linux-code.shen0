@@ -69,8 +69,10 @@
 (define linux.cache-policy {usize --> usize}
   A -> 0)
 
+\\ Caches are coherent, but the processor may have fetched what RX held
+\\ before the write through RW.
 (define linux.sync-with {usize --> usize --> usize --> usize --> i32}
-  Policy RW RX N -> 0)
+  Policy RW RX N -> (sys.publish RX))
 
 (namespace sys.code
   (export sys.end linux.jit))

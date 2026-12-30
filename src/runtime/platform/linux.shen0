@@ -31,6 +31,7 @@
             (io.link (cursor.base H) #cursor.truncate (bytes "ftruncatec#0;"))
             (io.link (cursor.base H) #cursor.close (bytes "closec#0;"))
             (io.link (cursor.base H) #cursor.protect (bytes "mprotectc#0;"))
+            (io.link (cursor.base H) #cursor.syscall (bytes "syscallc#0;"))
             (= (cursor.near-> H (near (ffi.callback (fn answer)))) 0)
             (= (cursor.flush-> H (if (= (usize.of #outgoing.sysv) 1) (stale H)
                                      (linux.cache-policy (cursor.base H)))) 0)))
@@ -43,12 +44,22 @@
 (define near {usize --> usize}
   P -> (if-static (wrap+ P (shl 1 24)) (wrap- P (shl 1 30))))
 
-\\ An x86-64 processor sees code changed through the other alias. Rosetta
-\\ can keep running its old translation. Change a function that has run
-\\ and see which one answers, so that only Rosetta pays for retranslate.
+\\ An x86-64 processor may run what it had fetched of code that changes
+\\ through the other alias, until it serializes. sync-with does so on
+\\ this thread. membarrier's sync-core command does on the others of the
+\\ process, but before Linux 5.10 not on the one that asks.
+(constant sync-core 32)
+(constant register-sync-core 64)
+(define serialize {(handle cursor) --> usize --> usize}
+  H Command -> (ffi.call (cursor.syscall H) 324 Command 0 0 0 0))
+
+\\ Rosetta can keep running its old translation even so. Change a
+\\ function that has run and see which one answers, so that only Rosetta
+\\ pays for retranslate.
 (define stale {(handle cursor) --> usize}
   H ->
-    (let S (open-slab H 4096)
+    (let _ (serialize H #register-sync-core)
+         S (open-slab H 4096)
       (if (= S 0) 1
           (let D (slab.code-slab.delta (slab.code-slab.make S))
                P (wrap+ S 64)
@@ -60,15 +71,21 @@
 \\ mov eax, N and ret
 (define answer {usize --> usize --> usize --> usize}
   P D N -> (do (vm.store P 0 (bit-or 184 (shl N 8) (shl 195 40)))
+               (linux.sync-with 0 P (wrap+ P D) 8)
                (ffi.call (wrap+ P D) 0 0 0 0 0 0)))
 
 (define write {(handle cursor) --> usize --> i32}
   H On -> 0)
 
+\\ A new block needs this too: the processor can have fetched ahead into
+\\ the bytes it replaces. Without sync-core, changing the protection
+\\ interrupts the other threads.
 (define sync {(handle cursor) --> usize --> usize --> usize --> boolean --> i32}
   H RW RX N Ran ->
     (do (linux.sync-with (cursor.flush H) RW RX N)
-        (when (and Ran (= (usize.of #outgoing.sysv) 1) (= (cursor.flush H) 1)) (retranslate H RX N))))
+        (when (and (= (usize.of #outgoing.sysv) 1)
+                   (or (> (serialize H #sync-core) 0) (and Ran (= (cursor.flush H) 1))))
+          (retranslate H RX N))))
 
 \\ Rosetta keeps its translation of code changed through the other
 \\ alias until protection on the executable one gains write access.

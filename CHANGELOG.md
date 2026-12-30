@@ -88,6 +88,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- On x86-64 Linux, programs no longer crash now and then as they run a function that has just been compiled, when the
+  processor ran what the memory held before. This was seen only on Intel Xeons, about once in 30,000 runs of a test
+  that compiles some 900 pieces of code. 0.22 and 0.23 can crash in the same way.
 - `isolate.scope` and `isolate.spawn-each` no longer fail now and then with "an isolate could not start" when several
   isolates spawn others at once.
 - An isolate that makes a new name or calls a function for the first time no longer waits while the builder collects,
