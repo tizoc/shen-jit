@@ -438,8 +438,9 @@ distance from the top. Pairs, tagged values, scratch space and
 staged arguments keep their physical homes.
 
 Private functions with two to five word parameters take all arguments
-in registers. The caller evaluates them left to right and keeps earlier
-values in ordinary intervals until the final argument is ready.
+in registers, and on ARM64 those that loop take up to eight. The caller
+evaluates them left to right and keeps earlier values in ordinary
+intervals until the final argument is ready.
 Small integer constants can go directly into their argument registers
 after the last evaluation. A stack argument can use a single load. This
 also handles a call within an argument. Restrict the convention to

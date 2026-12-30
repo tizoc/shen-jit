@@ -130,7 +130,7 @@
                New (expand-sites Body Done)
                Leaf (assoc F Leaves)
                Row (cases (plain-leaf? Leaf) [leaf Leaf (if (element? F Roots) [[F Params New]] [])]
-                          (and (candidate? F Params Body Roots Leaves)
+                          (and (= Leaf []) (symbol? F) (plain-slots? Params) (not (element? F Roots))
                                (worth? (weight New Leaves) (found F Counts 0))
                                (acyclic? F Callees Calls (shen.dict 64)))
                             [merge (reverse Params) New]
@@ -148,12 +148,6 @@
 (define plain-leaf?
   [_ [X | Xs] _] -> (not (element? [] [X | Xs]))
   _ -> false)
-
-\\ Emission selects the leaves. A final aggregate has a dummy argument.
-\\ Skip internal tag and payload pairs.
-(define candidate?
-  F Params _ Roots Leaves ->
-    (and (symbol? F) (plain-slots? Params) (not (element? F Roots)) (= [] (assoc F Leaves))))
 
 \\ Limit what all the copies add, except for a body about as short as
 \\ its call.
@@ -178,6 +172,8 @@
 (define weights
   Es Leaves -> (sum (map (/. E (weight E Leaves)) Es)))
 
+\\ A final aggregate has a dummy argument. Skip internal tag and
+\\ payload pairs.
 (define plain-slots?
   [[] | Rest] -> (not (element? [] Rest))
   Slots -> (not (element? [] Slots)))
@@ -221,6 +217,8 @@
   [Op | _] -> (element? Op [wide literal])
   _ -> false)
 
+\\ Substitute a scalar constant only if every occurrence of the name is
+\\ a read. A shadowing binder also counts as an occurrence.
 (define rebind
   X T E Body -> (site-subst E [local T X] Body)
     where (and (scalar? T) (constant? E) (only-read? X T Body))
@@ -258,14 +256,9 @@
     [branch E A B] where (= (occurrences X [A B]) 0)
   [] [] Body -> Body
   [[]] [[i32 []]] Body -> Body
-  \\ Substitute a scalar literal only if every occurrence of the
-  \\ formal is a read. A shadowing binder also counts as an occurrence.
-  [X | Xs] [[T E] | More] Body ->
-    (site-bind Xs More (site-subst E [local T X] Body))
-    where (and (scalar? T) (constant? E) (only-read? X T Body))
   [X | Xs] [[T E] | More] Body ->
     (let Y (site-name [Xs More Body])
-      [bind Y T E (site-bind Xs More (site-subst Y X Body))]))
+      (rebind Y T E (site-bind Xs More (site-subst Y X Body)))))
 
 (define site-name
   Avoid -> (let X (gensym (protect Inlined))

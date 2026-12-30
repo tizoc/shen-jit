@@ -95,14 +95,14 @@
             (entries C Rest [[Key At] | Seen]))))
   C [_ | Rest] Seen -> (entries C Rest Seen))
 
-\\ Direct word calls can pass four extra arguments in registers, and
-\\ on ARM64 seven to a loop, which reads them at every step. Another
-\\ function would move each one into a saved register and out again.
-\\ Only leaves that keep those registers intact can omit the frame.
 (define all-items?
   _ [] -> true
   Pred [X | Rest] -> (and (Pred X) (all-items? Pred Rest)))
 
+\\ Direct word calls can pass four extra arguments in registers, and
+\\ on ARM64 seven to a loop, which reads them at every step. Another
+\\ function would move each one into a saved register and out again.
+\\ Only leaves that keep those registers intact can omit the frame.
 (define private-entry
   C [F Params Body] Roots ->
     (let N (length Params)
@@ -356,13 +356,6 @@
   \\ Compute the others into locals first, in order, so that they do
   \\ not go through the stack.
   C [bulk target-first Args] Stack Tail Path -> (lower C (bind-words target-first Args []) Stack Tail Path)
-    where (all-items? (/. A (= (hd A) usize)) Args)
-  C [bulk target-first Args] Stack _ Path ->
-    (do (stage C Args Stack Path)
-        (emit C save)
-        (kernel-args C 6)
-        (emit C [kernel-arg 6])
-        (emit C sys.ccall))
   \\ Plain words go straight to their argument registers.
   C [bulk Op [[usize First] | Rest]] Stack _ Path ->
     (do (direct-args C Rest 1 Stack Path)

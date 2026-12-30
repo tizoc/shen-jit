@@ -79,7 +79,7 @@
   C Op Labels I ->
     (vector-> Labels I (emit C (if (= (<-address Labels I) compact) [compact Op] Op))))
 
-\\ A framed private call supplies up to four extra words. They are
+\\ A framed private call supplies up to seven extra words. They are
 \\ the first intervals, so even the smaller preserved pool fits all
 \\ of them. Self transfers need their homes for the entire body.
 (define entry-interval
