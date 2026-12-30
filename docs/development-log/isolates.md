@@ -1218,3 +1218,22 @@ critical section in the function that raises them.
 It takes 470 instructions now. Of the 135 left over C, 29 are moves, 28 are branches
 and calls, 25 save or restore registers and 22 are loads, in the seven functions between the
 primitive and the lock. Other isolate operations are within 2%.
+
+## Where the time of a message goes (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+After pairs were copied directly, sending still took up to 3.7 times as long as in 0.21 and
+receiving up to 2.7. The phases were timed apart, in one isolate that holds both ends of a
+channel, and both runtimes were read and traced for one message.
+
+The two do not do the same work. C copied each object as it found it, looked each
+reference up once, and copied everything again into the receiver's heap, following
+references. The Shen/0 runtime first plans where everything goes, then writes one
+contiguous block, for which it looks each reference up a second time, and the receiver only
+copies the block and adds the same distance to every reference inside. This is more work
+for the sender and less for the receiver, and it is kept. The time went to how each step was done.
+
+**A test for a pointer without branches.** Four tags out of eight are those of pointers. C's
+compiler made one bit test of the four comparisons, and here there were four branches in each of
+19 places. `value.pointer?` now uses the formula that the image loader had already. Sending
+takes 3 to 10% less, and receiving a vector of 100,000 elements 70 µs instead of 96 on the
+M3 Max.

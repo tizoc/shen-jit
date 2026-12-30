@@ -28,9 +28,10 @@
 (define ptr {value --> value}
   X -> (shl (shr X 3) 3))
 
+\\ The low bit of tags 1, 3, 5 and 6 differs from the conjunction of
+\\ the other two.
 (define pointer? {value --> boolean}
-  X -> (let T (tag X)
-         (or (= T #tag.object) (= T #tag.pair) (= T #tag.proc) (= T #tag.symbol))))
+  X -> (= (bit-and (bit-xor X (bit-and (shr X 1) (shr X 2))) 1) 1))
 
 (define fix? {value --> boolean}
   X -> (= (bit-and X 3) 0))

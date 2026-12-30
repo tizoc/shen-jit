@@ -51,7 +51,8 @@
               runtime.silent sar save-word scan-large scratch second seq share shl shr size slots storage.space span stack state
               storage.address storage.base storage.contains? storage.publish storage.roots storage.state
               storage.used store sub symbols symbols.reset sys table tag tagged to tracks u8 usize value
-              value.code value.ptr value.sym variant vm.load vm.store wide words work write-field])
+              value.code value.pointer? value.ptr value.sym variant vm.load vm.store wide words work
+              write-field])
 
 \\ Lists, tables and sets of bits
 
@@ -572,7 +573,7 @@
 \\ What the walk knows by name.
 (define known-call?
   F -> (element? F [storage.base storage.address storage.used storage.publish storage.roots storage.contains?
-                    symbols.reset heap.collect heap.after runtime.raise-root runtime.silent ffi.call
+                    value.pointer? symbols.reset heap.collect heap.after runtime.raise-root runtime.silent ffi.call
                     ffi.symbol]))
 
 (define all?
@@ -801,11 +802,7 @@
   eq _ _ [A | _] [B | _] S Env -> (answer 0 S Env) where (differ? A B)
   eq [op band [var N] [lit M]] [lit C] _ _ S Env ->
     (let Low (bits M 7)
-         T (tags-of N Env)
-         Yes (bits T (tags-where 0 Low (bits C Low)))
-         No (if (> M 7) T (without-bits T Yes))
-      (append (if (= Yes 0) [] (answer 1 S (with-tags N Yes Env)))
-              (if (= No 0) [] (answer 0 S (with-tags N No Env)))))
+      (tag-paths N (tags-where 0 Low (bits C Low)) (> M 7) S Env))
   eq [var N] _ _ [C | _] S Env -> (equal-paths N C S Env) where (number? C)
   eq _ [var N] [C | _] _ S Env -> (equal-paths N C S Env) where (number? C)
   gt [var N] [lit 0] [V | _] _ S Env ->
@@ -818,6 +815,15 @@
 (define equal-paths
   N C S Env -> (append (if (= (bits (tags-of N Env) (bit (bits C 7))) 0) [] (answer 1 S (equals N C Env)))
                        (answer 0 S (exclude N C Env))))
+
+\\ A test that only the tags in Yes pass, and not always if Other.
+(define tag-paths
+  N Yes Other S Env ->
+    (let T (tags-of N Env)
+         Yes* (bits T Yes)
+         No (if Other T (without-bits T Yes*))
+      (append (if (= Yes* 0) [] (answer 1 S (with-tags N Yes* Env)))
+              (if (= No 0) [] (answer 0 S (with-tags N No Env))))))
 
 \\ The tags whose bits under Mask are Bits.
 (define tags-where
@@ -1042,6 +1048,9 @@
          N (base-variable E)
       (append (answer 1 S (if (symbol? N) Env (change-word N (/. W (fixed-word W)) Env))) (answer 0 S Env)))
     where (element? (at-index Area (value *spaces*)) [symbols objects])
+  \\ Tags 1, 3, 5 and 6.
+  value.pointer? [[var N]] _ S Env -> (tag-paths N 106 false S Env)
+  value.pointer? _ _ S Env -> (append (answer 1 S Env) (answer 0 S Env))
   heap.after _ [[V roots M T] [I | _]] S Env -> [[[(slot-after V I) roots M T] S | Env]]
   heap.collect _ _ S Env -> (append (answer 1 (collected S) (aged Env)) (answer 0 (collected S) (aged Env)))
   runtime.raise-root Args Ws S Env ->
