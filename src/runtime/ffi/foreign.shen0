@@ -5,7 +5,9 @@
 
 \\ Ordinary calls cannot reenter Shen. The per-VM scratch holds six
 \\ word arguments and eight doubles (in source order on Win64),
-\\ then zero-terminated copies of strings.
+\\ then zero-terminated copies of strings. The bridge loads them all.
+\\ What is left in a slot from an earlier call reaches a register
+\\ that this function does not read.
 \\ A byte buffer is passed directly so aliases see the same writes.
 (constant words 6)
 (constant slots 14)
@@ -23,20 +25,49 @@
   _ N N -> true
   X I N -> (and (> (objects.byte X I) 0) (clean? X (wrap+ I 1) N)))
 
+\\ Nonzero when a byte of W is 0.
+(define zeros {usize --> usize}
+  W -> (bit-and (wrap- W (usize.of-halves (hex "01010101") (hex "01010101")))
+                (bit-xor W (usize.of-halves (hex "FFFFFFFF") (hex "FFFFFFFF")))
+                (usize.of-halves (hex "80808080") (hex "80808080"))))
+
+(define words {usize --> usize --> usize --> usize --> usize}
+  _ _ 0 Found -> Found
+  To From N Found ->
+    (let W (vm.load From 0)
+      (do (vm.store To 0 W)
+          (words (wrap+ To 8) (wrap+ From 8) (wrap- N 1) (bit-or Found (zeros W))))))
+
+\\ Copy a short string by words, looking for a NUL on the way. Zeros
+\\ fill its last word, which end the copy too.
+(define short {usize --> usize --> usize --> usize}
+  To From N ->
+    (let Rest (shl (bit-and N 7) 3)
+         Last (if (= Rest 0) (usize.of 0) (vm.load From (shr N 3)))
+         Unused (usize.bits-word.t
+                  (word.shl (word.bits-usize (usize.of-halves (hex "FFFFFFFF") (hex "FFFFFFFF")))
+                            (i32.truncate-usize Rest)))
+      (do (vm.store To (shr N 3) Last)
+          (words To From (shr N 3) (zeros (bit-or Last Unused))))))
+
 (define string {(handle state) --> usize --> value --> boolean}
   VM I X ->
     (let N (data.size X)
          Start (storage.used VM #space.convert)
          End (wrap+ Start (shr N 3) 1)
-      (if (or (> End (storage.maximum #space.convert)) (not (storage.ensure VM #space.convert End)))
+      (if (and (> End (storage.capacity VM #space.convert))
+               (not (storage.ensure VM #space.convert End)))
           (oom VM)
           (let P (storage.address VM #space.convert Start)
-               _ (vm.store P (shr N 3) 0)
-               _ (io.copy VM P (pointer.base X) N)
-            \\ C reads the copy up to its first NUL, which must be the one after it.
-            (if (= (ffi.call (io.service VM #io.stdio.strlen) P 0 0 0 0 0) N)
+               From (heap.after (value.ptr X) 1)
+               \\ C reads the copy up to its first NUL, which must be the one after it.
+               Clean (if (< N 64) (= (short P From N) 0)
+                         (do (vm.store P (shr N 3) 0)
+                             (io.copy VM P From N)
+                             (= (ffi.call (io.service VM #io.stdio.strlen) P 0 0 0 0 0) N)))
+            (if Clean
                 (do (storage.publish VM #space.convert End)
-                    (put VM I Start))
+                    (put VM I P))
                 (reject VM X (bytes " has a NUL in it")))))))
 
 (define word {(handle state) --> usize --> usize --> value --> boolean}
@@ -64,28 +95,42 @@
                           (reject VM X (bytes " is not a byte buffer")))
       _ -> (do (runtime.error VM (bytes "foreign: a description with a type it should not have")) false)))
 
+\\ The slot of argument I, W words after the first. Win64 numbers
+\\ words and doubles together.
+(define slot {usize --> usize --> usize}
+  I W -> (if (= (usize.of #outgoing.windows) 1) I W))
+
+(define type-at {value --> usize --> usize}
+  D I -> (shr (vm.load D (wrap+ #foreign.desc.types I)) 2))
+
 \\ Argument conversion can collect only on failure. The caller has
 \\ published the full argument window before entering the foreign stub.
-(define args {usize --> value --> usize --> usize --> usize --> usize --> boolean}
-  _ _ N N _ _ -> true
-  VM D I N Words Doubles ->
-    (let T (shr (vm.load D (wrap+ #foreign.desc.types I)) 2)
+\\ Doubles counts the doubles before argument I, and the rest are words.
+(define args {usize --> value --> usize --> usize --> usize --> boolean}
+  _ _ N N _ -> true
+  VM D I N Doubles ->
+    (let T (type-at D I)
          X (vm.load (state.raw-fp (state.make VM)) (wrap+ I 2))
-      (if (= T #ctype.double)
-          (if (numbers.number? X)
-              (let _ (put (state.make VM) (if (= (usize.of #outgoing.windows) 1) I (wrap+ #words Doubles))
-                          (usize.bits-float (numbers.value X)))
-                (args VM D (wrap+ I 1) N Words (wrap+ Doubles 1)))
-              (reject (state.make VM) X (bytes " is not a number")))
-          \\ A later string may move the conversion buffer. Resolve
-          \\ string offsets only after all argument copies are complete.
-          (let Slot (if (= (usize.of #outgoing.windows) 1) I Words)
-               V (state.make VM)
-            (and (word V Slot T X)
-                 (args VM D (wrap+ I 1) N (wrap+ Words 1) Doubles)
-                 (or (not (= T #ctype.string))
-                     (let Base (storage.base V #space.convert)
-                       (put V Slot (heap.after Base (vm.load Base Slot))))))))))
+      (cases (not (= T #ctype.double))
+               (and (word (state.make VM) (slot I (wrap- I Doubles)) T X)
+                    (args VM D (wrap+ I 1) N Doubles))
+             (numbers.number? X)
+               (let _ (put (state.make VM) (slot I (wrap+ #words Doubles))
+                           (usize.bits-float (numbers.value X)))
+                 (args VM D (wrap+ I 1) N (wrap+ Doubles 1)))
+             true (reject (state.make VM) X (bytes " is not a number")))))
+
+(define all {(handle state) --> value --> usize --> boolean}
+  VM D N -> (do (storage.publish VM #space.convert #slots)
+                (args (state.base VM) D 0 N 0)))
+
+\\ A string can move the conversion buffer after an earlier one was
+\\ copied there. Convert again then, now that everything fits.
+(define convert {(handle state) --> value --> usize --> boolean}
+  VM D N ->
+    (let Base (storage.base VM #space.convert)
+      (and (all VM D N)
+           (or (= Base (storage.base VM #space.convert)) (all VM D N)))))
 
 (define overflow {(handle state) --> usize --> usize}
   VM Bits ->
@@ -107,7 +152,7 @@
   VM D T Bits ->
     (jump-table T
       #ctype.void -> #vm.nil
-      #ctype.int32 -> (binary.load-field VM #prim.s32 (bit-and Bits 4294967295))
+      #ctype.int32 -> (shl (wrap- (bit-xor (bit-and Bits 4294967295) 2147483648) 2147483648) 2)
       #ctype.uint32 -> (shl (bit-and Bits 4294967295) 2)
       #ctype.bool -> (primitives.bool (> (bit-and Bits 255) 0))
       #ctype.double -> (numbers.box VM (float.bits-usize Bits))
@@ -121,16 +166,15 @@
     (let D (foreign.desc.make (foreign.descriptor F))
          T (shr (foreign.desc.result D) 2)
          Fixed (shr (foreign.desc.flags D) 3)
-      (if (storage.ensure VM #space.convert #slots)
-          (do (storage.fill (storage.base VM #space.convert) 0 #slots 0)
-              (storage.publish VM #space.convert #slots)
-              (if (args (state.base VM) (foreign.desc.base D) 0 N 0 0)
-                  (let Bits (outgoing.call VM Address (storage.base VM #space.convert) (= T #ctype.double) Fixed)
-                       _ (when (= (usize.of #outgoing.windows) 1)
-                           (state.win-error-> VM (ffi.call (state.win-get VM) 0 0 0 0 0 0)))
-                       _ (state.errno-> VM (foreign.errno VM))
-                    (result VM D T Bits))
-                  #vm.cleared))
+      (if (or (<= #slots (storage.capacity VM #space.convert))
+              (storage.ensure VM #space.convert #slots))
+          (if (convert VM (foreign.desc.base D) N)
+              (let Bits (outgoing.call VM Address (storage.base VM #space.convert) (= T #ctype.double) Fixed)
+                   _ (when (= (usize.of #outgoing.windows) 1)
+                       (state.win-error-> VM (ffi.call (state.win-get VM) 0 0 0 0 0 0)))
+                   _ (state.errno-> VM (foreign.errno VM))
+                (result VM D T Bits))
+              #vm.cleared)
           (runtime.error VM (bytes "out of memory")))))
 
 (namespace paths
@@ -737,5 +781,6 @@
 
 (define call {(handle state) --> usize --> usize --> boolean --> usize --> usize}
   VM Address Args Double Fixed ->
-    (ffi.call (state.outgoing VM) Args Address (if Double 1 0)
-              (heap.after Args Fixed) 0 0))
+    (let Kind (if Double (usize.of 1) (usize.of 0))
+         Variadic (heap.after Args Fixed)
+      (ffi.call (state.outgoing VM) Args Address Kind Variadic 0 0)))

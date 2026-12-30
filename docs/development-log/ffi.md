@@ -440,3 +440,54 @@ it is refused.
 the last word, whose padding `=` compares. 256 bytes take 22.6 ns instead of 27.8 on the M3
 Max and 27.3 instead of 32.0 on the Ryzen VM, and 64 KB 815 instead of 1,176 and 2,007
 instead of 2,912.
+
+## Where the time of a C call goes (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+A call of `abs` through `define-foreign` took 17.4 ns on the M3 Max and 26.5 on the
+Ryzen, against 7.7 and 16.2 with the C runtime of 0.21. The question was whether the
+Shen/0 runtime did more work or did the same work with more instructions. Both paths
+were read from the compiled call to its result and traced one instruction at a time.
+It was some of each.
+
+**Work that C did not do**, now gone:
+
+- C kept the strings of a call in a fixed area on its stack, and long ones in blocks of
+  their own, so an address was final once written. Here they share one buffer, which can move
+  when a later one makes it grow, so a string first got its offset and another pass made
+  that an address. Now the address is written at once, and the arguments are
+  converted a second time in the rare call where the buffer moved.
+- A string was copied through the bridge by `memcpy` and checked by `strlen`, whatever its
+  length. The C compiler calls these directly, but here each costs a trip through
+  the bridge. Under 64 bytes, a string is now copied by words, with a test for a zero
+  byte in each.
+- An `int32` result went through the general reader of fields in a buffer.
+- The 112 bytes for the arguments were cleared at each call. C cleared them too.
+  They need not be: a slot that this call does not fill reaches a register that the
+  callee does not read.
+- The buffer's capacity was tested by a call. Now only a buffer that is too small makes one.
+
+| ns a call | 0.21 | before | after |
+| --- | --- | --- | --- |
+| `abs` | 7.7, 16.3 | 16.5, 25.3 | 10.6, 16.6 |
+| a string of 0 | 10.6, 19.8 | 27.1, 40.4 | 14.6, 22.8 |
+| a string of 7 | 12.9, 20.5 | 30.2, 39.5 | 14.6, 23.0 |
+| a string of 16 | 11.7, 20.3 | 29.4, 40.8 | 17.0, 24.7 |
+| a string of 1,024 | 65.6, 44.2 | 72.1, 58.4 | 60.6, 44.0 |
+
+Each cell has the M3 Max first and the Ryzen second.
+
+**What is left is code, not work.** `abs` now takes 304 instructions against 185. Loads,
+stores and tests are 48 against 54, as C also has a stack protector. The difference is
+44 moves between registers, 41 in the bridge that loads every argument register, where C
+made a direct call, 24 for constants and addresses, 8 that save or restore registers
+and 8 branches. The Ryzen runs most of them in parallel with the rest and is level
+with 0.21. The M3 Max needs 2.7 ns more.
+
+Tried and left out: calling a function that takes and returns only words without the bridge that
+loads every register. It saves 20 instructions and 0.3 ns on the M3 Max, costs
+0.6 ns on the Ryzen, and is a second way to make a call. The bridge is not where
+the time goes.
+
+"call C with a string of 65,536" takes 1.9 µs on the Ryzen, but in some runs 16. That is
+glibc's `memcpy`, for about 0.6% of the distances between source and destination, and
+0.21 has it too.

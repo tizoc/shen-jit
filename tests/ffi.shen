@@ -92,6 +92,7 @@
 (define-foreign negate-bool t "negate_bool" (bool) --> int32)
 (define-foreign length-of t "length" (string) --> int64)
 (define-foreign rest t "rest" (string) --> string)
+(define-foreign pick t "pick" (string double string) --> string)
 (define-foreign is-null t "is_null" (pointer) --> int32)
 
 (ffi-test.check "int32" -2 (freeze (add32 -7 5)))
@@ -123,29 +124,43 @@
 (ffi-test.check "a NUL in a string" "foreign:"
                 (freeze (ffi-test.prefix 8 (hd (tl (ffi-test.result (freeze (length-of (cn "a" (n->string 0))))))))))
 
-\\ Every length up to 40 with no NUL, and with one at each place.
+\\ Every length up to 72 with no NUL, and with one at each place. From 64 on C copies and scans.
 (define ffi-test.lengths
-  41 -> []
+  73 -> []
   N -> [(length-of (ffi-test.repeat N "x")) | (ffi-test.lengths (+ N 1))])
 
 (define ffi-test.with-nul
   I N -> (@s (ffi-test.repeat I "x") (n->string 0) (ffi-test.repeat (- N (+ I 1)) "x")))
 
 (define ffi-test.refused
-  41 _ -> 0
+  73 _ -> 0
   N N -> (ffi-test.refused (+ N 1) 0)
   N I -> (+ (if (= error (hd (ffi-test.result (freeze [passed (length-of (ffi-test.with-nul I N))])))) 1 0)
             (ffi-test.refused N (+ I 1))))
 
 (define ffi-test.up-to
-  41 -> []
+  73 -> []
   N -> [N | (ffi-test.up-to (+ N 1))])
 
 (ffi-test.check "strings of every length" (ffi-test.up-to 0) (freeze (ffi-test.lengths 0)))
-(ffi-test.check "a NUL at every place of each" 820 (freeze (ffi-test.refused 1 0)))
+(ffi-test.check "a NUL at every place of each" 2628 (freeze (ffi-test.refused 1 0)))
 (ffi-test.check "and then one without" 5 (freeze (length-of "after")))
 (ffi-test.check "a result pointing into a string" "ello" (freeze (rest "hello")))
 (ffi-test.check "and into a long one" 4999 (freeze (length-of (rest (ffi-test.repeat 500 "0123456789")))))
+
+\\ The second string outgrows the memory that the first was copied to, each time.
+(define ffi-test.doubled
+  S 0 -> S
+  S N -> (ffi-test.doubled (cn S S) (- N 1)))
+
+(define ffi-test.picked
+  17 -> []
+  N -> (let A (cn "first " (str N))
+            B (ffi-test.doubled "sixteen letters." N)
+         [(and (= A (pick A 1 B)) (= B (pick A 0 B))) | (ffi-test.picked (+ N 1))]))
+
+(ffi-test.check "a string before one that makes room" [true true true true true true true true]
+                (freeze (ffi-test.picked 9)))
 
 \\ ---------------------------------------------------------------------------
 \\ Byte buffers.

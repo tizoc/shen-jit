@@ -51,7 +51,8 @@ All notable changes to this project are documented in this file. The format is b
   different times and lie apart in memory.
 - Isolates that call C functions no longer wait for each other at each call. Four at once took up to twenty times as
   long for a call.
-- Passing a string of 1 KB or more to C takes a fifth of the time or less, and a shorter one up to 15% less.
+- Calling a C function takes less than half the time, also with short strings. With a string of 1 KB or more it takes
+  a fifth of the time or less.
 - `channel.wait-any` with a time of 0 takes 15 to 45% less time, as it no longer reads the clock.
 - Reading or setting a global takes a third to a half less time in code that was compiled before the global was
   first set.
@@ -69,8 +70,8 @@ All notable changes to this project are documented in this file. The format is b
   write to it.
 - Typed loops on x86-64 take up to a third less time, among them loops of floats over an array.
 - Typed loops over a list of floats take a quarter less time on x86-64.
-- Calling a C function takes a quarter to a third less time, and `write-byte`, catching an error from a primitive,
-  polling channels, receiving messages, new byte buffers, `gensym` and `dict-remove` up to a quarter less.
+- `write-byte`, catching an error from a primitive, polling channels, receiving messages, new byte buffers, `gensym`
+  and `dict-remove` take up to a quarter less time.
 - Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
   with static data or calls to C. Their addresses in its symbol table were wrong.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set

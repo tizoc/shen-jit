@@ -79,6 +79,7 @@ int32_t negate_bool(bool b) { return !b; }
 int64_t length(const char *s) { return (int64_t)strlen(s); }
 /* The result points into the argument, whose memory lasts only for the call. */
 const char *rest(const char *s) { return s + 1; }
+const char *pick(const char *a, double x, const char *b) { return x > 0 ? a : b; }
 int32_t is_null(const void *p) { return p == NULL; }
 void *pointer_id(void *p) { return p; }
 
