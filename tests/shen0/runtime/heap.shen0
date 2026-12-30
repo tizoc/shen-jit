@@ -179,9 +179,10 @@
 
 \\ Whether a dead block of N words serves an object of M. The block is
 \\ still mapped meanwhile, so a new one lies elsewhere. Count all of
-\\ it while it is in use, and release it if nothing asked for it.
-(define test.serves {usize --> usize --> usize --> boolean --> boolean}
-  VM N M Expected ->
+\\ it until a collection, which leaves the object Kept words, and
+\\ release it if nothing asked for it.
+(define test.serves {usize --> usize --> usize --> usize --> boolean --> boolean}
+  VM N M Kept Expected ->
     (let S (storage.state.make VM)
          _ (heap.collect S 0)
          _ (heap.evict S)
@@ -192,27 +193,36 @@
          Words (if Expected N M)
          Used (storage.state.large-words S)
          Left (storage.state.spare-words S)
+         _ (vm.store B (wrap- M 1) N)
          _ (vm.store VM #storage.state.chars (bit-or B #value.tag.object))
          _ (heap.collect S 0)
          _ (vm.store VM #storage.state.chars #value.vm.nil)
       (and (= Dead N) (= (= A B) Expected) (= Used Words)
            (= Left (if Expected (usize.of 0) N))
-           (= (storage.state.large-words S) Words)
-           (= (storage.state.large-raw S) Words)
+           (= (storage.state.large-words S) (if Expected Kept M))
+           (= (storage.state.large-raw S) (if Expected Kept M))
+           (= (vm.load B (wrap- M 1)) N)
            (heap.contains? S B)
            (or Expected (not (heap.contains? S A))))))
 
-\\ Guard pages need a block that ends with its object.
+\\ Guard pages need a block that ends with its object. Of the others one
+\\ up to twice the size serves. An object that stays keeps up to a quarter
+\\ more than it needs, and else the 64 KB pages it touches.
 (define test.fit {usize --> boolean}
   VM ->
     (let Least (usize.of #heap.large)
          More (wrap+ Least (shr Least 2))
+         Twice (shl Least 1)
+         Pages (wrap- (wrap+ Least 8192) #heap.block.payload)
+         Fits (if-guarded false true)
          _ (vm.store VM #storage.state.chars #value.vm.nil)
          _ (vm.store VM #storage.state.messages #value.vm.nil)
-      (and (test.serves VM #heap.large #heap.large true)
-           (test.serves VM More #heap.large (if-guarded false true))
-           (test.serves VM (wrap+ More 1) #heap.large false)
-           (test.serves VM #heap.large (wrap+ #heap.large 1) false))))
+      (and (test.serves VM Least Least Least true)
+           (test.serves VM More Least More Fits)
+           (test.serves VM (wrap+ More 1) Least Pages Fits)
+           (test.serves VM Twice Least Pages Fits)
+           (test.serves VM (wrap+ Twice 1) Least Least false)
+           (test.serves VM Least (wrap+ Least 1) Least false))))
 
 (define test.guard {usize --> boolean}
   VM ->

@@ -1009,6 +1009,10 @@ has them."
 (value t.reuses (defun t.reuses (I N) (if (> I N) true (if (= (t.reused (* 8 I)) 0) (t.reuses (+ I 1) N) I))))
 (value true (t.reuses 0 70))
 (value true (t.reuses 250 258))
+"One that takes a dead block of twice its size is zero too, and keeps its bytes when the rest of the block goes."
+(value t.smaller (defun t.smaller (N M) (do (t.ones (shen-jit.bytes N) 0) (do (shen-jit.collect) (let B (shen-jit.bytes M) (let Z (t.total B 0 0) (do (t.ones B 0) (do (shen-jit.collect) (do (shen-jit.collect) (cons Z (cons (t.total B 0 0) ())))))))))))
+(value (0 76500000) (t.smaller 600000 300000))
+(value (0 76500000) (t.smaller 370000 300000))
 "Indices, at the ends of each width."
 (value 0 (t.u8 (shen-jit.bytes 1) 0))
 (error "bytes: " (t.u8 (shen-jit.bytes 1) 1))

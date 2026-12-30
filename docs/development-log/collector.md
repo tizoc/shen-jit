@@ -2673,4 +2673,55 @@ The peak of memory over these is the same: 117 MB, and 120 on the Ryzen, where C
 On the M3 Max, blocks up to an eighth larger gave 27 µs for 300 to 2,800 KB, a quarter 17 and a half 16.
 Only the row of up to 34 MB gains from more: 646 with a half and 543 with twice the size. There few objects
 fit between two collections, so few dead blocks are at hand. It is left at that, since a block may stay
-in use for long and holds the difference.
+in use for long and holds the difference. [Later](#dead-blocks-up-to-twice-as-large-2026-12-30-apple-m3-max-and-ryzen-5-5600x)
+such a block gives it back.
+
+## Dead blocks up to twice as large (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+Making and writing buffers of 2 to 34 MB whose sizes differ still took 1.5 times what it took in 0.21 on the M3 Max
+and 1.9 times on the Ryzen. There were two causes. A new block was cleared though the system had just zeroed it,
+which also touches all its pages. And few objects of that size fit between two collections, so few dead
+blocks are at hand and most are too large or too small.
+
+- **A new block is not cleared.** Its first word tells: it is 0, and a block that held an object has a header there.
+- **An object takes a dead block up to twice as large**, where it was a quarter larger.
+- **A survivor gives back the rest.** When a collection keeps an object whose block is more than a quarter larger than it,
+  the pages after the object are unmapped. So nothing holds more for long than before. Windows frees a mapping only as a
+  whole, so there the library's `munmap` now decommits them. Messages in blocks of the C library keep theirs.
+
+Each case runs in a process of its own with a limit of 1 GB. Sizes follow a fixed sequence. The best time of ten
+runs in two processes, µs for each buffer, and the largest peak of resident memory:
+
+| 2 to 34 MB | M3 Max: 0.21 | before | now | Ryzen: 0.21 | before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| Made only | 690, 395 MB | 1,086, 113 MB | 127, 39 MB | 2,419, 139 MB | 5,605, 115 MB | 1,125, 39 MB |
+| Made and written | 983, 376 MB | 1,510, 113 MB | 571, 114 MB | 3,769, 141 MB | 7,103, 114 MB | 2,694, 83 MB |
+| The same, the last four alive | 1,240, 738 MB | 1,011, 423 MB | 855, 388 MB | 3,032, 533 MB | 5,096, 432 MB | 3,283, 363 MB |
+| The same, every eighth kept | 1,157, 550 MB | 1,013, 316 MB | 624, 281 MB | 3,073, 369 MB | 4,940, 313 MB | 2,604, 190 MB |
+| One that doubles from 64 KB | 728, 173 MB | 1,339, 133 MB | 1,082, 98 MB | 6,910, 146 MB | 7,481, 134 MB | 7,254, 82 MB |
+
+| Smaller | M3 Max: 0.21 | before | now | Ryzen: 0.21 | before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| 300 to 2,800 KB, written | 72, 640 MB | 54, 53 MB | 41, 48 MB | 176, 79 MB | 234, 54 MB | 169, 47 MB |
+| The same, the last four alive | 55, 529 MB | 54, 62 MB | 45, 55 MB | 167, 85 MB | 234, 66 MB | 179, 56 MB |
+| 1 MB, then a little over half of it, kept | 29, 238 MB | 30, 239 MB | 30, 241 MB | 156, 234 MB | 156, 235 MB | 151, 257 MB |
+
+The last row is the worst for memory: every buffer that is kept can take a dead block of nearly twice its size, and
+holds it until the next collection. On Windows the other rows take 11 to 31% less time and none peaks higher. Before it
+could decommit there, the last row peaked at 348 MB instead of 236, as the whole blocks counted.
+
+What was compared, over the same cases, in another run, and the row of a half in one of five runs each:
+
+| | M3 Max: written, 2 to 34 MB | Last four alive | 1 MB and half | Ryzen: written | Last four alive | 1 MB and half |
+| --- | --- | --- | --- | --- | --- | --- |
+| Only not clearing | 1,346 | 948 | 239 MB | 5,440 | 4,094 | 236 MB |
+| And half as large again | 940 | 831 | 239 MB | 3,850 | 3,492 | 234 MB |
+| Twice, never given back | 575 | 610 | 329 MB | 2,689 | 3,001 | 359 MB |
+| Twice, all given back | 574 | 869 | 241 MB | 2,694 | 3,662 | 255 MB |
+| Twice, given back above a quarter | 583 | 772 | 241 MB | 2,695 | 3,292 | 255 MB |
+
+Never giving it back takes half as much memory again where such buffers are kept. Giving back all of it
+costs more than keeping up to a quarter, since the next object then finds smaller blocks.
+
+What is still slower than in 0.21 is the buffer that doubles, 1.5 times on the M3 Max and 5% on the Ryzen, and
+there also the cases with four alive, by 7 to 8%. All of them peak at a tenth to seven tenths of its memory.

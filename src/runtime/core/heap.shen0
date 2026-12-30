@@ -154,7 +154,6 @@
   VM P ->
     (let N (storage.used VM #space.large)
       (do (block.state-> P #large.used)
-          (block.link-> P 0)
           (insert (storage.base VM #space.large) (block.base P) N)
           (storage.publish VM #space.large (wrap+ N 1)))))
 
@@ -567,9 +566,21 @@
                   (do (ffi.call (state.native-sweep VM) Body (state.base VM) 0 0 0 0) 0))
               (natives VM (wrap+ I 2) (if Live (wrap+ Kept 2) Kept))))))
 
+\\ An object that lives on gives back the pages it leaves unused, if they
+\\ are more than a quarter of it. The C library's blocks cannot shrink.
+(define trim {(handle block) --> i32}
+  P ->
+    (let N (value.words (block.payload P))
+         Keep (storage.pages (wrap+ N #block.payload))
+         Bytes (shl (wrap+ (block.size P) #block.payload) 3)
+      (if (and (> (wrap- (block.size P) N) (shr N 2)) (= (block.service P) 0)
+               (= (vm.free-pages (wrap+ (block.base P) Keep) (wrap- Bytes Keep)) 0))
+          (block.size-> P (wrap- (shr Keep 3) #block.payload)) 0)))
+
 (define keep-block {(handle state) --> (handle block) --> i32}
   VM P ->
-    (let N (block.size P)
+    (let _ (trim P)
+         N (block.size P)
       (do (block.state-> P #large.used)
           (state.large-words-> VM (wrap+ (state.large-words VM) N))
           (if (= (value.type (block.payload P)) #type.vector) 0
@@ -589,7 +600,7 @@
                   (do (vm.store Base Kept (block.base P))
                       (cases (= Mode 1) 0
                              (= State #large.marked)
-                               (do (block.link-> P 0) (keep-block VM P))
+                               (keep-block VM P)
                              true (do (block.state-> P #large.free)
                                       (state.spare-words-> VM
                                         (wrap+ (state.spare-words VM) (block.size P)))))))
@@ -816,16 +827,15 @@
                 (do (state.hp-> VM (after HP N)) HP)
                 0)))))
 
-\\ A dead block up to a quarter larger than N words serves as well.
-\\ Its pages are there, and mapping new ones takes longer than clearing.
+\\ A dead block up to twice as large as N words serves as well. Its
+\\ pages are there, and mapping new ones takes longer than clearing.
 (define spare {(handle state) --> usize --> usize --> value}
   VM I N ->
     (if (= I (storage.used VM #space.large)) 0
         (let P (block.make (vm.load (storage.base VM #space.large) I))
           (if (and (= (block.state P) #large.free)
-                   (<= (wrap- (block.size P) N) (if-guarded (usize.of 0) (shr N 2))))
+                   (<= (wrap- (block.size P) N) (if-guarded (usize.of 0) N)))
               (do (block.state-> P #large.used)
-                  (block.link-> P 0)
                   (state.spare-words-> VM (wrap- (state.spare-words VM) (block.size P)))
                   (block.base P))
               (spare VM (wrap+ I 1) N)))))

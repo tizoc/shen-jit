@@ -83,7 +83,7 @@ All notable changes to this project are documented in this file. The format is b
 - `write-byte`, catching an error from a primitive, polling channels, receiving messages, hashing a few bytes,
   `bytes->string`, new byte buffers and `dict-remove` take up to a third less time.
 - Making strings and byte buffers of 256 KB or more whose sizes differ takes a quarter to a half of the time, as does
-  appending to such a string.
+  appending to such a string. New byte buffers of that size take little memory until they are written.
 - Making a name with `gensym` or `intern` takes a quarter less time, and a third less in an isolate. Four isolates
   that make names at once take up to two fifths less again.
 - `shen-jit.xxh64` of keys of 64 bytes or more takes a third to a half less time on ARM64, and one short key

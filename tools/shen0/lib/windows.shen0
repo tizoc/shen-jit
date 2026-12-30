@@ -15,8 +15,11 @@
   P N 3 -> (if (= (sys.win-virtualalloc P N 4096 4) 0) -12 0)
   _ _ _ -> -22)
 
+\\ A mapping goes as a whole. From within one, its pages go, and
+\\ their addresses stay reserved until the mapping does.
 (define sys.munmap {usize --> usize --> i64}
-  P _ -> (if (= (sys.win-virtualfree P 0 32768) 0) -22 0))
+  P N -> (if (and (= (sys.win-virtualfree P 0 32768) 0)
+                  (= (sys.win-virtualfree P N 16384) 0)) -22 0))
 
 (define sys.wide {usize --> usize --> usize --> usize}
   P Into Units ->

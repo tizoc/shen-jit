@@ -168,8 +168,9 @@
   _ -> (let Here (stack-bytes 8) (sys.address (read-only Here))))
 
 \\ Unsafe page ownership for heaps which outlive their creating callback.
-\\ Addresses and sizes are byte counts, page aligned. Release exactly
-\\ the original range after the last reader and writer have stopped.
+\\ Addresses and sizes are byte counts, page aligned. Release the
+\\ original range, after giving back any pages at its end, once
+\\ the last reader and writer have stopped.
 (define vm.reserve-pages {usize --> usize}
   N -> (let R (sys.region-map N) (if (< R 0) 0 (usize.bits-i64 R))))
 

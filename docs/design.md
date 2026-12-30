@@ -903,7 +903,11 @@ The [heap limit](cli.md#environment-variables) still counts every live word in f
 - **Large objects** of 32K words or more live in separate blocks and are copied only into an image.
   Collections mark them and scan vectors in place. Strings and byte buffers contain no pointers.
   The sweep counts live blocks by kind as it sets dead blocks aside for reuse. An object takes a dead block of its size or
-  up to a quarter larger, all of which then counts towards the limit. The next collection frees those left unused.
+  up to twice as large, all of which then counts towards the limit. If the object survives a collection, that gives back
+  the pages it leaves unused, if they are more than a quarter of its size. Only a block that the runtime mapped can do so.
+  One from the C library's allocator, as a large string or byte buffer in a message is, keeps its full size and counts
+  in full until it is freed. The next collection frees the dead
+  blocks left unused. The system zeroes a new block, so only one that is used again is cleared.
 - **Weak symbols.** A collection drops unpublished symbols that nothing needs. Free symbol slots
   link to each other by cell number. Reusing a slot also reuses its cleared function and arity.
   A free suffix leaves both ranges together, so images omit it. A global number keeps its symbol

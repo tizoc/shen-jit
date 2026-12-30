@@ -242,7 +242,8 @@ reservation, call `(vm.commit-pages Address Bytes)` before touching
 each page. The owner must keep the original byte length, keep commit
 ranges page aligned and inside the mapping, and call
 `(vm.free-pages Address Bytes)` once all readers and writers have
-finished. These operations cannot validate ownership.
+finished. It may give back 64 KB pages at the end first, and then keeps
+the length that is left. These operations cannot validate ownership.
 
 `(vm.stack-position 0)` returns a numeric estimate of the native stack
 position for recursion guards on downward-growing stacks. The temporary

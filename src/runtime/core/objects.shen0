@@ -144,14 +144,16 @@
 (define new {(handle state) --> usize --> usize --> value}
   VM T N -> (if (= T #type.string) (fresh VM T N) (zeroed VM T N)))
 
+\\ A new mapping is zero already. A block that held an object has its header.
 (define zeroed {(handle state) --> usize --> usize --> value}
   VM T N ->
     (let Words (value.extent T N)
          A (if (< (wrap- Words 2) 1024) (heap.alloc VM Words) (large VM N Words))
       (if (= A 0) (oom VM)
-          (do (vm.store A 0 (value.header T N))
-              (clear VM A Words)
-              (bit-or A #tag.object)))))
+          (let Fresh (and (>= Words #heap.large) (= (vm.load A 0) 0))
+            (do (vm.store A 0 (value.header T N))
+                (unless Fresh (clear VM A Words))
+                (bit-or A #tag.object))))))
 
 \\ Room for an object above 8 KB. The header has 56 bits for its size.
 (define large {(handle state) --> usize --> usize --> usize}
