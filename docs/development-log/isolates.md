@@ -1254,3 +1254,27 @@ and doubled the time to compile it.
 fields and the size of each object with three calls, and a fourth went through the fields.
 Most objects are pairs, which need none of this. Receiving 1,000 numbers takes 2.3 µs instead of
 6.5 on the M3 Max and 3.2 instead of 6.8 on the Ryzen.
+
+**The planner looks at an object once.** It compared the type of each object with five types in
+turn, each time from its header, after two tests for channel endpoints that only a
+vector can pass. Now it chooses by the type, as C did. It also called a function for
+each field of a vector to find that a number needs nothing. Sending and receiving a vector of
+100,000 integers takes 254 µs instead of 344 on the M3 Max and 299 instead of 434 on
+the Ryzen. Sending a string takes 3 to 10% less.
+
+All of it, with the state before pairs were copied directly as "before". Send and receive, in µs:
+
+| | M3 Max: 0.21 | before | now | Ryzen: 0.21 | before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| `[1 2 3]` | 0.059, 0.056 | 0.163, 0.093 | 0.080, 0.059 | 0.088, 0.048 | 0.232, 0.115 | 0.116, 0.072 |
+| 1,000 numbers | 10.8, 4.6 | 37.3, 9.8 | 10.6, 2.3 | 17.5, 4.2 | 48.7, 10.7 | 16.5, 3.3 |
+| 100 rows of 1,000 | 1,500, 910 | 3,729, 939 | 1,183, 194 | 3,237, 543 | 5,463, 1,064 | 2,453, 332 |
+| 20,000 records | 3,067, 637 | 6,280, 1,231 | 3,261, 562 | 7,435, 703 | 8,834, 1,537 | 5,041, 779 |
+| 10,000 vectors of 10 | 709, 302 | 1,956, 376 | 1,208, 253 | 1,021, 434 | 2,573, 495 | 1,655, 337 |
+| a vector of 100,000 | 170, 129 | 624, 149 | 412, 96 | 240, 262 | 884, 199 | 622, 117 |
+
+What is left is the second lookup, which small vectors with references to strings feel most,
+and a fixed cost for the smallest messages: sending and receiving `[1 2 3]` takes 130 ns
+against 110 and 182 against 145. From 30 numbers on it is faster than 0.21. A
+first table of 16 entries in place of 64 gains 3 to 5% for three items and loses 10 to 25%
+for 10 to 30.

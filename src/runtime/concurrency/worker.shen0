@@ -357,28 +357,30 @@
 
 (define record {(ref sharing) --> usize --> value --> usize --> boolean}
   S Slot X I ->
-    (let VM (sharing.vm S)
-         Given (isolates.valid? X (isolates.tag VM #group.given))
-      (cases (isolates.valid? X (isolates.tag VM #group.receiver))
-               (do (fail S #share-error.receiver X) false)
-             (and Given (= 0 (sharing.spawn S)))
-               (do (fail S #share-error.given X) false)
-             (not (or (primitives.is? X #type.string) (primitives.is? X #type.float)
-                      (primitives.is? X #type.vector) (primitives.is? X #type.bytes)
-                      (primitives.is? X #type.exception)))
-               (do (fail S #share-error.other X) false)
-             true
-               (let H (vm.load (value.ptr X) 0) Words (value.words H)
-                 (do (remember S Slot X I Words)
-                     (when (and (>= Words #heap.large) (heap.raw-large? H))
-                       (sharing.large-> S (wrap+ (sharing.large S) Words)))
-                     (when Given (sharing.given-> S (wrap+ (sharing.given S) 1)))
-                     true)))))
+    (let H (vm.load (value.ptr X) 0) Words (value.words H)
+      (jump-table (value.type H)
+        T -> (do (remember S Slot X I Words)
+                 (when (and (>= Words #heap.large) (heap.raw-large? H))
+                   (sharing.large-> S (wrap+ (sharing.large S) Words)))
+                 true)
+          where (one-of T #type.string #type.float #type.bytes #type.exception)
+        #type.vector ->
+          (let VM (sharing.vm S)
+               Given (isolates.valid? X (isolates.tag VM #group.given))
+            (cases (isolates.valid? X (isolates.tag VM #group.receiver))
+                     (do (fail S #share-error.receiver X) false)
+                   (and Given (= 0 (sharing.spawn S)))
+                     (do (fail S #share-error.given X) false)
+                   true (do (remember S Slot X I Words)
+                            (when Given (sharing.given-> S (wrap+ (sharing.given S) 1)))
+                            true)))
+        _ -> (do (fail S #share-error.other X) false))))
 
 (define fields {(ref sharing) --> value --> usize --> usize --> boolean}
   _ _ _ 0 -> true
-  S P I N -> (and (discover S (vm.load P I))
-                  (fields S P (wrap+ I 1) (wrap- N 1))))
+  S P I N -> (let X (vm.load P I)
+               (and (or (not (value.pointer? X)) (discover S X))
+                    (fields S P (wrap+ I 1) (wrap- N 1)))))
 
 (define scan {(ref sharing) --> usize --> boolean}
   S I ->
