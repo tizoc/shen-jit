@@ -13,7 +13,7 @@
   spawn channel sender send receive receive-any close give monitor kill self wait-any check-kill
   share since start)
 (layout group words
-  builder first seed spawned running active joining reader channels capacity count free-channel
+  first seed spawned running active reader channels capacity count free-channel
   isolate receiver sender given end down normal killed ended constants)
 (layout actor words
   next builder vm index generation ready entry argument serial link reading killed pending ended
@@ -104,12 +104,11 @@
                P (find (actor.next (actor.make P)) I G)))
 
 (define lookup-actor {(handle state) --> usize --> usize --> usize}
-  VM I G -> (find (group.first (group.make (group-of VM))) I (bit-and G 4294967295)))
+  VM I G -> (find (group.first (group.make (group-of VM))) I G))
 
 (define cancel {(handle state) --> (handle actor) --> usize}
-  VM P -> (if (and (> (actor.base P) 0) (> (actor.index P) 0) (= (actor.ended P) 0))
-              (do (actor.killed-> P 1) (actor.pending-> P 1) (signal VM P) (usize.of 1))
-              0))
+  VM P -> (when (and (> (actor.base P) 0) (> (actor.index P) 0) (= (actor.ended P) 0))
+            (do (actor.killed-> P 1) (actor.pending-> P 1) (signal VM P))))
 
 (define since {usize --> usize --> usize --> usize}
   _ 0 _ -> 0
@@ -239,7 +238,6 @@
            (if (and (> (group.base G) 0) (> (actor.base P) 0) (names VM G))
                (let Seed (bit-and (bit-xor (group.base G) (now VM)) 4294967295)
                  (do (state.globals-end-> VM (storage.used VM #space.globals))
-                     (group.builder-> G (state.base VM))
                      (group.seed-> G Seed)
                      (group.first-> G (actor.base P))
                      (actor.builder-> P (state.base VM))
@@ -606,21 +604,18 @@
                _ (unlock VM (identify H (group.isolate (group.make G))
                                         (actor.index (actor.make P)) (actor.generation (actor.make P))))
                Thread (threads.create VM (ffi.callback (fn worker.run-main)) P)
-            (if (= Thread 0) (unstart VM (actor.make P) (group.make G) F R)
+            (if (= Thread 0) (unstart VM (actor.make P) F R)
                 (do (actor.thread-> (actor.make P) Thread) R))))))
 
-(define unstart {(handle state) --> (handle actor) --> (handle group) --> (handle fragments.message) --> value --> value}
-  VM P G F R ->
+\\ Take back the receivers and the monitor first, as an isolate that ends
+\\ closes its own channels and tells its monitors.
+(define unstart {(handle state) --> (handle actor) --> (handle fragments.message) --> value --> value}
+  VM P F R ->
     (do (lock VM)
         (fragments.move VM F (self VM))
         (when (= (value.tag R) #value.tag.pair) (channels.unwatch VM (vm.load (value.ptr R) 1)))
-        (actor.argument-> P 0)
-        (actor.ended-> P 1)
         (actor.thread-> P 0)
-        (group.running-> G (wrap- (group.running G) 1))
-        (group.active-> G (wrap- (group.active G) 1))
-        (unlock VM 0)
-        (fragments.free VM (fragments.message.base F))
+        (worker.leave (state.make (builder VM)) P)
         (runtime.error VM (bytes "isolate.spawn: cannot start a thread"))))
 
 (define dispatch {(handle state) --> usize --> value --> value --> value}
@@ -688,8 +683,7 @@
       (cases (= (group.base G) 0) Status
              (running? VM)
                (do (io.exit VM (usize.from-u32 (u32.bits-i32 Status))) Status)
-             true (do (lock VM) (group.joining-> G 1)
-                      (join VM) (stats.roots VM)
+             true (do (lock VM) (join VM) (stats.roots VM)
                       (channels.destroy VM) (dispose VM (group.first G))
                       (free VM (group.base G)) (threads.destroy VM)
                       (state.group-> VM 0) (state.actor-> VM 0) Status))))

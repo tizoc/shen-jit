@@ -492,8 +492,7 @@
                   (if (nonzero? (ffi.call Find Address Info 0 0 0 0)) (vm.load Info 0) (usize.of 0)))
       (do (if (= H 0) (i32.of 0) (ffi.close H)) Path)))
 
-\\ A group owns one service table, the public and recursive mutexes
-\\ and the scratch used under the public lock during pthread_create.
+\\ A group owns one service table and the public and recursive mutexes.
 \\ Darwin and Linux fit each pthread object in 64 bytes, sigset_t in 128.
 (define service {(handle state) --> usize --> usize}
   VM Id -> (vm.load (state.threads VM) Id))

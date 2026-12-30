@@ -1490,3 +1490,29 @@ nowhere against no retry. The Ryzen VM gives back most of its gain with four.
 
 The static Linux mutex was traced again by hand: a failed try leaves its word alone, so no wake that another thread is
 owed can be lost.
+
+## Less machinery around a worker (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+A review of isolates as one design, after the changes above:
+
+- **A worker's areas take their sizes from `storage.maximum`.** The layout repeated those of the arguments, the API roots, I/O
+  and the paths, so a larger maximum in one place would have let an area grow into its neighbour. Now it names only
+  what is ready at the start, and an area that cannot move gets its maximum.
+- **A monitor's channel holds the address of the record it watches.** It held the index and generation. The channel
+  forgets the record as it is told, and a record is only used again after that.
+- **A thread that ends and one that never started leave through the same function.** Undoing a spawn had its own copy of the
+  counting and did not wake a builder waiting for the last isolate, which cannot be waiting then but would have to be
+  shown again after each change.
+- The group no longer keeps the builder, which each record has, nor whether the builder is waiting: a signal nobody
+  waits for costs nothing.
+- An isolate whose memory runs out late in its start now says so, as one that fails early did.
+- A collection of the builder takes the lock once, to sweep native code, and not also to index names: with isolates, a name is
+  published as it is made.
+
+Starting an isolate, polling and messages take what they did, within 3%, except that receiving a list of three takes 7%
+longer on the Ryzen VM, about 20 ns.
+
+**Kept, as the shorter form cost time:** `storage.permanent?` written out (through `contains?` messages take 12% longer),
+the test for a pointer before the call in `share.fields`, and that of the size before the type in `share.record` (3% on
+20,000 records). The spare worker on macOS halves a start, 23.7 against 53.2 µs. The record's states
+`starting`, `ended` and `killed` each tell apart two moments that a thread's own number cannot.

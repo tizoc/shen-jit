@@ -7,7 +7,7 @@
 \\ Handles carry indices and generations. Waiting releases the lock, so
 \\ never keep a record address across a wait, even for an owned receiver.
 (layout chan words
-  owner generation next queue limit head count closed monitor version waiting senders words)
+  owner generation next queue limit head count closed monitor waiting senders words)
 
 (define index {value --> usize}
   X -> (shr (vm.load (value.ptr X) 2) 2))
@@ -176,10 +176,7 @@
 \\ isolate, or belong to one.
 (define watch {(handle state) --> value --> (handle actor) --> usize}
   VM X P ->
-    (let C (chan.make (find VM X))
-      (do (chan.monitor-> C (wrap+ (actor.index P) 1))
-          (chan.version-> C (actor.generation P))
-          1)))
+    (do (chan.monitor-> (chan.make (find VM X)) (actor.base P)) (usize.of 0)))
 
 \\ With the lock held, free the channel of such a receiver.
 (define unwatch {(handle state) --> value --> usize}
@@ -211,8 +208,7 @@
       (do (cases (= Owner 0) (usize.of 0)
                  (= Actor 0) (drain (state.make VM) C)
                  (= Actor Owner) (release (state.make VM) I C)
-                 (and (= (chan.monitor C) (wrap+ (actor.index (actor.make Actor)) 1))
-                      (= (chan.version C) (actor.generation (actor.make Actor))))
+                 (= (chan.monitor C) Actor)
                    (tell (state.make VM) C (fragments.down (state.make VM) (actor.index (actor.make Actor))
                                              (actor.generation (actor.make Actor)) (actor.make Actor)))
                  true 0)

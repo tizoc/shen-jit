@@ -640,7 +640,7 @@
     (let Old (state.live VM)
          New (state.other VM)
          Start (storage.base VM New)
-         Shared (shared? VM)
+         Shared (and (= (state.program VM) 0) (> (state.group VM) 0))
       (do (state.next-hp-> VM Start)
           (roots VM)
           (guard-roots VM 0)
@@ -729,15 +729,6 @@
           (do (clear-slots (after Caller 2) (shr Call 16))
               (clear-frames Stack Caller)))))
 
-\\ Only the builder scans program roots, updates ownership and retires
-\\ native code. A worker borrows permanent ranges and has no such slots.
-\\ Isolates add to the program while the builder collects. No value in
-\\ its heap refers to what they add, and it moves nothing that they use.
-\\ It takes the lock only to read the state of the names and to sweep
-\\ native code.
-(define shared? {(handle state) --> boolean}
-  VM -> (and (= (state.program VM) 0) (> (state.group VM) 0)))
-
 \\ Wait for reset to finish growing all three regions. A failed
 \\ allocation can still have moved the roots. Retain the poison if
 \\ the host cannot revoke access, and reopen before moving any roots.
@@ -750,12 +741,17 @@
                 (storage.forget VM Old 0))
       Fits))
 
+\\ Only the builder scans program roots, updates ownership and retires
+\\ native code. A worker borrows permanent ranges and has no such slots.
+\\ Isolates add to the program while the builder collects. No value in
+\\ its heap refers to what they add, and it moves nothing that they use.
+\\ It takes the lock only to sweep native code. Once there are isolates
+\\ every name is published as it is made, so none need indexing.
 (define run-gc {(handle state) --> usize --> boolean}
   VM Need ->
     (let B (state.program VM)
-         Shared (shared? VM)
       (and (if-guarded (storage.ensure VM (state.other VM) (state.capacity VM)) true)
-           (with-lock VM Shared (symbols.prepare VM))
+           (or (> (state.group VM) 0) (symbols.prepare VM))
            (do (when (> B 0)
                  (state.max-frame-> VM (usize.from-u32 (u32.bits-i32 (vm.acquire (after B #state.max-frame))))))
                (clear-frames (storage.base VM #space.stack) (state.raw-fp VM))

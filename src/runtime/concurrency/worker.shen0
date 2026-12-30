@@ -1,5 +1,5 @@
 (namespace worker
-  (export run-main stubs take words)
+  (export leave run-main stubs take words)
   (import api channels closed convert data fragments heap image io (isolates actor group)
           message objects primitives report runtime (storage state space) trace
           (value vm type tag)))
@@ -279,7 +279,8 @@
       (if (and (heap.init VM (heap.minimum 16384 Limit) Limit)
                (runtime.open VM 4096))
           (let Ready (io.open VM)
-               _ (when (and Ready (attach VM))
+               Attached (and Ready (attach VM))
+               _ (when Attached
                    (let Ok (execute VM P)
                         _ (isolates.lock VM)
                         Killed (isolates.unlock VM (actor.killed P))
@@ -289,9 +290,8 @@
                      (do (actor.reason-> P Reason)
                          (finish VM))))
             (do (when Ready (io.close VM))
-                (isolates.lock VM)
-                (end B P)
-                (isolates.unlock VM 0)
+                (when Attached
+                  (let _ (isolates.lock VM) _ (end B P) (isolates.unlock VM 0)))
                 (runtime.close VM)))
           1)))
 
@@ -308,6 +308,17 @@
           (group.running-> G (wrap- (group.running G) 1))
           (usize.of 0))))
 
+\\ With the lock held, which this releases, give up an isolate's record.
+\\ The builder may be waiting for the last one.
+(define leave {(handle state) --> (handle actor) --> usize}
+  B P ->
+    (let G (group.make (isolates.group-of B))
+      (do (when (= (actor.ended P) 0) (end B P))
+          (actor.vm-> P 0)
+          (group.active-> G (wrap- (group.active G) 1))
+          (when (= (group.active G) 0) (isolates.signal B (actor.make (isolates.self B))))
+          (isolates.unlock B 0))))
+
 (define run-main {usize --> usize}
   Address ->
     (let P (actor.make Address)
@@ -316,13 +327,7 @@
          _ (when (= (actor.ended P) 0)
              (closed.error (bytes "shen-jit: an isolate cannot start: out of memoryc#10;")))
          _ (isolates.lock B)
-         G (group.make (isolates.group-of B))
-      (do (when (= (actor.ended P) 0) (end B P))
-          (actor.vm-> P 0)
-          (group.active-> G (wrap- (group.active G) 1))
-          (when (and (= (group.active G) 0) (> (group.joining G) 0))
-            (isolates.signal B (actor.make (isolates.self B))))
-          (isolates.unlock B 0))))
+      (leave B P)))
 
 (namespace share
   (export copy error plan sharing write)
