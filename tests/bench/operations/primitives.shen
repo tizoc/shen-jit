@@ -23,7 +23,7 @@
      B8 (shen-jit.bytes 8)
      Hash (shen-jit.bytes 8)
      B256 (shen-jit.bytes 256)
-     Null (open "/dev/null" out)
+     Null (open (if (= (value *os*) "Windows") "NUL" "/dev/null") out)
   (do (ops.primitive "a call of a closure" 10000000 (/. N N))
       (ops.primitive "XXH64 of 8 bytes" 3000000 (/. N (shen-jit.xxh64 Hash B8 0 8 1)))
       (ops.primitive "bytes->string of 256" 2000000 (/. N (shen-jit.bytes->string B256 0 256)))
