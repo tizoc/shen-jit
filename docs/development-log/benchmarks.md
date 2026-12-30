@@ -7,6 +7,55 @@ Open is the default, with kernel functions sealed and user definitions not; seal
 and Prolog comparisons used harnesses and recorded data that are not published: `make bench` and
 `make bench-independent` are what a reader can run.
 
+## Whole programs after the work on speed for 0.24 (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+0.21, the last release with the C runtime, against the build before the last simplifications and the one after them, run
+in turn. Elapsed ms, medians of 7 runs on the M3 Max and of 7 or 11 on the Ryzen VM:
+
+| | M3 Max, 0.21 | Before | After | Ryzen VM, 0.21 | Before | After |
+| --- | --- | --- | --- | --- | --- | --- |
+| `parallel.map`, JSON values back | 26.8 | 24.3 | 24.6 | 57.3 | 48.0 | 44.8 |
+| `parallel.map`, lists of rows back | 159.5 | 158.5 | 159.5 | 295.4 | 223.1 | 219.4 |
+| Three isolates that pass lists on | 206.8 | 197.9 | 203.9 | 368.4 | 401.4 | 343.8 |
+| HyperLogLog, 2.4 million strings | 139.3 | 157.0 | 156.7 | 209.1 | 228.0 | 226.7 |
+| HyperLogLog, 8 million in four isolates | 116.5 | 136.2 | 135.9 | 185.0 | 226.1 | 213.1 |
+| 12 million calls to C, a third with a string | 123.4 | 167.4 | 158.1 | 219.8 | 235.4 | 232.7 |
+| 400,000 names in four isolates | 101.6 | 169.5 | 105.1 | 113.2 | 123.9 | 152.4 |
+| Strings of 0.3 to 3 MB from four isolates | 159.7 | 229.7 | 236.9 | 708.0 | 848.5 | 845.3 |
+| Load and typecheck `smt` and `refine` | 50.5 | 44.1 | 44.0 | 60.3 | 53.6 | 54.3 |
+| Build a typed program | 28.3 | 24.9 | 24.3 | 33.0 | 29.2 | 29.0 |
+| Typed numeric programs | 130.1 | 130.9 | 131.3 | 156.5 | 162.2 | 155.3 |
+
+The Ryzen VM's first runs varied by up to a third. The suite of `make bench` takes 0.86 of 0.21's time on the M3 Max and
+0.82 on the Ryzen VM, and 1.00 of the build before on both. On the M3 Max the kernel's tests take 0.86, the standard library 0.96
+and THORN 0.87 to 0.95.
+
+**Large strings from isolates** had not been timed before. They take 1.2 to 1.5 times what they took in 0.21, and no
+more than in 0.23. The peak is 1.1 to 1.4 GB instead of 1.9 to 2.3. Such a string is in memory twice on its way:
+
+| | 0.21 | Now |
+| --- | --- | --- |
+| The original, and the buffer it is made from, in the sender's heap | `malloc`, or a dead block of its size | a mapping of its own, or a dead block up to twice its size |
+| The copy that is sent | `malloc` | `malloc` |
+| The receiver | adopts the copy and calls `free` when it is dead | the same |
+
+The parts were timed apart, 800 strings each time. Medians of 5 runs, in ms:
+
+| | M3 Max, 0.21 | Now | Ryzen VM, 0.21 | Now |
+| --- | --- | --- | --- | --- |
+| One isolate makes the strings | 200 | 206 | 392 | 466 |
+| Four make them and turn each into bytes again, and send a number | 124 | 94 | 304 | 310 |
+| Four make them and send them | 115 | 157 | 369 | 490 |
+| Four send new buffers, without a string | 77 | 129 | 196 | 129 |
+
+Four isolates lose nothing as long as the strings stay where they were made, so mapping the originals does not explain
+the difference alone. One isolate does lose a fifth on the Ryzen VM, so it may be a part of it there. The rest shows
+when the string is sent, though the copy has the same allocator as before and is adopted in the same way. **The cause
+has not been isolated.** Two hypotheses, neither tested: the senders map and unmap their originals while other threads
+touch the pages of new copies for the first time, and both need the lock on the process's memory; or the receiver now
+collects at other moments, so `malloc` has fewer touched pages to give out again, which the lower peak would fit. The
+difference is accepted.
+
 ## How the comparisons were done
 
 - **The campaign, from 2026-11-01.** We reran the earlier prototype's last complete campaign, recorded 2026-10-27, on its
