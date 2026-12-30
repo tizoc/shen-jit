@@ -1,5 +1,5 @@
 (namespace symbols
-  (export capacity gap index insert prepare rebuild reset table transfer)
+  (export capacity gap index insert prepare rebuild reset resize table transfer)
   (import (storage state space) (value sym)))
 
 \\ As in image.c, size both tables first, then insert in symbol order.
@@ -35,20 +35,24 @@
     (do (storage.fill (storage.base VM Table) 0 Cap 0)
         (storage.publish VM Table Cap)))
 
+(define resize {(handle state) --> boolean --> usize --> usize --> boolean}
+  VM Both Published Private ->
+    (let Pub (capacity Published 1024)
+         Own (capacity Private 1024)
+      (and (or (not Both) (storage.ensure VM #space.published Pub))
+           (storage.ensure VM #space.private Own)
+           (do (when Both (do (state.published-count-> VM Published)
+                              (reset VM #space.published Pub)))
+               (reset VM #space.private Own)
+               (index VM Both 0)
+               (state.private-count-> VM Private)
+               (state.unindexed-> VM 0)
+               true))))
+
 (define count {(handle state) --> boolean --> usize --> usize --> usize --> boolean}
   VM Both I Published Private ->
     (if (= I (storage.used VM #space.symbols))
-        (let Pub (capacity Published 1024)
-             Own (capacity Private 1024)
-          (and (or (not Both) (storage.ensure VM #space.published Pub))
-               (storage.ensure VM #space.private Own)
-               (do (when Both (do (state.published-count-> VM Published)
-                                  (reset VM #space.published Pub)))
-                   (reset VM #space.private Own)
-                   (index VM Both 0)
-                   (state.private-count-> VM Private)
-                   (state.unindexed-> VM 0)
-                   true)))
+        (resize VM Both Published Private)
         (let P (sym.make (storage.address VM #space.symbols I))
              Next (wrap+ I #sym.words)
           (cases (= (vm.load (sym.base P) 0) 0) (count VM Both Next Published Private)
@@ -308,8 +312,8 @@
   _ N N -> true
   X I N ->
     (let C (byte X I)
-      (and (or (and (>= C 65) (<= C 90)) (and (>= C 97) (<= C 122))
-               (and (> I 0) (>= C 48) (<= C 57))
+      (and (or (< (wrap- (bit-or C 32) 97) 26)
+               (and (> I 0) (< (wrap- C 48) 10))
                (contains? (bytes "=-*/+_?$!@~.><&%'#`") C 0))
            (letters? X (wrap+ I 1) N))))
 
@@ -333,7 +337,7 @@
                _ (sym.hash-> P Hash)
                _ (sym.cell-> P (bit-or (sym.cell P) (shl (kind Name N) 56)))
             (if (> Count (shr Capacity 1))
-                (if (symbols.prepare VM) X
+                (if (symbols.resize VM false 0 Count) X
                     (let _ (storage.free-symbol VM P) (runtime.raise VM #vm.nil)))
                 (do (symbols.insert (storage.base VM #space.private) (wrap- Capacity 1) Hash X)
                     (state.unindexed-> VM 0)

@@ -2922,3 +2922,16 @@ rows on the M3 Max, best of 5.
 
 After this and the other changes of the day the programs of `bench-independent` take 0.97 to
 1.00 of the time before them, and 0.85 to 0.97 of that with 0.21. The numeric programs did not move.
+
+## What a new name costs (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+A new name took 1.4 times as long as in 0.21 with `gensym` and twice as long in an isolate.
+Traced side by side, `intern` ran 837 instructions with the C runtime and 1,623 here, and in an
+isolate 1,169 and 2,214. Little of this was the same work in more instructions.
+
+**Symbols are counted once when their table grows.** C counts the symbols when it adds one. So does
+this runtime, but to double the table it also went through every symbol twice, once to
+count them and once to insert them. The first pass is needed only for symbols that were added
+without the table, as an image's are. The test of a name's characters made up to six comparisons
+for each, and makes one for a letter now, on the distance from `a`. Reading the characters
+through an address and not an index gained nothing and was left out.
