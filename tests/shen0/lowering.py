@@ -714,6 +714,7 @@ def wrappers(root):
 def register_calls(root):
     # Stage the earlier words across a nested call. The base arm uses
     # an inline helper and must return instead of taking the back edge.
+    # A loop without calls rotates its five arguments in registers.
     source = root / "registers.shen"
     source.write_text("""(define score {usize --> usize --> usize}
   X Y -> (wrap+ (wrap* X 10) Y))
@@ -726,8 +727,12 @@ def register_calls(root):
       (if (= N 0) (wrap+ R Z) (across Y Z X (wrap- N 1)))))
 (define five {usize --> usize --> usize --> usize --> usize --> usize}
   A B C D E -> (wrap+ A (across B C D E) E))
+(define spin {usize --> usize --> usize --> usize --> usize --> usize}
+  A B C D N -> (if (= N 0) (score (score (score A B) C) D)
+                   (spin B C D A (wrap- N 1))))
 (define main {i32 --> i32}
-  _ -> (if (and (= (five 3 1 4 2 (rotate 0 1 0 0)) 47)
+  _ -> (if (and (= (spin 1 2 3 4 0) 1234) (= (spin 1 2 3 4 5) 2341)
+                (= (five 3 1 4 2 (rotate 0 1 0 0)) 47)
                 (= (five 1 1 4 2 2) 28)
                 (= (across 1 4 2 (rotate 0 1 0 0)) 43)
                 (= (across 1 4 2 2) 25)

@@ -292,7 +292,7 @@
   _ [direct mov R R] -> skip
   C [direct | Op] -> (instruction C branch-le 4 (arm-direct Op))
   C [hole [direct | Op]] -> (do (instruction C branch-le 4 (arm-direct Op)) (core.reserve C 4))
-  _ registers -> [[12 13 14] [19 20 21 22 23 24 25 26 27 28] true]
+  _ registers -> [[12 13 14 15 7] [19 20 21 22 23 24 25 26 27 28] true]
   C [r-param R I] -> (instruction C arm-stack (+ 4181722080 R) I)
   C [r-save [R S]] -> (instruction C branch-le 4 (+ 2847867872 (* 1024 S) R))  \\ stp xR,xS,[sp,#-16]!
   C [r-restore [R S]] -> (instruction C branch-le 4 (+ 2831221728 (* 1024 S) R))  \\ ldp xR,xS,[sp],#16

@@ -2893,3 +2893,32 @@ Tried and left out: free pairs for every call (91,416 and 128,005 instructions, 
 further gain), limits of 8 and 100 with the corrected weights (gives back a part of
 the gain), and moving the slow path of an allocation into a function of its own, which
 the rule merges straight back.
+
+## Register arguments for every private function of words (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+A private function with two to five word parameters took them in registers only if it
+was a leaf or made a call other than to itself. A loop without calls that was no leaf
+took them on the stack and kept them there, with a load and a store for each at each
+turn. The condition predates register homes for the parameters of a loop, and is gone.
+
+On ARM64 that alone made receiving a message 4 to 6% slower. `fragments.fields`, which
+relocates the fields of each object, has five parameters, and the allocator had
+three registers that need no saving, so a call for one or two fields saved five. The
+compiler never used x7 and x15, which it now hands out too. No runtime for any
+target had an instruction with either. Adding x4 and x5, which calls to C and to the
+kernel use, gained nothing more.
+
+| | M3 Max | Ryzen |
+| --- | --- | --- |
+| instructions of the runtime | 88,149, 87,778 | 116,696, 116,202 |
+| receive 1,000 numbers | 15.9, 15.9 µs | 26.2, 24.7 |
+| send 100 rows of 1,000 numbers | 1.42, 1.41 ms | 2.56, 2.28 |
+| send 20,000 records | 3.81, 3.74 ms | 5.86, 5.46 |
+| call C | 10.6, 10.35 ns | 16.6, 16.0 |
+| `gensym` | level | 207, 188 ns |
+
+The mean over the message rows is 0.963 on the Ryzen, best of 9 rounds, and 0.996 over all
+rows on the M3 Max, best of 5.
+
+After this and the other changes of the day the programs of `bench-independent` take 0.97 to
+1.00 of the time before them, and 0.85 to 0.97 of that with 0.21. The numeric programs did not move.

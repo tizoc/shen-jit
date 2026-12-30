@@ -437,7 +437,7 @@ in scope. A read names both its logical depth from the bottom and its
 distance from the top. Pairs, tagged values, scratch space and
 staged arguments keep their physical homes.
 
-Private functions with two to five word parameters can take all arguments
+Private functions with two to five word parameters take all arguments
 in registers. The caller evaluates them left to right and keeps earlier
 values in ordinary intervals until the final argument is ready.
 Small integer constants can go directly into their argument registers
@@ -464,7 +464,8 @@ caller’s registers and before instruction zero. A tail transfer uses
 the same logical depth for a parameter read and its replacement.
 The usual staging rules still apply when two arguments trade places.
 
-Linear scan prefers volatile registers for short intervals and
+Linear scan prefers volatile registers (x12–x15 and x7 on ARM64, enough
+for the five arguments of a loop without calls) for short intervals and
 can use a free preserved register before spilling. Intervals
 crossing a clobber need preserved registers or a spill. The x86-64 loop
 cache can occupy the whole volatile pool. In that case all intervals

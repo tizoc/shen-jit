@@ -104,16 +104,13 @@
 (define private-entry
   C [F Params Body] Roots ->
     (let N (length Params)
-      (if (and (>= N 2) (<= N 5) (not (element? F Roots))
-               (not (element? [] Params))
-               (all-items? (/. X (and (> (occurrences X Body) 0)
-                                  (= (occurrences X Body) (occurrences [local usize X] Body)))) Params))
-          (let Leaf (and (<= N 4) (word-body? C F false Body true))
-            (if (or Leaf (> (loop-calls C Body) (occurrences F (edges [] Body))))
-                [[F (incoming (- N 1)) Leaf]] []))
-          (if (and (>= N 2) (<= N 26) (not (element? F Roots)) (nth 3 (emit C registers)))
-              [[F [] false]]
-              []))))
+      (cases (or (< N 2) (element? F Roots)) []
+             (and (<= N 5) (not (element? [] Params))
+                  (all-items? (/. X (and (> (occurrences X Body) 0)
+                                     (= (occurrences X Body) (occurrences [local usize X] Body)))) Params))
+               [[F (incoming (- N 1)) (and (<= N 4) (word-body? C F false Body true))]]
+             (and (<= N 26) (nth 3 (emit C registers))) [[F [] false]]
+             true [])))
 
 \\ A private stack call can pop its slots with the ARM64 frame
 \\ restore, whose field holds 31 slots, up to five of them saved
