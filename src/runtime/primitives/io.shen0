@@ -495,11 +495,10 @@
 (define take? {(handle state) --> boolean}
   VM ->
     (let Flag (state.interrupted-address VM)
-         Depth (storage.used VM #space.handlers)
-         Level (state.repl-depth VM)
       (and (= (vm.acquire Flag) 1)
-           (do (when (<= Depth Level) (do (vm.release Flag 0) (storage.reset-check VM)))
-               (>= Depth Level)))))
+           (let Depth (storage.used VM #space.handlers) Level (state.repl-depth VM)
+             (do (when (<= Depth Level) (do (vm.release Flag 0) (storage.reset-check VM)))
+                 (>= Depth Level))))))
 
 \\ One input buffer, with a cancellable turn for each read. Release the
 \\ table lock before reading so a writer, sender or kill can proceed.

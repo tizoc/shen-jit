@@ -76,11 +76,14 @@
   VM -> (and (> (group-of VM) 0)
              (do (lock VM) (> (unlock VM (tag VM #group.running)) 0))))
 
+\\ A handle in a shared value has the shared bit in its header.
 (define valid? {value --> usize --> boolean}
-  X Tag -> (and (primitives.is? X #type.vector)
+  X Tag -> (and (= (value.tag X) #value.tag.object)
                 (let P (value.ptr X)
-                  (and (= (value.size (vm.load P 0)) 3) (= (vm.load P 1) Tag)
-                       (value.fix? (vm.load P 2)) (>= (value.fixval (vm.load P 2)) 0)
+                  (and (= (bit-or (vm.load P 0) #value.vm-shared)
+                          (bit-or (value.header #type.vector 3) #value.vm-shared))
+                       (= (vm.load P 1) Tag)
+                       (= (bit-and (vm.load P 2) (usize.of-halves (hex "80000000") 3)) 0)  \\ a fixnum from 0
                        (value.fix? (vm.load P 3))))))
 
 (define identify {value --> usize --> usize --> usize --> value}
@@ -646,6 +649,7 @@
         (let P (actor.make (self VM))
           (resource VM (tag VM #group.isolate) (actor.index P) (actor.generation P)))
       #isolate.wait-any -> (channels.wait-any VM A B)
+      #isolate.check-kill -> (if (pending? VM) (runtime.error VM (bytes "killed")) #vm.false)
       #isolate.share -> (share.copy VM A)
       #isolate.since ->
         (do (lock VM)
@@ -658,13 +662,13 @@
 \\ Refuse other values first: starting isolates collects, and Op has no root.
 (define invoke {(handle state) --> value --> value}
   VM Op ->
-    (cases (not (and (value.fix? Op) (<= Op (value.fix #isolate.start))))
-             (message.message VM (bytes "shen-jit.isolate: ") Op (bytes " is not an operation"))
-           (= Op (value.fix #isolate.check-kill))
-             (if (pending? VM) (runtime.error VM (bytes "killed")) #vm.false)
-           (and (= Op (value.fix #isolate.since)) (= (group-of VM) 0)) 0
-           (and (= (group-of VM) 0) (not (start VM))) (objects.oom VM)
-           true (dispatch VM (shr Op 2) (primitives.arg VM 1) (primitives.arg VM 2))))
+    (let Id (shr Op 2) None (= (group-of VM) 0)
+      (cases (not (and (value.fix? Op) (<= Id #isolate.start)))
+               (message.message VM (bytes "shen-jit.isolate: ") Op (bytes " is not an operation"))
+             (and None (= Id #isolate.check-kill)) #vm.false
+             (and None (= Id #isolate.since)) 0
+             (and None (not (start VM))) (objects.oom VM)
+             true (dispatch VM Id (primitives.arg VM 1) (primitives.arg VM 2)))))
 
 (define dispose {(handle state) --> usize --> usize}
   _ 0 -> 0

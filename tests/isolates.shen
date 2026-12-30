@@ -794,6 +794,9 @@
 
 \\ Operation 15, which spawn-each uses, makes the monitor that it gives. It took a receiver, and so
 \\ could turn one that watched another isolate, or belonged to one, into a monitor of the new one.
+(define pt.send-first
+  [Out X] -> (channel.send Out X))
+
 (define pt.take
   [R Out] -> (channel.send Out (channel.receive R)))
 
@@ -830,6 +833,37 @@
        Next (channel.new 1)
        _ (channel.close Next)
     [(if (= Why none) Why refused) (= (<-address R 1) (<-address Next 1))]))
+
+\\ A handle is a vector, and one in a shared value is marked as such in its header.
+(pt.check "a message sent through a shared sender arrives" 42
+  (let R (channel.new 1)
+       Why (pt.message (freeze (channel.send (isolate.share (channel.sender R)) 42)))
+       Got (if (= Why none) (channel.receive R) Why)
+       _ (channel.close R)
+    Got))
+
+(pt.check "an isolate sends through a sender in a shared value" [7 normal]
+  (let R (channel.new 1)
+       M (isolate.monitor (isolate.spawn pt.send-first (isolate.share [(channel.sender R) 7])))
+       Down (channel.receive M)
+       Got (channel.wait-any [R] 0)
+    [(if (= Got [ready R]) (channel.receive R) Got) (pt.third Down)]))
+
+(pt.check "a shared handle of an isolate can be monitored" [true normal]
+  (let I (isolate.spawn pt.id 1)
+       M (trap-error (isolate.monitor (isolate.share I)) (/. E (error-to-string E)))
+       Down (channel.receive (isolate.monitor I))
+       Got (if (string? M) [down M wrong] (channel.receive M))
+    [(= I (hd (tl Got))) (pt.third Down)]))
+
+\\ The second kill ends the isolate if the first did nothing.
+(pt.check "a shared handle of an isolate can kill it" [ready killed]
+  (let I (isolate.spawn pt.block 1)
+       M (isolate.monitor I)
+       _ (isolate.kill (isolate.share I))
+       Status (hd (channel.wait-any [M] 5000))
+       _ (isolate.kill I)
+    [Status (pt.third (channel.receive M))]))
 
 (pt.check "an isolate prints tuples and dictionaries" ["(@p 1 2)" "(dict ...)"] (pt.ask pt.printed []))
 

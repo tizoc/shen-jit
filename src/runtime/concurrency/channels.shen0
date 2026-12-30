@@ -259,23 +259,21 @@
                                    (= Op #isolate.receive-any) (bytes "channel.receive-any: ")
                                    true (bytes "channel.wait-any: ")) X Why)))
 
-(define check {(handle state) --> usize --> value --> value}
-  VM Op X ->
-    (if (isolates.valid? X (isolates.tag VM #group.receiver))
-        (let C (chan.make (find VM X))
-          (cases (= (chan.base C) 0) X
-                 (not (= (chan.owner C) (isolates.self VM)))
-                   (error VM Op X (bytes " belongs to another isolate"))
-                 (or (> (chan.count C) 0) (> (chan.closed C) 0)) X
-                 true #vm.nil))
-        (error VM Op X (bytes " is not a receive endpoint"))))
-
+\\ The endpoint, or the first in the list, that a receive would not wait
+\\ on: it has a message, is closed or has gone.
 (define ready {(handle state) --> usize --> value --> value}
-  VM #isolate.receive X -> (check VM #isolate.receive X)
   VM Op L ->
-    (if (= (value.tag L) #tag.pair)
-        (let From (check VM Op (vm.load (value.ptr L) 0))
-          (if (= From #vm.nil) (ready VM Op (vm.load (value.ptr L) 1)) From))
+    (if (or (= Op #isolate.receive) (= (value.tag L) #tag.pair))
+        (let X (if (= Op #isolate.receive) L (vm.load (value.ptr L) 0))
+          (if (isolates.valid? X (isolates.tag VM #group.receiver))
+              (let C (chan.make (find VM X))
+                (cases (= (chan.base C) 0) X
+                       (not (= (chan.owner C) (isolates.self VM)))
+                         (error VM Op X (bytes " belongs to another isolate"))
+                       (or (> (chan.count C) 0) (> (chan.closed C) 0)) X
+                       (= Op #isolate.receive) #vm.nil
+                       true (ready VM Op (vm.load (value.ptr L) 1))))
+              (error VM Op X (bytes " is not a receive endpoint"))))
         #vm.nil))
 
 \\ No record address escapes the critical section. From here on the

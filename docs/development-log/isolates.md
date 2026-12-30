@@ -1394,3 +1394,37 @@ of one name with its `str` and `cn` has 1,668 instructions, and 1,032 in 0.21. N
 characters takes 80 more, the recursive lock 75, making room for one symbol 100, and `str` and `cn` 100. Two changes made no
 difference: searching only one of the two tables under the lock, and classifying the name before taking it,
 which did not help four isolates at once either.
+
+## One loop finds the channel that is ready (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+A poll ran 451 instructions, and 335 in the C runtime. The rest of the work was the same, over more functions:
+`ready` walked the list and called `check` for each channel, which called `valid?` and `find`, each with a frame of its
+own except `find`. Measured apart, an empty, a ready and a closed channel cost the same, and each further channel
+in the list about 3 ns more than in C.
+
+- `check` is now part of `ready`, one loop as in the C reference, with its errors after it.
+- `valid?` compares the whole header with that of a vector of 3, and tests with one mask that the index is a fixnum
+  from 0. It then needs no frame, which every operation on a handle gains. The first version compared the
+  bit that marks a shared vector too, and so refused the handles in shared values: a send and a monitor raised, and a
+  kill did nothing. A review found it, as no test shared a handle. The bit is now set on both sides before
+  comparing, which costs nothing on the M3 Max and up to 0.2 ns a channel on the Ryzen.
+- The dispatch tested two rare operations before every other one. It tests them only while there are no isolates.
+- `interrupt.take?` reads the handlers' depths only when the flag is set.
+
+404 instructions are left. ns a poll, best of 27:
+
+| `channel.wait-any` with a time of 0 | M3 Max, 0.21 | Before | Now | Ryzen VM, 0.21 | Before | Now |
+| --- | --- | --- | --- | --- | --- | --- |
+| One channel, empty | 11.7 | 17.2 | 14.8 | 15.4 | 23.1 | 20.4 |
+| One, ready | 11.7 | 17.9 | 15.4 | 16.3 | 24.3 | 21.7 |
+| One, closed | 12.0 | 17.6 | 15.5 | 16.3 | 24.4 | 21.9 |
+| Four, all empty | 16.1 | 30.1 | 23.6 | 23.3 | 40.0 | 31.5 |
+| Four, the last ready | 16.0 | 31.0 | 24.1 | 25.0 | 41.2 | 32.7 |
+| Sixteen, all empty | 36.8 | 84.0 | 60.0 | 54.8 | 107.7 | 76.0 |
+
+The launcher's size is the same. `make bench-operations` has the cases apart.
+
+**`valid?` and `find` written out in the loop** gained 0.5 ns more for one channel, 3 for four and 13 for sixteen on
+the M3 Max, and 0.4 to 9 on the Ryzen. That would be a second copy of what makes a handle valid, so they stay
+calls. What else is left is spread over the primitive's entry, the dispatch and the
+functions around the lock.
