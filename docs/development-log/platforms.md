@@ -3233,3 +3233,40 @@ Decoding JSON makes no names.
 - **No search of the VM's own table before the call.** A new name takes 10 to 12 ns less, and one that exists twice as long: 54
   against 24 ns on the M3 Max, 62 against 28 on the Ryzen.
 - **A table of bits for the characters of a name.** Not built: the test is as long as C's, which also looks for signs in a string.
+
+## Hashing one short key, once more (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+`lib/hyperloglog/` is the same in 0.21 and now, so all of the difference is the runtime's. Medians in ns:
+
+| | M3 Max: 0.21 | before | now | Ryzen: 0.21 | before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| `xxh64`, one key of 8 bytes | 7.9 | 12.4 | 11.6 | 9.5 | 17.1 | 16.5 |
+| one of 20 | 8.5 | 15.6 | 14.3 | 10.6 | 23.6 | 18.3 |
+| one of 64 | 11.3 | 18.6 | 17.5 | 14.9 | 28.4 | 26.6 |
+| eight of 8 | 26.0 | 40.8 | 36.8 | 31.1 | 47.4 | 46.7 |
+| `hyperloglog.add-string!`, 8 bytes | 14.0 | 17.8 | 17.2 | 17.6 | 26.4 | 25.9 |
+| the same, 40 bytes | 16.1 | 23.7 | 23.4 | 22.3 | 37.5 | 33.8 |
+| `hyperloglog.add!`, a view of 8 | 17.1 | 21.2 | 20.8 | 21.5 | 31.0 | 30.2 |
+| `hyperloglog.add-fixed!`, eight of 8 | 122 | 126 | 124 | 182 | 187 | 189 |
+
+The gain is the [shorter way into a primitive](ffi.md#a-c-call-in-one-function-2026-12-30-apple-m3-max-and-ryzen-5-5600x). Whole programs that add strings take
+165 ms and not 167 on the M3 Max, where 0.21 takes 148, and 209 and not 221 on the Ryzen, where it takes 205. Where the rest is:
+
+- **The library adds little.** A string takes 5.5 ns around the hash in 0.21 and 5.3 now on the M3 Max, and 8.2 and 9.8 on the Ryzen.
+- **Dispatch adds nothing.** Other primitives of byte buffers, such as `bytes->string`, take less time than in 0.21.
+- **Each further key** of a batch takes 3.8 ns against 2.5 on the M3 Max, and 4.3 against 3.1 on the Ryzen. That is the calculation: two calls
+  between functions, and constants loaded again for each use. It has the same five multiplications.
+- **The rest, 3 and 5 ns, is before and after it.** Traced, a key of 8 bytes is 291 instructions and 34 taken branches
+  against 216 and 19. The checks read the headers of the two buffers seven times and C's three, as one function in C gives an
+  address and a length together.
+
+**What it is worth.** Only `lib/hyperloglog/` hashes this way, one key at a time. A program that reads 20,000 JSON records and counts the different
+addresses in them takes 1,146 ns a record on the M3 Max, of which adding them is 30. 0.21 takes 1,261. The 165 ms above are for a loop that does
+nothing but make a key and add it.
+
+**Rejected,** as no change gained on both machines:
+
+- **A buffer's own bytes before a C pointer's** in `pointer.base` and `pointer.size`. The arm in line still jumps over the other.
+- **The numbers decoded where they are used,** so that x86-64 keeps six values and not nine. 0.5 ns less on the Ryzen, nothing on the M3 Max.
+- **A compiler rule for a test behind a computed binding,** eight lines. 0.4 to 0.6 ns less on the M3 Max, nothing on the Ryzen. With the
+  change above, keys of 64 bytes and batches take 7 to 12% longer there.
