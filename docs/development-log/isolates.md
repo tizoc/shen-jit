@@ -1354,3 +1354,39 @@ On top of the block above, with 0.21 again for comparison:
 | by four isolates at once | | 56.2 | 49.3 | | 57.3 | 57.5 |
 
 Without the block it gained nothing: the isolates then waited for the kernel's lock instead.
+
+## The builder collects without the program lock (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+The builder held the program lock for all of a collection while other isolates ran. An isolate that made a new name or
+called a function for the first time waited until it was over. The C runtime held its lock only
+while it swept native code.
+
+Now the builder takes the lock in two places. One is where it asks whether there are names that its index lacks, as an isolate
+that adds a name sets that flag for a moment. The other is the sweep of native code, which shares its
+free memory with compilation. All else that a collection writes is the builder's own: its heap, its large blocks,
+its files, and the slots of its functions' constants with their owners. It reads the bounds of the program and
+the flags of symbols, which only grow while it runs.
+
+An isolate made 400,000 new names while the builder allocated and dropped lists, with a long list kept alive.
+Time for each name, and the longest that one took, medians of three runs:
+
+| | M3 Max: 0.21 | before | now | Ryzen: 0.21 | before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| the builder waits | 84 ns, 2.4 ms | 131, 4.6 | 133, 4.6 | 163 ns, 7.1 ms | 232, 10.6 | 231, 11.3 |
+| 1 million pairs alive | 99 ns, 2.7 ms | 293, 4.9 | 175, 5.1 | 277 ns, 16.8 ms | 690, 14.5 | 408, 15.5 |
+| 10 million pairs alive | 94 ns, 2.6 ms | 239, 26.4 | 171, 5.1 | 343 ns, 16.7 ms | 721, 39.1 | 451, 12.7 |
+
+The longest waits that are left are those for the table of names to grow, as in 0.21.
+
+`tests/isolate-collections.shen` has isolates add names, globals, shared values and compiled code while the
+builder collects every 1,000 words. Without the lock around the sweep it crashed in 4 of 6 runs on the M3 Max,
+and without the one around the names in all 6.
+
+**Releasing the lock only while survivors are traced** was tried first and gained little, 25 ms to 21:
+a long list is copied when the roots are scanned, before that.
+
+**What a new name still costs** (1.5 to 1.8 times 0.21, 60 ns against 35 on the M3 Max with 2,000 names). A trace
+of one name with its `str` and `cn` has 1,668 instructions, and 1,032 in 0.21. No part stands out: classifying the
+characters takes 80 more, the recursive lock 75, making room for one symbol 100, and `str` and `cn` 100. Two changes made no
+difference: searching only one of the two tables under the lock, and classifying the name before taking it,
+which did not help four isolates at once either.

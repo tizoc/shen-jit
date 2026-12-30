@@ -48,6 +48,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - `isolate.scope` and `isolate.spawn-each` no longer fail now and then with "an isolate could not start" when several
   isolates spawn others at once.
+- An isolate that makes a new name or calls a function for the first time no longer waits while the builder collects,
+  which took as long as the collection.
 - Starting and ending isolates takes a quarter to a half less time when many are alive, or when several isolates start
   others at once. On Linux an isolate that runs alone takes a fifth less.
 - Sending a message between isolates and receiving it takes about a third of the time for lists of 30 numbers or more,

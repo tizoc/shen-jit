@@ -629,6 +629,7 @@
     (let Old (state.live VM)
          New (state.other VM)
          Start (storage.base VM New)
+         Shared (shared? VM)
       (do (state.next-hp-> VM Start)
           (roots VM)
           (guard-roots VM 0)
@@ -637,7 +638,7 @@
           (let Mark (state.next-hp VM)
             (do (symbols VM)
                 (drain VM Mark)))
-          (natives VM 0 0)
+          (with-lock VM Shared (natives VM 0 0))
           (let Sweep (state.file-sweep VM)
             (if (> Sweep 0) (ffi.call Sweep (state.base VM) 0 0 0 0 0) (usize.of 0)))
           (state.large-words-> VM 0)
@@ -719,15 +720,12 @@
 
 \\ Only the builder scans program roots, updates ownership and retires
 \\ native code. A worker borrows permanent ranges and has no such slots.
-(define run-gc {(handle state) --> usize --> boolean}
-  VM Need ->
-    (let B (state.program VM)
-      (cases (= (state.group VM) 0) (collect-private VM Need)
-             (> B 0)
-               (let Frame (usize.from-u32 (u32.bits-i32 (vm.acquire (after B #state.max-frame))))
-                 (do (state.max-frame-> VM Frame)
-                     (collect-private VM Need)))
-             true (with-lock VM (collect-private VM Need)))))
+\\ Isolates add to the program while the builder collects. No value in
+\\ its heap refers to what they add, and it moves nothing that they use.
+\\ It takes the lock only to read the state of the names and to sweep
+\\ native code.
+(define shared? {(handle state) --> boolean}
+  VM -> (and (= (state.program VM) 0) (> (state.group VM) 0)))
 
 \\ Wait for reset to finish growing all three regions. A failed
 \\ allocation can still have moved the roots. Retain the poison if
@@ -741,14 +739,17 @@
                 (storage.forget VM Old 0))
       Fits))
 
-(define collect-private {(handle state) --> usize --> boolean}
+(define run-gc {(handle state) --> usize --> boolean}
   VM Need ->
-    (and (if-guarded (and (storage.ensure VM (state.other VM) (state.capacity VM))
-                           (symbols.prepare VM))
-                      (symbols.prepare VM))
-         (do (clear-frames (storage.base VM #space.stack) (state.raw-fp VM))
-             (evacuate VM)
-             (if-guarded (guarded-reset VM Need) (reset VM Need)))))
+    (let B (state.program VM)
+         Shared (shared? VM)
+      (and (if-guarded (storage.ensure VM (state.other VM) (state.capacity VM)) true)
+           (with-lock VM Shared (symbols.prepare VM))
+           (do (when (> B 0)
+                 (state.max-frame-> VM (usize.from-u32 (u32.bits-i32 (vm.acquire (after B #state.max-frame))))))
+               (clear-frames (storage.base VM #space.stack) (state.raw-fp VM))
+               (evacuate VM)
+               (if-guarded (guarded-reset VM Need) (reset VM Need))))))
 
 (define adopted-words {usize --> usize --> usize}
   0 N -> N

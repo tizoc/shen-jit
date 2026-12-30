@@ -885,6 +885,7 @@ test-equality: $(BUILD)/shen-jit
 test-isolates: $(BUILD)/shen-jit
 	$(BUILD)/shen-jit eval -l tests/isolates.shen | $(FFI_RESULT)
 	$(BUILD)/shen-jit eval -l tests/isolate-start.shen -e '(start-test.run)' | $(FFI_RESULT)
+	SHEN_JIT_GC_STRESS=1000 $(BUILD)/shen-jit eval -l tests/isolate-collections.shen | $(FFI_RESULT)
 	$(BUILD)/shen-jit eval -e '(tc +)' -l tests/isolates_typed.shen -e '(tc -)' -l tests/isolates_typed_checks.shen | $(FFI_RESULT)
 	$(BUILD)/shen-jit eval -e '(tc +)' -l tests/isolate_widening.shen | $(FFI_RESULT)
 	sh tests/refused.sh $(SHEN_JIT) tests/isolate_widening_refused.shen

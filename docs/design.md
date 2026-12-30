@@ -1187,7 +1187,9 @@ defines again. One program lock guards what isolates still add to the program: c
 a first call, the JIT's tables, which backtraces read, the list of native code, published names,
 the numbers of globals, and the address of a C function when it is first called. Later calls of
 that function read its address without the lock. The lock is recursive, as the builder collects
-while it holds it. While other isolates run it holds the lock for all of a collection.
+while it holds it. A collection of the builder takes it only to see whether a name is being added and to
+sweep the native code of functions that died. Isolates add to the program during the rest: nothing in the
+builder's heap refers to what they add, and the builder moves nothing that they use.
 
 **Symbols.** Compiled code first looks for a name in its VM's table of 1,024 symbols that it
 found lately, and calls the runtime if it is not there. A name joins when it is looked up

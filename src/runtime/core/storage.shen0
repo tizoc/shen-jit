@@ -623,8 +623,9 @@
     (ffi.call (vm.load (state.threads VM) Op)
               (wrap+ (state.mutex VM) Offset) 0 0 0 0 0))
 
-\\ The program lock is recursive. Compilation and builder collection
-\\ can reenter symbol lookup. Neither path waits on the actor table.
+\\ The program lock is recursive. Compilation can reenter symbol lookup,
+\\ and the builder can collect while it holds the lock. Neither path
+\\ waits on the actor table.
 (define program-lock {(handle state) --> usize}
   VM -> (lock VM #pthread.lock 64))
 
