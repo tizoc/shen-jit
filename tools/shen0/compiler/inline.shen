@@ -163,14 +163,15 @@
 
 \\ Roughly the instructions of a body. Only locals and constants are
 \\ free. If a binding was too, a body of nothing else could double at
-\\ each link of a chain and never reach a limit. A leaf costs one and
-\\ any other call its arguments too. A jump table or a bulk operation is
-\\ long: one caller can take it.
+\\ each link of a chain and never reach a limit. A leaf costs one, and
+\\ any other call two and two an argument. A jump table or a bulk
+\\ operation is long: one caller can take it.
 (define weight
   [Op | _] _ -> 0 where (element? Op [local literal wide])
   [Op | _] _ -> 64 where (element? Op [dispatch bulk])
   [call F Args] Leaves ->
-    (+ (if (= [] (assoc F Leaves)) (+ 2 (length Args)) 1) (weights Args Leaves))
+    (+ (if (= [] (assoc F Leaves)) (+ 2 (* 2 (length Args))) 1)
+       (weights (map (/. A (nth 2 A)) Args) Leaves))
   [Op | Args] Leaves -> (+ (if (symbol? Op) 1 0) (weights [Op | Args] Leaves))
   _ _ -> 0)
 

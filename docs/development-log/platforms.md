@@ -2860,3 +2860,36 @@ C call takes 10.3 ns instead of 10.6 on the M3 Max and 15.7 instead of 16.6 on t
 Ryzen, and polling four channels 39.5 instead of 44.5 and 53.6 instead of 57. The
 entry on merging small functions had left this out as worth 5% on C calls
 alone. The other bulk operations use it too rarely to gain: 3 and 7 instructions.
+
+## A call to a leaf weighs one (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+The rule for merging says that a call to a leaf weighs one, as it takes about one
+instruction. `weight` also counted one for the pair of type and value that holds
+each argument, so that a leaf of two arguments weighed three. As the runtime reads
+and writes memory through leaves, its bodies seemed about half again as long as
+they are. The pairs of a leaf are now free. Any other call keeps the weight it had, two
+and two an argument. The limits did not change, and every operation still weighs at
+least one, which bounds the growth.
+
+Over the 41 rows of the operations benchmark that run the runtime, the geometric mean
+is 0.956 of the time before on the M3 Max and 0.964 on the Ryzen:
+
+| | M3 Max | Ryzen |
+| --- | --- | --- |
+| XXH64 of 8 bytes | 0.80 | 0.88 |
+| `bytes->string` of 256 | 0.86 | 0.91 |
+| `str` of a string | 0.89 | 0.95 |
+| receive 1,000 numbers | 0.89 | 0.93 |
+| send 20,000 records | 0.89 | 0.92 |
+| new names in one isolate | 0.94 | 0.89 |
+| catch a type error | 0.88 | 0.94 |
+| `write-byte` | 0.92 | 0.84 |
+| poll an empty channel | 0.92 | 0.94 |
+| call C | 1.03 | 1.04 |
+
+The code grows by 3.7% on ARM64 and 3.2% on x86-64, and the macOS launcher by 14 KB.
+
+Tried and left out: free pairs for every call (91,416 and 128,005 instructions, for no
+further gain), limits of 8 and 100 with the corrected weights (gives back a part of
+the gain), and moving the slow path of an allocation into a function of its own, which
+the rule merges straight back.

@@ -379,8 +379,8 @@ itself moves into its callers. A function called from two places
 in one body has two calls.
 
 `weight` is roughly the instructions of a body: one for an operation, test,
-load, store, binding or sequence, one for a call to a leaf, and two and its
-arguments for any other call. Only locals and constants are free, so a body
+load, store, binding or sequence, one for a call to a leaf, and two and two
+an argument for any other call. Only locals and constants are free, so a body
 cannot grow without weighing more: if a binding was free, a body of nothing
 else could double at each link of a chain. A jump table or a bulk
 operation weighs 64. A guarded word read weighs four units, for the
