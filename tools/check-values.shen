@@ -49,10 +49,10 @@
               local lt machine mapping mul natives ne next-hp nodes objects pair private props
               published put-byte quot raw read-field ref rem report roots rotl rotr runtime.raise-root
               runtime.silent sar save-word scan-large scratch second seq share shl shr size slots storage.space span stack state
-              storage.address storage.base storage.contains? storage.publish storage.roots storage.state
-              storage.used store sub symbols symbols.reset sys table tag tagged to tracks u8 usize value
-              value.code value.pointer? value.ptr value.sym variant vm.load vm.store wide words work
-              write-field])
+              storage.address storage.base storage.contains? storage.permanent? storage.publish storage.roots
+              storage.state storage.used store sub symbols symbols.reset sys table tag tagged to tracks u8
+              usize value value.code value.pointer? value.ptr value.sym variant vm.load vm.store wide words
+              work write-field])
 
 \\ Lists, tables and sets of bits
 
@@ -573,7 +573,7 @@
 \\ What the walk knows by name.
 (define known-call?
   F -> (element? F [storage.base storage.address storage.used storage.publish storage.roots storage.contains?
-                    value.pointer? symbols.reset heap.collect heap.after runtime.raise-root runtime.silent ffi.call
+                    storage.permanent? value.pointer? symbols.reset heap.collect heap.after runtime.raise-root runtime.silent ffi.call
                     ffi.symbol]))
 
 (define all?
@@ -610,7 +610,7 @@
   [ptr E] -> (pure? E)
   [load A I] -> (and (pure? A) (pure? I))
   [op _ A B] -> (and (pure? A) (pure? B))
-  [call storage.contains? Es] -> (all? (/. E (pure? E)) Es)
+  [call F Es] -> (all? (/. E (pure? E)) Es) where (element? F [storage.contains? storage.permanent?])
   [if Test A B _] -> (and (pure? Test) (pure? A) (pure? B))
   _ -> false)
 
@@ -1031,6 +1031,13 @@
   Held Old [F C Top Current Written Holds Stale] ->
     [F C Top Current Written (with-bits Holds Held) (with-bits Stale (if C Held Old))])
 
+\\ Whether the address W of E is in a permanent area. If so, it stays where it is.
+(define permanent
+  E W S Env ->
+    (let _ (use W "an address")
+         N (base-variable E)
+      (append (answer 1 S (if (symbol? N) Env (change-word N (/. W (fixed-word W)) Env))) (answer 0 S Env))))
+
 \\ Calls that the walk knows
 
 (define called
@@ -1043,11 +1050,9 @@
   storage.roots _ [_ [N | _] [End | _]] S Env ->
     [[(number-word 1) (filled (published N End S)) | Env] [(number-word 0) S | Env]] where (roots-area? N)
   symbols.reset _ [_ [N | _] _] S Env -> [[(number-word any) (published N 0 S) | Env]]
-  storage.contains? [_ [lit Area] E] [_ _ W] S Env ->
-    (let _ (use W "an address")
-         N (base-variable E)
-      (append (answer 1 S (if (symbol? N) Env (change-word N (/. W (fixed-word W)) Env))) (answer 0 S Env)))
+  storage.contains? [_ [lit Area] E] [_ _ W] S Env -> (permanent E W S Env)
     where (element? (at-index Area (value *spaces*)) [symbols objects])
+  storage.permanent? [_ E] [_ W] S Env -> (permanent E W S Env)
   \\ Tags 1, 3, 5 and 6.
   value.pointer? [[var N]] _ S Env -> (tag-paths N 106 false S Env)
   value.pointer? _ _ S Env -> (append (answer 1 S Env) (answer 0 S Env))

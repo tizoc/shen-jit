@@ -452,7 +452,8 @@
   VM P -> (contains? VM #space.symbols P))
 
 (define permanent? {(handle state) --> value --> boolean}
-  VM P -> (or (symbol? VM P) (contains? VM #space.objects P)))
+  VM P -> (or (< (wrap- P (base VM #space.symbols)) (shl (used VM #space.symbols) 3))
+              (< (wrap- P (base VM #space.objects)) (shl (used VM #space.objects) 3))))
 
 (define constant {(handle state) --> usize --> slots}
   VM I -> (address VM #space.consts I))

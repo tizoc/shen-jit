@@ -1237,3 +1237,15 @@ compiler made one bit test of the four comparisons, and here there were four bra
 19 places. `value.pointer?` now uses the formula that the image loader had already. Sending
 takes 3 to 10% less, and receiving a vector of 100,000 elements 70 µs instead of 96 on the
 M3 Max.
+
+**Two comparisons for permanent storage.** C kept symbols and program objects in one
+range, so one comparison said whether a value has to be copied. Here they are two ranges, and
+each check called a function with the number of the area. `storage.permanent?` now compares
+with both itself. Sending 1,000 numbers takes 10.7 µs instead of 11.7 on the M3
+Max and 16.5 instead of 18.5 on the Ryzen, and 10,000 vectors of 10 1.21 ms instead of 1.31 and
+1.65 instead of 1.92. One reservation for both ranges would save two more loads and change
+how they are reserved and released on every system, and was not tried.
+
+Tried and left out: letting the compiler merge any function that a constant argument makes as
+short as its call. The runtime has 2,007 such calls, and the rule shortened two functions
+and doubled the time to compile it.
