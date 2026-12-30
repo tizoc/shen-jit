@@ -569,10 +569,10 @@
 
 (define keep-block {(handle state) --> (handle block) --> i32}
   VM P ->
-    (let H (block.payload P) N (value.words H)
+    (let N (block.size P)
       (do (block.state-> P #large.used)
           (state.large-words-> VM (wrap+ (state.large-words VM) N))
-          (if (= (value.type H) #type.vector) 0
+          (if (= (value.type (block.payload P)) #type.vector) 0
               (state.large-raw-> VM (wrap+ (state.large-raw VM) N))))))
 
 \\ A dead block is available for one collection interval. A trim or
@@ -815,14 +815,17 @@
                 (do (state.hp-> VM (after HP N)) HP)
                 0)))))
 
+\\ A dead block up to a quarter larger than N words serves as well.
+\\ Its pages are there, and mapping new ones takes longer than clearing.
 (define spare {(handle state) --> usize --> usize --> value}
   VM I N ->
     (if (= I (storage.used VM #space.large)) 0
         (let P (block.make (vm.load (storage.base VM #space.large) I))
-          (if (and (= (block.state P) #large.free) (= (block.size P) N))
+          (if (and (= (block.state P) #large.free)
+                   (<= (wrap- (block.size P) N) (if-guarded (usize.of 0) (shr N 2))))
               (do (block.state-> P #large.used)
                   (block.link-> P 0)
-                  (state.spare-words-> VM (wrap- (state.spare-words VM) N))
+                  (state.spare-words-> VM (wrap- (state.spare-words VM) (block.size P)))
                   (block.base P))
               (spare VM (wrap+ I 1) N)))))
 
@@ -865,6 +868,6 @@
              P (if (> Spare 0) Spare (map N))
           (if (= P 0) (do (open-reserve VM) (usize.of 0))
               (do (when (= Spare 0) (register VM (block.make P)))
-                  (charge VM N)
+                  (charge VM (block.size (block.make P)))
                   (mapped (after P #block.payload)))))
         0))

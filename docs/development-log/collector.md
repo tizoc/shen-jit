@@ -2649,3 +2649,28 @@ protection. All passed 94 checks. Keep the two protection calls per
 collection for the earlier diagnosis. The 20.5% median cost applies to
 this stress workload. Only guarded builds under stress request protection,
 and Windows keeps poisoning alone.
+
+## Dead blocks for objects a little smaller (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+An object of 256 KB or more takes a dead block of exactly its size, or a new one, as in the C runtime. But
+C had its blocks from `malloc`, which keeps the pages of freed ones, and ours are mapped and unmapped. With sizes that
+differ, nearly every object paid a page fault for each of its pages, which takes two to three times as long as clearing them.
+The benchmark's row of 300 to 550 KB showed 1.7 times C's time. Larger and more varied sizes showed four.
+
+Now an object also takes a dead block up to a quarter larger. The whole block counts towards the limit, and so
+nothing else changes. Guarded builds still ask for the exact size, so that the guard page follows the object.
+
+| µs each | M3 Max: 0.21 | before | after | Ryzen: 0.21 | before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| 400 KB, always | 3.1 | 3.1 | 3.1 | 10.9 | 10.8 | 11.1 |
+| 300 to 550 KB | 2.9 | 7.1 | 3.3 | 14.6 | 25.6 | 12.4 |
+| 300 to 2,800 KB | 26 | 92 | 16 | 91 | 386 | 111 |
+| 2 to 34 MB | 396 | 1,052 | 862 | 1,555 | 5,730 | 4,717 |
+| 64 bytes appended to a string of 512 KB | 38 | 41 | 10 | 43 | 115 | 42 |
+
+The peak of memory over these is the same: 117 MB, and 120 on the Ryzen, where C took 352 and 155.
+
+On the M3 Max, blocks up to an eighth larger gave 27 µs for 300 to 2,800 KB, a quarter 17 and a half 16.
+Only the row of up to 34 MB gains from more: 646 with a half and 543 with twice the size. There few objects
+fit between two collections, so few dead blocks are at hand. It is left at that, since a block may stay
+in use for long and holds the difference.

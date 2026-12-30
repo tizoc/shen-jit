@@ -172,28 +172,47 @@
                (vm.store VM #storage.state.chars #value.vm.nil)
                (heap.collect S 0)))))
 
-\\ Only exact-size spares can be reused.
-(define test.padding {usize --> boolean}
+(define test.bytes {usize --> usize --> usize}
+  VM N ->
+    (let A (heap.object (storage.state.make VM) N)
+      (do (vm.store A 0 (value.header #value.type.bytes (shl (wrap- N 1) 3))) A)))
+
+\\ Whether a dead block of N words serves an object of M. The block is
+\\ still mapped meanwhile, so a new one lies elsewhere. Count all of
+\\ it while it is in use, and release it if nothing asked for it.
+(define test.serves {usize --> usize --> usize --> boolean --> boolean}
+  VM N M Expected ->
+    (let S (storage.state.make VM)
+         _ (heap.collect S 0)
+         _ (heap.evict S)
+         A (test.bytes VM N)
+         _ (heap.collect S 0)
+         Dead (storage.state.spare-words S)
+         B (test.bytes VM M)
+         Words (if Expected N M)
+         Used (storage.state.large-words S)
+         Left (storage.state.spare-words S)
+         _ (vm.store VM #storage.state.chars (bit-or B #value.tag.object))
+         _ (heap.collect S 0)
+         _ (vm.store VM #storage.state.chars #value.vm.nil)
+      (and (= Dead N) (= (= A B) Expected) (= Used Words)
+           (= Left (if Expected (usize.of 0) N))
+           (= (storage.state.large-words S) Words)
+           (= (storage.state.large-raw S) Words)
+           (heap.contains? S B)
+           (or Expected (not (heap.contains? S A))))))
+
+\\ Guard pages need a block that ends with its object.
+(define test.fit {usize --> boolean}
   VM ->
-    (let _ (vm.store VM #storage.state.chars #value.vm.nil)
-         _ (heap.collect (storage.state.make VM) 0)
-         A (heap.object (storage.state.make VM) (wrap+ #heap.large 1))
-         _ (vm.store A 0 (value.header #value.type.bytes (shl #heap.large 3)))
-         _ (vm.store VM #storage.state.chars (bit-or A #value.tag.object))
-         B (heap.object (storage.state.make VM) #heap.large)
-         H (value.header #value.type.bytes (shl (wrap- #heap.large 1) 3))
-      (do (vm.store B 0 H)
-          (vm.store VM #storage.state.chars (bit-or B #value.tag.object))
-          (and (heap.collect (storage.state.make VM) 0)
-               (let C (heap.object (storage.state.make VM) #heap.large)
-                 (and (> C 0) (= false (= C A))
-                      (do (vm.store C 0 H)
-                          (vm.store VM #storage.state.messages (bit-or C #value.tag.object))
-                          (heap.collect (storage.state.make VM) 0))
-                      (= false (heap.contains? (storage.state.make VM) A))
-                      (heap.contains? (storage.state.make VM) C)))
-               (= (vm.load VM #storage.state.large-words) (shl #heap.large 1))
-               (= (vm.load B 0) H)))))
+    (let Least (usize.of #heap.large)
+         More (wrap+ Least (shr Least 2))
+         _ (vm.store VM #storage.state.chars #value.vm.nil)
+         _ (vm.store VM #storage.state.messages #value.vm.nil)
+      (and (test.serves VM #heap.large #heap.large true)
+           (test.serves VM More #heap.large (if-guarded false true))
+           (test.serves VM (wrap+ More 1) #heap.large false)
+           (test.serves VM #heap.large (wrap+ #heap.large 1) false))))
 
 (define test.guard {usize --> boolean}
   VM ->
@@ -382,7 +401,7 @@
              (= false (test.oom VM)) 7
              (= false (test.large VM)) 8
              (= false (test.large-reserve VM)) 18
-             (= false (test.padding VM)) 12
+             (= false (test.fit VM)) 12
              (= false (test.guard VM)) 10
              (= false (test.symbols VM)) 11
              (= false (and (heap.collect (storage.state.make VM) 12) (test.wrapped VM))) 13

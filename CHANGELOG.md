@@ -74,6 +74,8 @@ All notable changes to this project are documented in this file. The format is b
 - Typed loops over a list of floats take a quarter less time on x86-64.
 - `write-byte`, catching an error from a primitive, polling channels, receiving messages, hashing a few bytes,
   `bytes->string`, new byte buffers and `dict-remove` take up to a third less time.
+- Making strings and byte buffers of 256 KB or more whose sizes differ takes a quarter to a half of the time, as does
+  appending to such a string.
 - Making a name with `gensym` or `intern` takes a quarter less time, and a third less in an isolate.
 - `shen-jit.xxh64` of keys of 64 bytes or more takes a third to a half less time on ARM64.
 - Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
