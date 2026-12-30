@@ -256,6 +256,48 @@
   _ I N _ -> N where (fx>= I N)
   B I N X -> (do (shen-jit.s32! B I X) (loop-store-s32 B (fx+ I 1) N X)))
 
+\\ Loops that otherwise only read the buffer write a number from a list to it, with the primitive.
+(define loop-put-u8 {buffer.storage --> (list fixnum) --> fixnum --> fixnum --> fixnum}
+  B [X | Xs] I Acc -> (do (shen-jit.u8! B I X) (loop-put-u8 B Xs I (fx+ Acc (shen-jit.u8 B 0))))
+  _ _ _ Acc -> Acc)
+
+(define loop-put-u16 {buffer.storage --> (list fixnum) --> fixnum --> fixnum --> fixnum}
+  B [X | Xs] I Acc -> (do (shen-jit.u16! B I X) (loop-put-u16 B Xs I (fx+ Acc (shen-jit.u8 B 0))))
+  _ _ _ Acc -> Acc)
+
+(define loop-put-u32 {buffer.storage --> (list fixnum) --> fixnum --> fixnum --> fixnum}
+  B [X | Xs] I Acc -> (do (shen-jit.u32! B I X) (loop-put-u32 B Xs I (fx+ Acc (shen-jit.u8 B 0))))
+  _ _ _ Acc -> Acc)
+
+(define loop-put-s32 {buffer.storage --> (list fixnum) --> fixnum --> fixnum --> fixnum}
+  B [X | Xs] I Acc -> (do (shen-jit.s32! B I X) (loop-put-s32 B Xs I (fx+ Acc (shen-jit.u8 B 0))))
+  _ _ _ Acc -> Acc)
+
+(define loop-put-s64 {buffer.storage --> (list fixnum) --> fixnum --> fixnum --> fixnum}
+  B [X | Xs] I Acc -> (do (shen-jit.s64! B I X) (loop-put-s64 B Xs I (fx+ Acc (shen-jit.u8 B 0))))
+  _ _ _ Acc -> Acc)
+
+(define loop-put-f32 {buffer.storage --> (list float) --> fixnum --> fixnum --> fixnum}
+  B [X | Xs] I Acc -> (do (shen-jit.f32! B I X) (loop-put-f32 B Xs I (fx+ Acc (shen-jit.u8 B 0))))
+  _ _ _ Acc -> Acc)
+
+(define loop-put-f64 {buffer.storage --> (list float) --> fixnum --> fixnum --> fixnum}
+  B [X | Xs] I Acc -> (do (shen-jit.f64! B I X) (loop-put-f64 B Xs I (fx+ Acc (shen-jit.u8 B 0))))
+  _ _ _ Acc -> Acc)
+
+\\ The result of a call after a loop takes the slot of the loop's buffer.
+(define loop-sum {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
+  _ I N Acc -> Acc where (fx>= I N)
+  B I N Acc -> (loop-sum B (fx+ I 1) N (fx+ Acc (shen-jit.u8 B I))))
+
+(define loop-reused {(list buffer.storage) --> fixnum --> (list fixnum) --> fixnum}
+  [B | _] N [X | _] -> (let S (loop-sum B 0 N 0)
+                         (if (fx> S 3)
+                             (simple-error (let C (typed.another S)
+                                             (cn (str (shen-jit.u8 C 0))
+                                                 (do (shen-jit.u8! C 0 X) (str (shen-jit.u8 C 0))))))
+                             S)))
+
 \\ One buffer at an element and at a byte, read and written, with another width beside each.
 (define loop-element-byte {buffer.storage --> fixnum --> fixnum --> fixnum --> float --> float}
   _ _ _ N Acc -> Acc where (fx>= 0 N)

@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Security
+
+- **0.22 and 0.23 can write outside a buffer without an error, on every platform. Upgrade from them to this
+  version.** In a typed loop that stores with `shen-jit.s64!` in a buffer it otherwise only reads, the check of the
+  index and of the buffer could let a wrong store through: past the end of the buffer, which can corrupt other data or
+  crash the program, or into a string or a shared buffer, which must not change. It now raises an error, as it does
+  outside typed code. A correct store always did what it should, and 0.21 is not affected.
+
 ### Changed
 
 - `shen-jit.bytes?` compiles to a test of the value's header, as `string?` does, and no longer calls the runtime.

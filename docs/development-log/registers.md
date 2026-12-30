@@ -118,6 +118,30 @@ is the commit before the one described.
 - **Left.** Filling a view on x86-64, 4 to 8% behind C, comparing two views on
   arm64, 15%, and `clz`, which needs a test for LZCNT when starting.
 
+## Two wrong limits in typed loops (2026-12-30, macOS arm64 and Linux x86-64)
+
+A loop keeps the first index past the end of each buffer it uses, and a second one for stores, which is 0 when the
+buffer may not be written. A pass over the loop decides which of the two each buffer needs.
+
+- **`shen-jit.s64!` was left out of the list of stores** that this pass had of its own, since 0.22. For a loop that stored
+  one in a buffer it otherwise only read, the limit for stores was never set. The store still compared its index with that
+  limit, and so with what was left in the register or stack slot. It could write past the end, or into a string or a
+  shared buffer, without an error.
+- **The result of a call did not count as a write to its slot.** This came with the limits kept in loops with calls on
+  the way out, and was never released. If the slot had held the loop's buffer, the next access used that buffer's address
+  and limits.
+
+The primitives that access a buffer are now named once, by their ranges in the inventory. The pass and the
+choice of what to emit both ask there, so a new width cannot be known to only one of them. `tests/typed.shen`
+runs each access in a loop at every edge, and with a value of every type in the buffer's place, private and
+shared. Each must do what the primitive does outside typed code.
+
+**Affected versions: 0.22 and 0.23.** The seven stores ran in such a loop with an index in range, one past the end,
+a string and a shared buffer. Only `s64!` went wrong. On macOS arm64 it did so each time in both versions. On x86-64
+the slot often holds a small number and the store is refused, but after a loop over a larger buffer it went through, on
+Linux and on Windows in both. Release 0.21 and the same code without types refuse
+these stores, and so does the fixed build on macOS arm64 and Linux x86-64.
+
 ## `shen-jit.apply` is a call (2026-12-25, Apple M3 Max, macOS arm64)
 
 The proof that no register is live across a call, and the checker of

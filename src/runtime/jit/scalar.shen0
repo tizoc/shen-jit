@@ -100,8 +100,8 @@
 
 (namespace scalar
   (export access bad-index copy emit floats gpr helper homes jump? label? limits locals pointer
-          popcount refresh registers result roles save scratch spill-words supports? tagged-read
-          tagged-write word words written)
+          popcount refresh registers result roles save scratch spill-words supports? tagged
+          tagged-read? tagged-write? word words written)
   (import allocate binary (decode build slow cold) (emit r machine) encoder foreign heap image
           interrupt (inventory op prim) io jit lanes lower message numbers objects pointer
           primitives runtime (storage state) (value vm type tag code)))
@@ -647,15 +647,19 @@
                       (if (>= Mode #limit.index) N
                           (do (vm.store T (wrap+ #jit.leaf N) Slot) (wrap+ N 1)))))))
 
+(define tagged-read? {usize --> boolean}
+  Id -> (or (and (>= Id #prim.u8) (<= Id #prim.u32)) (and (>= Id #prim.s32) (<= Id #prim.f64))))
+
+(define tagged-write? {usize --> boolean}
+  Id -> (or (and (>= Id #prim.set-u8) (<= Id #prim.set-u32))
+            (and (>= Id #prim.set-s32) (<= Id #prim.set-f64))))
+
 \\ A primitive's tagged index counts too.
 (define tagged-use {(handle build) --> usize --> usize --> usize}
   E P N ->
     (let Id (vm.load P 2)
-         Write (or (= Id #prim.set-u8) (= Id #prim.set-u16) (= Id #prim.set-u32) (= Id #prim.set-s32)
-                   (= Id #prim.set-f32) (= Id #prim.set-f64))
-         Read (or (= Id #prim.u8) (= Id #prim.u16) (= Id #prim.u32) (= Id #prim.s32)
-                  (= Id #prim.f32) (= Id #prim.f64))
-         Slot (if (or Read Write) (vm.load P 4) 0)
+         Write (tagged-write? Id)
+         Slot (if (or Write (tagged-read? Id)) (vm.load P 4) 0)
       (if (or (< Slot 2) (>= Slot #jit.leaf)) N
           (use E Slot (wrap+ #limit.offset (binary.width Id)) Write N))))
 
@@ -665,8 +669,8 @@
   E P N ->
     (if (= P (build.end E)) (select E 0 N)
         (let Op (vm.load P 0)
-             Write (or (<= Op #op.prim) (= Op #op.float-box) (= Op #op.word-box)
-                       (= Op #op.exception))
+             Write (or (<= Op #op.prim) (and (>= Op #op.call) (<= Op #op.call-value))
+                       (= Op #op.exception) (= Op #op.float-box) (= Op #op.word-box))
              Buffer (reached P)
              Slot (if (> Buffer 0) Buffer (vm.load P 1))
              T (build.fixes E)
@@ -1233,7 +1237,7 @@
           (finish E P Fraction Outside Invalid Wrong Wide))))
 
 \\ A tagged index shifted down by two leaves room to add the width.
-(define tagged-access {(handle build) --> usize --> usize --> boolean --> boolean}
+(define tagged {(handle build) --> usize --> usize --> boolean --> boolean}
   E P Id Write ->
     (let I (if (= Id #prim.bytes-length) (build.ranges E) (find E (vm.load P 4) 0))
       (if (< I (build.ranges E)) (tagged-cached E P Id Write I) (tagged-checked E P Id Write))))
@@ -1265,12 +1269,6 @@
                   _ (emit.add E #r.r0 #r.r0 #r.r1)
                (if Write (write-field E P Id #r.r0 0 Fraction Outside 0)
                    (finish E P Fraction Outside (read-field E Id #r.r0 0) 0 0))))))
-
-(define tagged-read {(handle build) --> usize --> boolean}
-  E P -> (tagged-access E P (vm.load P 2) false))
-
-(define tagged-write {(handle build) --> usize --> usize --> boolean}
-  E P Id -> (tagged-access E P Id true))
 
 (define copy {(handle build) --> usize --> boolean}
   E P ->

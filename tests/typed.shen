@@ -713,9 +713,45 @@
      (/. B E J (do (typed.f64-at B E) (do (shen-jit.f64! B (* E 8) 0) (shen-jit.u32! B J 7)))))
    (typed.has? float-load-index loop-element-byte) (typed.has? word-load8 loop-element-byte)
    (typed.has? float-store-index loop-write-element)])
-(typed.check "a store in a loop refuses a string, a shared buffer and what is no buffer"
-  (map (/. X (typed.error (freeze (shen-jit.u8! X 0 1)))) ["abc" (isolate.share (shen-jit.bytes 4)) [1]])
-  (map (/. X (typed.error (freeze (typed.call loop-store-u8 [X 0 1 1])))) ["abc" (isolate.share (shen-jit.bytes 4)) [1]]))
+
+\\ A value of each tag, and an object of each type, shared too where it can be. The ones that a loop
+\\ does not take as the primitive does.
+(define typed.kinds
+  -> [(@s "abcdefgh" "ijklmnop") (shen-jit.bytes 16) (isolate.share (shen-jit.bytes 16)) symbol [] true [1] 1 -1 1.5
+      (absvector 3) (isolate.share (@p 1 2)) (/. X X) (function +) (stoutput)
+      (trap-error (simple-error "e") (/. E E)) (shen-jit.pvar 0)])
+(define typed.unlike
+  Loop Args Prim Rest
+  -> (mapcan (/. X (let A (typed.error (freeze (typed.call Loop [X | Args])))
+                        B (typed.error (freeze (typed.call Prim [X | Rest])))
+                     (if (= A B) [] [[A B]])))
+             (typed.kinds)))
+(typed.check "a loop reads and writes only what the primitives do" [[] []]
+  [(typed.unlike loop-sum [0 1 0] shen-jit.u8 [0]) (typed.unlike loop-store-u8 [0 1 1] shen-jit.u8! [0 1])])
+
+(define typed.put-edges
+  [Loop Prim Values]
+  -> (append (mapcan (/. Length (mapcan (/. I (mapcan (/. X (typed.differs Length
+                                                             (/. B (typed.call Loop [B [X] I 0]))
+                                                             (/. B (do (typed.call Prim [B I X]) (shen-jit.u8 B 0)))))
+                                                     Values))
+                                       (typed.edges Length)))
+                    (typed.lengths))
+             (typed.unlike Loop [[(hd Values)] 0 0] Prim [0 (hd Values)])))
+(typed.check "a number from a list stored in a loop that otherwise reads" [[] [] [] [] [] [] []]
+  (map (fn typed.put-edges)
+       [[loop-put-u8 shen-jit.u8! (typed.values)] [loop-put-u16 shen-jit.u16! (typed.values)]
+        [loop-put-u32 shen-jit.u32! (typed.values)] [loop-put-s32 shen-jit.s32! (typed.values)]
+        [loop-put-s64 shen-jit.s64! (typed.values)]
+        [loop-put-f32 shen-jit.f32! [1.5 -0.1]] [loop-put-f64 shen-jit.f64! [1.5 -0.1]]]))
+(typed.check "a call's result where the loop's buffer was" ["79" 5 9]
+  (let B (typed.numbered (shen-jit.bytes 8) 0 8)
+       C (typed.numbered (shen-jit.bytes 8) 0 8)
+       _ (shen-jit.u8! B 0 5)
+       _ (shen-jit.u8! C 0 7)
+       _ (set typed.disturbance (freeze C))
+       R (typed.error (freeze (typed.call loop-reused [[B] 8 [9]])))
+    [R (shen-jit.u8 B 0) (shen-jit.u8 C 0)]))
 
 \\ What a loop keeps of its buffer is worked out again after a call: a collection has moved it, or
 \\ the call has killed the pointer.
