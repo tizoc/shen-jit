@@ -1,12 +1,17 @@
 (namespace value
-  (export clo code count exc extent first fix fix? fixval float foreign header header? pointer
-          pointer? proc ptr size stream sym tag type vm vm-pvar-tag vm-shared words))
+  (export clo code count exc extent first fix fix? fixval float foreign header header? natural? object? pointer
+          pointer? proc ptr size stream sym tag type vm vm-private-bits vm-pvar-tag vm-shared vm-type-bits
+          words))
 
 \\ Value words and object layouts shared with legacy/runtime/value.h.
 (enum tag (object 1) special pair (proc 5) symbol header)
 (enum vm (nil 2) (false 10) (true 18) (cleared 26) (forward 34) (none 42))
 (constant vm-pvar-tag 250)
 (constant vm-shared 128)
+\\ Masks of a header without its size, for reads, which take shared
+\\ objects too, and for stores, which refuse them.
+(constant vm-type-bits 127)
+(constant vm-private-bits 255)
 
 (enum type
   (string 1) bytes symbol float vector closure foreign code
@@ -36,6 +41,10 @@
 (define fix? {value --> boolean}
   X -> (= (bit-and X 3) 0))
 
+\\ A fixnum from 0.
+(define natural? {value --> boolean}
+  X -> (= (bit-and X (bit-or (shl 1 63) 3)) 0))
+
 \\ The caller checks the signed 62-bit range before encoding.
 (define fix {i64 --> usize}
   N -> (shl (usize.bits-i64 N) 2))
@@ -49,6 +58,11 @@
 
 (define header? {usize --> boolean}
   H -> (= (bit-and H 7) #tag.header))
+
+\\ Whether X is an object of type T and size N, shared or not.
+(define object? {value --> usize --> usize --> boolean}
+  X T N -> (and (= (tag X) #tag.object)
+                (= (bit-or (vm.load (ptr X) 0) #vm-shared) (bit-or (header T N) #vm-shared))))
 
 (define type {usize --> usize}
   H -> (bit-and (shr H 3) 15))

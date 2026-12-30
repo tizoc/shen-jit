@@ -176,7 +176,7 @@
          _ (encoder.op E #machine.xor #r.r3 #r.r2 #r.r3)
          Different (encoder.op E #machine.bits-set #r.r3 (wrap- (wrap- (usize.of 0) 1) #value.vm-shared) 0)
          _ (lower.here E Known)
-         _ (emit.and-bits E #r.r3 #r.r2 127)
+         _ (emit.and-bits E #r.r3 #r.r2 #value.vm-type-bits)
          \\ A string's type is one, and a byte buffer's two.
          Longer (emit.gt-imm E #r.r3 (value.header #type.bytes 0))
          _ (emit.shift-right E #r.r2 #r.r2 8)
@@ -217,7 +217,7 @@
          _ (emit.mov E #r.r1 #r.r2)
          _ (lower.here E Left)
          _ (emit.load E #r.r2 #r.r0 (wrap- 0 #tag.object))
-         _ (emit.and-bits E #r.r2 #r.r2 127)
+         _ (emit.and-bits E #r.r2 #r.r2 #value.vm-type-bits)
          NotFloat (emit.ne-imm E #r.r2 (value.header #type.float 0))
          \\ R0 is boxed, R1 a fixnum. Conversion is exact up to
          \\ 2^53 inclusive. Preserve both operands beyond that.

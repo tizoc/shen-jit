@@ -76,15 +76,9 @@
   VM -> (and (> (group-of VM) 0)
              (do (lock VM) (> (unlock VM (tag VM #group.running)) 0))))
 
-\\ A handle in a shared value has the shared bit in its header.
 (define valid? {value --> usize --> boolean}
-  X Tag -> (and (= (value.tag X) #value.tag.object)
-                (let P (value.ptr X)
-                  (and (= (bit-or (vm.load P 0) #value.vm-shared)
-                          (bit-or (value.header #type.vector 3) #value.vm-shared))
-                       (= (vm.load P 1) Tag)
-                       (= (bit-and (vm.load P 2) (usize.of-halves (hex "80000000") 3)) 0)  \\ a fixnum from 0
-                       (value.fix? (vm.load P 3))))))
+  X Tag -> (and (value.object? X #type.vector 3) (= (data.get X 1) Tag)
+                (value.natural? (data.get X 2)) (value.fix? (data.get X 3))))
 
 (define identify {value --> usize --> usize --> usize --> value}
   X Tag I Gen ->

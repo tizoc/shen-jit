@@ -361,9 +361,7 @@
 \\ Untyped word operations use an eight-byte buffer. Typed functions
 \\ keep the same bits in an unboxed register home.
 (define word? {value --> boolean}
-  X -> (and (= (value.tag X) #value.tag.object)
-            (= (bit-or (vm.load (value.ptr X) 0) #value.vm-shared)
-               (bit-or (value.header #value.type.bytes 8) #value.vm-shared))))
+  X -> (value.object? X #value.type.bytes 8))
 
 (define word {(handle state) --> raw --> value}
   VM Bits ->

@@ -155,7 +155,7 @@
          Fix (emit.eq E #r.r1 #r.r2)
          Other (miss E 7 #tag.object)
          _ (emit.load E #r.r0 #r.r0 (wrap- 0 #tag.object))
-         Nonfloat (miss E 127 (value.header #value.type.float 0))
+         Nonfloat (miss E #value.vm-type-bits (value.header #value.type.float 0))
          _ (lower.here E Fix)
          _ (emit.imm E #r.r0 #vm.true)
          Done (emit.branch E)
@@ -242,7 +242,7 @@
               (and (>= N Need) (or (not Write) (> Private 0))))
           (> (field E P R Write Offset) 0)
           (let Other (mask-miss E R 7 #tag.object)
-               Miss (short E R Need (if Write 255 127))
+               Miss (short E R Need (if Write #value.vm-private-bits #value.vm-type-bits))
             (do (set E X (bit-or (if (> N Need) N Need) (if Write #fact-private Private)))
                 (field E P R Write Offset)
                 (> (decode.queue E #decode.slow.primitive P Other Miss 0 0 0) 0))))))
@@ -265,7 +265,7 @@
     (let _ (lower.operand E #r.r0 (vm.load P 4))
          Other (miss E 7 #tag.object)
          _ (emit.load E #r.r1 #r.r0 (wrap- 0 #tag.object))
-         _ (emit.and-bits E #r.r2 #r.r1 (if Write 255 127))
+         _ (emit.and-bits E #r.r2 #r.r1 (if Write #value.vm-private-bits #value.vm-type-bits))
          Wrong (emit.ne-imm E #r.r2 (value.header #value.type.vector 0))
          _ (lower.operand E #r.r2 (vm.load P 5))
          Fraction (encoder.op E #machine.bits-set #r.r2 3 0)
@@ -297,7 +297,7 @@
 (define header {(handle build) --> usize --> usize --> usize}
   E R Type ->
     (do (emit.load E #r.r3 R (wrap- 0 #tag.object))
-        (emit.and-bits E #r.r1 #r.r3 127)
+        (emit.and-bits E #r.r1 #r.r3 #value.vm-type-bits)
         (emit.ne-imm E #r.r1 (value.header Type 0))))
 
 (define symbol-kind {(handle build) --> usize --> boolean}
@@ -320,7 +320,7 @@
          R (lower.source E #r.r2 (vm.load P 4))
          _ (emit.imm E #r.r0 #vm.false)
          Other (mask-miss E R 7 #tag.object)
-         Wrong (if Vector (short E R 1 127) (header E R (type Id)))
+         Wrong (if Vector (short E R 1 #value.vm-type-bits) (header E R (type Id)))
          _ (if Vector (emit.load E #r.r3 R (wrap- 8 #tag.object)) (usize.of 0))
          Boxed (if (= Id #prim.vectorp) (encoder.op E #machine.bits-set #r.r3 3 0) (usize.of 0))
          Last (cases (= Id #prim.vectorp)

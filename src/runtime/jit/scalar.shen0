@@ -203,10 +203,14 @@
                  (build.vectors-> E (places T V V #bank 0))
                  (walk E (decode.words E) T #rename)))))
 
-\\ How often the fourth busiest word is used, or 0 with fewer.
+\\ The words of a loop on x86-64 before the one that lives in the last
+\\ register borrowed for them, HOME1. See BOUND-REG.
+(constant early 3)
+
+\\ How often that word is used, or 0 with fewer.
 (define fourth {usize --> usize --> usize}
   T I -> (cases (= I (wrap+ #floats #words)) 0
-                (and (> (vm.load T I) 0) (= (vm.load T (wrap+ #bank I)) 3)) (vm.load T I)
+                (and (> (vm.load T I) 0) (= (vm.load T (wrap+ #bank I)) #early)) (vm.load T I)
                 true (fourth T (wrap+ I 1))))
 
 \\ On x86-64 R5 and R6 can instead hold tagged loop slots when
@@ -258,12 +262,12 @@
                       Last (if (and X86 Borrow) (fourth T #floats) 0)
                    (do (storage.fill T 0 #jit.leaf 0)
                        (choose E (decode.words E) 0)
-                       \\ The first buffer's address takes the last register that words
-                       \\ borrow, if it is used more than the word there. See BOUND-REG.
+                       \\ The first buffer's address takes that register if it is used
+                       \\ more than the word there.
                        (when (and X86 Borrow (> (build.ranges E) 0)
                                   (> (vm.load T (wrap+ #uses (vm.load (build.slots-address E) 0))) Last))
-                         (do (build.integers-> E 3)
-                             (build.spill-> E 3)))
+                         (do (build.integers-> E #early)
+                             (build.spill-> E #early)))
                        (yield E))) (usize.of 0))
              true)))
 
@@ -387,7 +391,7 @@
     \\ A float is the frequent case. An integer is converted.
     (let _ (lower.operand E #r.r0 X)
          Other (allocate.mask-miss E #r.r0 7 #tag.object)
-         _ (encoder.op E #machine.load-byte #r.r1 #r.r0 (wrap- 0 #tag.object))
+         _ (emit.load E #r.r1 #r.r0 (wrap- 0 #tag.object))
          Wrong (emit.ne-imm E #r.r1 (value.header #type.float 0))
          _ (fetch E D #r.r0 (wrap- 8 #tag.object))
          Done (emit.branch E)
@@ -706,7 +710,8 @@
 \\ byte buffer can pass a store check.
 (define kind {(handle build) --> boolean --> usize}
   E Store ->
-    (let Mask (if Store (usize.of 255) 103)
+    (let Mask (if Store (usize.of #value.vm-private-bits)
+                  (bit-xor #value.vm-type-bits (value.header #type.string 0) (value.header #type.bytes 0)))
       (do (emit.and-bits E #r.r3 #r.r2 Mask)
           (emit.ne-imm E #r.r3 (bit-and (value.header #type.bytes 0) Mask)))))
 
@@ -722,7 +727,7 @@
          Used (if (> Words N) (wrap- Words N) (build.homes E))
          K (if (> Words N) I (wrap- J N))
       (cases (= (usize.of #outgoing.sysv) 1)
-               (if (and (= I 1) (= Words 3)) (usize.of #r.home1) 0)
+               (if (and (= I 1) (= Words #early)) (usize.of #r.home1) 0)
              (< J N) (wrap+ #r.r5 J)
              (< (wrap+ K (if (< Used 2) 2 Used)) 6) (wrap- #r.home5 K)
              true 0)))
@@ -768,7 +773,7 @@
           (keep E (wrap+ J 1) #r.r1)
           (if (< Mode #limit.store) (usize.of 1)
               (let Pointer (emit.eq-imm E #r.r4 (value.header #type.pointer 0))
-                   _ (emit.and-bits E #r.r3 #r.r4 255)
+                   _ (emit.and-bits E #r.r3 #r.r4 #value.vm-private-bits)
                    Bytes (emit.eq-imm E #r.r3 (value.header #type.bytes 0))
                 (do (emit.imm E #r.r2 0)
                     (lower.here E Pointer)
@@ -827,7 +832,7 @@
          _ (emit.shift-right E #r.r2 #r.r2 8)
          Buffer (emit.branch E)
          _ (lower.here E Other)
-         _ (if Store (usize.of 0) (emit.and-bits E #r.r2 #r.r2 127))
+         _ (if Store (usize.of 0) (emit.and-bits E #r.r2 #r.r2 #value.vm-type-bits))
          Wrong (emit.ne-imm E #r.r2 (value.header #type.pointer 0))
       (do (emit.load E #r.r2 Base (wrap- (shl #value.pointer.length 3) #tag.object))
           (emit.load E Base Base (wrap- (shl #value.pointer.address 3) #tag.object))
@@ -1170,7 +1175,7 @@
 (define pointer {(handle build) --> (handle cold) --> boolean}
   E P ->
     (let _ (lower.here E (cold.first P))
-         _ (if (= (cold.param P) 0) (emit.and-bits E #r.r2 #r.r2 127) (usize.of 0))
+         _ (if (= (cold.param P) 0) (emit.and-bits E #r.r2 #r.r2 #value.vm-type-bits) (usize.of 0))
          Wrong (emit.ne-imm E #r.r2 (value.header #type.pointer 0))
          Next (cold.make (heap.after (cold.base P) #cold.words))
       (do (emit.load E #r.r2 #r.r0 (wrap- (shl #value.pointer.length 3) #tag.object))
@@ -1228,7 +1233,7 @@
                                        #r.r2)
                                    (bit-or High 3) 0)))
          Wrong (if Float
-                   (do (encoder.op E #machine.load-byte #r.r3 #r.r2 (wrap- 0 #tag.object))
+                   (do (emit.load E #r.r3 #r.r2 (wrap- 0 #tag.object))
                        (emit.ne-imm E #r.r3 (value.header #type.float 0))) (usize.of 0))
       (do (if Float (emit.load E #r.r2 #r.r2 (wrap- 8 #tag.object)) (emit.ashr E #r.r2 #r.r2 2))
           (if (= Id #prim.set-f32) (encoder.op E #machine.narrow #r.r2 #r.r2 0) (usize.of 1))

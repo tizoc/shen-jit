@@ -112,15 +112,12 @@
                   (= Id #prim.pointer-sized) (= Id #prim.pointer-read-only))
       (message.message VM Prefix A (if Live (bytes " is not a live pointer") (bytes " is not a pointer")))))
 
-(define natural? {value --> boolean}
-  X -> (and (value.fix? X) (= (shr X 63) 0)))
-
 (define byte-data {(handle state) --> value --> value --> value --> value}
   VM A B N ->
     (let Prefix (bytes "shen-jit.pointer->bytes: ")
-      (cases (not (natural? B))
+      (cases (not (value.natural? B))
                (message.message VM Prefix B (bytes " is not a valid offset"))
-             (not (natural? N))
+             (not (value.natural? N))
                (message.message VM Prefix N (bytes " is not a valid length"))
              true (buffer VM #type.bytes (wrap+ (address A) (shr B 2)) (shr N 2)))))
 
@@ -147,7 +144,7 @@
                  (vm.store (value.ptr A) #value.pointer.length 0) A)
            (= (address A) 0) (invalid VM Id)
            (= Id #prim.pointer-string) (api.text VM (address A))
-           (and (= Id #prim.pointer-sized) (not (natural? B)))
+           (and (= Id #prim.pointer-sized) (not (value.natural? B)))
              (message.message VM (bytes "shen-jit.pointer-sized: ") B (bytes " is not a valid length"))
            true (copy VM Id)))
 

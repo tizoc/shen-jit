@@ -299,7 +299,7 @@
 (define float-header {(handle build) --> usize --> usize}
   E R ->
     (do (emit.load E #r.r2 R (wrap- 0 #tag.object))
-        (emit.and-bits E #r.r2 #r.r2 127)))
+        (emit.and-bits E #r.r2 #r.r2 #value.vm-type-bits)))
 
 (define structural {(handle build) --> usize}
   E ->

@@ -151,22 +151,16 @@
   B ->
     (if (= (value.tag B) #tag.object)
         (let H (vm.load (wrap- B #tag.object) 0) N (value.size H)
-          (if (and (= (bit-and H 127) (value.header #type.vector 0))
+          (if (and (= (bit-and H #value.vm-type-bits) (value.header #type.vector 0))
                    (= (bit-and N (wrap- N 1)) 0)) N 0))
         0))
 
 (define buckets-of {value --> value}
   D ->
     (let P (table.make (wrap- D #tag.object))
-      (if (and (= (value.tag D) #tag.object)
-               (= (bit-or (vm.load (table.base P) 0) #value.vm-shared)
-                  (bit-or (value.header #type.vector 3) #value.vm-shared)))
-          (let Count (table.count P)
-               B (table.buckets P)
-            (if (and (= (bit-and Count (bit-or (shl 1 63) 3)) 0)
-                     (> (bucket-count B) 0))
-                B 0))
-          0)))
+      (if (and (value.object? D #type.vector 3) (value.natural? (table.count P))
+               (> (bucket-count (table.buckets P)) 0))
+          (table.buckets P) 0)))
 
 (define index {value --> usize --> usize}
   B Hash -> (wrap+ 1 (bit-and Hash (wrap- (value.size (vm.load (value.ptr B) 0)) 1))))
