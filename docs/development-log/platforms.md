@@ -3096,3 +3096,25 @@ Tried in the compiler for it, and left out:
   0.9 ns on the M3 Max and `pointer->bytes` 2, while dictionaries lost 0.7 to 1.1 there and the Ryzen was level.
 - **Dropping a value from the stack without loading it** on x86-64. The call without keys gained 0.8 ns, one key 0.2, other
   operations nothing.
+
+## Windows against 0.21 (2026-12-30, Ryzen 5 5600X)
+
+The operations benchmark ran on Windows for the first time against the 0.21 release, with `NUL` in place of
+`/dev/null`. Most rows keep the ratios of Linux on the same processor. Calls to C are a little faster than in
+0.21, starting an isolate takes 83 µs against 91, and 311 against 567 where many are alive. Two rows were
+slower for reasons of their own.
+
+**Starting a process** took 8.1 ms and 5.8 in 0.21, and `--version` lost as much as evaluating `1`, so the time
+went before the runtime began. The executable imported `CommandLineToArgvW`, and Windows loaded `shell32.dll`
+and what that needs. Of two C programs that differ in that call alone, the one with it took 4.3 ms and the other
+2.7. The C runtime had its arguments from the C library, and now ours has too, through `_configure_wide_argv`,
+which keeps them, so there is nothing to free. Medians of 60 starts:
+
+| ms | 0.21 | before | now |
+| --- | --- | --- | --- |
+| `eval -e 1` | 5.8 | 8.1 | 6.3 |
+| `--version` | 5.2 | 7.5 | 5.7 |
+
+**`get-time`** takes 50 ns and 34 in 0.21. Windows gives the time as one number. The runtime splits it in the
+parts that `gettimeofday` has and joins them again, with three divisions and a call back into its own code, so
+that `get-time` is the same on every system. Left as it is.

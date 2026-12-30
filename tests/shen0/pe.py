@@ -43,7 +43,7 @@ def check(image):
         assert not size or (offset == rva and offset + size <= len(image))
 
     row, size = read("II", opt + 120)
-    assert size == 4 * 20
+    assert size == 3 * 20
     iat, length = read("II", opt + 208)
     seen = {}
     slot = iat
@@ -62,14 +62,15 @@ def check(image):
         slot += 8
         row += 20
     assert slot == iat + length
-    assert seen[b"shell32.dll"] == {b"CommandLineToArgvW"}
+    # Nothing else, since every start waits for what is loaded here.
+    assert seen.keys() == {b"kernel32.dll", b"ucrtbase.dll"}
     assert b"WideCharToMultiByte" in seen[b"kernel32.dll"]
-    assert b"_write" in seen[b"ucrtbase.dll"]
+    assert {b"_write", b"_configure_wide_argv"} <= seen[b"ucrtbase.dll"]
 
 
 def run(exe):
     check(exe.read_bytes())
-    for arg in ("", "two words", 'a "quote"', "é水😀", "ends with \\"):
+    for arg in ("", "two words", 'a "quote"', "é水😀", "ends with \\", "*.*"):
         got = subprocess.check_output([exe, arg], timeout=10)
         assert got == arg.encode() + b"\0", (arg, got)
     print("Windows command-line decoding passed")

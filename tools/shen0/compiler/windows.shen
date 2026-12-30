@@ -1,5 +1,5 @@
 (shen.x.namespace shen0
-  (externals [usize sys.win-WideCharToMultiByte sys.win-CommandLineToArgvW sys.win-args-alloc sys.win-args-free
+  (externals [usize sys.win-WideCharToMultiByte sys.win-configure-args sys.win-argc sys.win-argv sys.win-args-alloc sys.win-args-free
               sys.win-virtualalloc sys.win-virtualfree sys.win-loadlibraryw
               sys.win-getprocaddress sys.win-freelibrary sys.win-multibytetowidechar
               sys.win-queryperformancecounter sys.win-queryperformancefrequency sys.win-getsystemtimepreciseasfiletime
@@ -14,7 +14,9 @@
 
 (set *windows*
   [[sys.win-WideCharToMultiByte [usize --> [usize --> [usize --> [usize --> [usize --> [usize --> usize]]]]]] "WideCharToMultiByte"]
-   [sys.win-CommandLineToArgvW [usize --> [usize --> usize]] ["shell32.dll" "CommandLineToArgvW"]]
+   [sys.win-configure-args [usize --> usize] ["ucrtbase.dll" "_configure_wide_argv"]]
+   [sys.win-argc [usize --> usize] ["ucrtbase.dll" "__p___argc"]]
+   [sys.win-argv [usize --> usize] ["ucrtbase.dll" "__p___wargv"]]
    [sys.win-args-alloc [usize --> [usize --> usize]] "LocalAlloc"]
    [sys.win-args-free [usize --> usize] "LocalFree"]
    [sys.win-virtualalloc [usize --> [usize --> [usize --> [usize --> usize]]]] "VirtualAlloc"]

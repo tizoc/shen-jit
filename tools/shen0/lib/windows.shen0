@@ -83,25 +83,26 @@
                    (convert-args (wrap+ Wide 8) (wrap+ Args 8)
                                      (wrap+ P K) End (wrap- N 1)))))))
 
-(define run-args {usize --> usize --> i32}
-  Line Args ->
-    (let Wide (sys.win-CommandLineToArgvW Line Args)
-         N (sys.load32 Args)
-         Status (if (and (> Wide 0) (<= N 32767)
-                         (convert-args Wide Args (wrap+ Args (shl N 3)) (wrap+ Args 393216) N))
-                    (do (sys.argv.base-> Args)
-                        (sys.argv.count-> (i32.truncate-usize N))
-                        (main (i32.truncate-usize N) 4096))
-                    114)
-         _ (sys.win-args-free Wide)
-      Status))
+\\ The C library parses the arguments, leaving wildcards as they are
+\\ (mode 1), and keeps them. shell32's CommandLineToArgvW would add
+\\ the time to load that library to every start.
+(define run-args {usize --> i32}
+  Args ->
+    (let Parsed (i32.truncate-usize (sys.win-configure-args 1))
+         N (sys.load32 (sys.win-argc 0))
+      (if (and (= Parsed 0) (<= N 32767)
+               (convert-args (sys.word (sys.win-argv 0)) Args (wrap+ Args (shl N 3)) (wrap+ Args 393216) N))
+          (do (sys.argv.base-> Args)
+              (sys.argv.count-> (i32.truncate-usize N))
+              (main (i32.truncate-usize N) 4096))
+          114)))
 
 (define sys.boot {usize --> i32}
-  Line -> (let Args (sys.win-args-alloc 64 393216)
-            (if (= Args 0) 110
-                (let Status (run-args Line Args)
-                     _ (sys.win-args-free Args)
-                  Status))))
+  _ -> (let Args (sys.win-args-alloc 64 393216)
+         (if (= Args 0) 110
+             (let Status (run-args Args)
+                  _ (sys.win-args-free Args)
+               Status))))
 
 (namespace sys.win-vm
   (export sys.dlopen sys.dlsym sys.dlclose win.decommit win.wide win.narrow win.time win.control

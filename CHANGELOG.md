@@ -88,6 +88,7 @@ All notable changes to this project are documented in this file. The format is b
 - `shen-jit.xxh64` of keys of 64 bytes or more takes a third to a half less time on ARM64, and one short key
   takes a tenth less.
 - Saving an image takes a sixth to a fifth less time, and an executable a seventh.
+- On Windows every program starts about 1.8 ms sooner, a fifth of the time, as it no longer loads `shell32.dll`.
 - Debuggers and profilers name the functions of a Linux executable that the Shen/0 compiler makes from a program
   with static data or calls to C. Their addresses in its symbol table were wrong.
 - On x86-64, typed loops over floats no longer wait for unrelated results, as they had since 0.22: a Mandelbrot set

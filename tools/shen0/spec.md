@@ -1086,9 +1086,9 @@ and any initialized data. Check `elf.size` or `macho.size` first.
 The Windows x64 target is `windows-x86-64`. Ordinary programs receive
 the argument count, including the executable. A `(windows args)`
 header selects `main {i32 --> usize --> i32}` with argument count
-and page size. [Startup](lib/windows.shen0) parses the Windows
-command line with `CommandLineToArgvW` and converts the arguments to
-NUL-terminated UTF-8 for `io.with-arg`. They remain live throughout
+and page size. The Universal CRT parses the command line, without
+expanding wildcards, and [startup](lib/windows.shen0) converts the
+arguments to NUL-terminated UTF-8 for `io.with-arg`. They remain live throughout
 `main`. The PE entry stack reserves 8 MiB and initially commits 64 KiB. The Windows
 target uses the system DLLs and Universal CRT. Requesting a Linux
 service header on Windows is an error.

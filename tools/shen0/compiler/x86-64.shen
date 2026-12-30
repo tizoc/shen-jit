@@ -649,22 +649,19 @@
             (win-import C Name))
         (x86-64 C [discard (if (= Name "WideCharToMultiByte") 4 3)])))
 
-\\ The loader enters with a return address. Align once and leave
-\\ room above the home slots for CommandLineToArgvW's output count.
-\\ sys.boot converts the command line for applications using args.
+\\ The loader enters with a return address. Align once and leave the
+\\ home slots. sys.boot takes no argument, and other programs the count
+\\ of arguments, which the C library parses, unexpanded (mode 1).
 (define win-start
   C Kind ->
     (do (instruction C branch-le 4 (x-four 72 131 228 240))
-        (instruction C branch-le 4 (x-four 72 131 236 48))
-        (win-import C "GetCommandLineW")
+        (win-home C)
         (if (= Kind initial-stack)
-            (x-copy C 7 0)
-            (do (x-copy C 1 0)
-                (instruction C x-stack 4 (x-four 72 141 148 36) 2 0)
-                (win-import C ["shell32.dll" "CommandLineToArgvW"])
-                (x-copy C 1 0)
-                (win-import C "LocalFree")
-                (instruction C x-stack 3 (x-three 139 188 36) 2 0)))))
+            skip
+            (do (instruction C branch-le 5 (x-two 185 1))
+                (win-import C ["ucrtbase.dll" "_configure_wide_argv"])
+                (win-import C ["ucrtbase.dll" "__p___argc"])
+                (instruction C branch-le 2 (x-two 139 56))))))  \\ mov edi, [rax]
 
 (define windows-x86-64
   C initial-stack -> (win-start C initial-stack)
