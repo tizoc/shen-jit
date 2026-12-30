@@ -1,5 +1,5 @@
 (namespace convert
-  (export call clean?)
+  (export call clean? room)
   (import api binary data heap (foreign ctype) (inventory prim) io message numbers objects outgoing
           pointer primitives runtime (storage state space) (value vm type)))
 
@@ -11,6 +11,10 @@
 \\ A byte buffer is passed directly so aliases see the same writes.
 (constant words 6)
 (constant slots 14)
+
+\\ What a VM starts with, for these slots or a file's name of up to
+\\ 4096 bytes. It never has less.
+(constant room 512)
 
 (define reject {(handle state) --> value --> (slice u8) --> boolean}
   VM X Why -> (do (message.message VM (bytes "foreign: ") X Why) false))
@@ -28,7 +32,7 @@
 \\ Nonzero when a byte of W is 0.
 (define zeros {usize --> usize}
   W -> (bit-and (wrap- W (usize.of-halves (hex "01010101") (hex "01010101")))
-                (bit-xor W (usize.of-halves (hex "FFFFFFFF") (hex "FFFFFFFF")))
+                (bit-xor W (wrap- (usize.of 0) 1))
                 (usize.of-halves (hex "80808080") (hex "80808080"))))
 
 (define words {usize --> usize --> usize --> usize --> usize}
@@ -45,8 +49,7 @@
     (let Rest (shl (bit-and N 7) 3)
          Last (if (= Rest 0) (usize.of 0) (vm.load From (shr N 3)))
          Unused (usize.bits-word.t
-                  (word.shl (word.bits-usize (usize.of-halves (hex "FFFFFFFF") (hex "FFFFFFFF")))
-                            (i32.truncate-usize Rest)))
+                  (word.shl (word.bits-usize (wrap- (usize.of 0) 1)) (i32.truncate-usize Rest)))
       (do (vm.store To (shr N 3) Last)
           (words To From (shr N 3) (zeros (bit-or Last Unused))))))
 
@@ -55,6 +58,7 @@
     (let N (data.size X)
          Start (storage.used VM #space.convert)
          End (wrap+ Start (shr N 3) 1)
+      \\ Written out, as inlining ENSURE here costs 2 ns a string.
       (if (and (> End (storage.capacity VM #space.convert))
                (not (storage.ensure VM #space.convert End)))
           (oom VM)
@@ -100,16 +104,13 @@
 (define slot {usize --> usize --> usize}
   I W -> (if (= (usize.of #outgoing.windows) 1) I W))
 
-(define type-at {value --> usize --> usize}
-  D I -> (shr (vm.load D (wrap+ #foreign.desc.types I)) 2))
-
 \\ Argument conversion can collect only on failure. The caller has
 \\ published the full argument window before entering the foreign stub.
 \\ Doubles counts the doubles before argument I, and the rest are words.
 (define args {usize --> value --> usize --> usize --> usize --> boolean}
   _ _ N N _ -> true
   VM D I N Doubles ->
-    (let T (type-at D I)
+    (let T (shr (vm.load D (wrap+ #foreign.desc.types I)) 2)
          X (vm.load (state.raw-fp (state.make VM)) (wrap+ I 2))
       (cases (not (= T #ctype.double))
                (and (word (state.make VM) (slot I (wrap- I Doubles)) T X)
@@ -166,16 +167,13 @@
     (let D (foreign.desc.make (foreign.descriptor F))
          T (shr (foreign.desc.result D) 2)
          Fixed (shr (foreign.desc.flags D) 3)
-      (if (or (<= #slots (storage.capacity VM #space.convert))
-              (storage.ensure VM #space.convert #slots))
-          (if (convert VM (foreign.desc.base D) N)
-              (let Bits (outgoing.call VM Address (storage.base VM #space.convert) (= T #ctype.double) Fixed)
-                   _ (when (= (usize.of #outgoing.windows) 1)
-                       (state.win-error-> VM (ffi.call (state.win-get VM) 0 0 0 0 0 0)))
-                   _ (state.errno-> VM (foreign.errno VM))
-                (result VM D T Bits))
-              #vm.cleared)
-          (runtime.error VM (bytes "out of memory")))))
+      (if (convert VM (foreign.desc.base D) N)
+          (let Bits (outgoing.call VM Address (storage.base VM #space.convert) (= T #ctype.double) Fixed)
+               _ (when (= (usize.of #outgoing.windows) 1)
+                   (state.win-error-> VM (ffi.call (state.win-get VM) 0 0 0 0 0 0)))
+               _ (state.errno-> VM (foreign.errno VM))
+            (result VM D T Bits))
+          #vm.cleared)))
 
 (namespace paths
   (export beside env home lib modules self split)
@@ -381,8 +379,7 @@
            (> (state.win-main VM) 0))))
 
 (define open {(handle state) --> boolean}
-  VM -> (if-static (and (= (state.error-slot-> VM (wrap+ (linux.thread 0) 40)) 0)
-                        (storage.ensure VM #space.convert 512))
+  VM -> (if-static (= (state.error-slot-> VM (wrap+ (linux.thread 0) 40)) 0)
                    (if (isolates.worker? VM)
                        (open-worker VM (state.make (isolates.builder VM)))
                        (open-linked VM))))
@@ -397,7 +394,7 @@
         (state.win-get-> VM (state.win-get B))
         (state.win-set-> VM (state.win-set B))
         (state.error-slot-> VM (ffi.call (state.error-function B) 0 0 0 0 0 0))
-        (storage.ensure VM #space.convert 512)))
+        true))
 
 (define open-linked {(handle state) --> boolean}
   VM ->
@@ -415,8 +412,7 @@
           (when (> Lib 0) (ffi.close Lib))
           (and (> Error 0) (> Open 0) (> Find 0)
                (or (not (windows? 0)) (win-api VM DL))
-               (do (state.error-slot-> VM (ffi.call Error 0 0 0 0 0 0))
-                   (storage.ensure VM #space.convert 512))))))
+               (= (state.error-slot-> VM (ffi.call Error 0 0 0 0 0 0)) 0)))))
 
 (define errno {(handle state) --> usize}
   VM -> (usize.from-u32 (u32.bits-i32 (vm.acquire (state.error-slot VM)))))
@@ -452,7 +448,7 @@
              (ffi.call (state.open VM) Name (if (= #outgoing.apple (usize.of 1)) 6 2) 0 0 0 0)
            (= Name 0) (state.win-main VM)
            (storage.ensure VM #space.convert 1536)
-             (let Wide (foreign.wide Name (storage.address VM #space.convert 512) 4096)
+             (let Wide (foreign.wide Name (storage.address VM #space.convert #convert.room) 4096)
                (if (= Wide 0) 0 (ffi.call (state.open VM) Wide 0 0 0 0 0)))
            true 0))
 

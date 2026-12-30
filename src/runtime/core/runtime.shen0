@@ -28,7 +28,7 @@
   (export alloc arity bump call close error helper make note open own push quiet? raise
           raise-root request-bits request-mask request-shift reserve-stack rt-arguments
           rt-stack-margin silent unsupported window)
-  (import data emit foreign heap isolates jit message objects outgoing profile sites
+  (import convert data emit foreign heap isolates jit message objects outgoing profile sites
           (storage state space) stubs trace (value vm tag code exc) worker))
 
 \\ Native execution owns one adapter frame. FP, HP and the published
@@ -144,6 +144,7 @@
          (or (isolates.worker? VM) (sites.open VM))
          (storage.ensure VM #space.arguments #rt-arguments)
          (storage.ensure VM #space.equals #data.room)
+         (storage.ensure VM #space.convert #convert.room)
          (do (state.stack-max-> VM Words)
              (state.stack-end-> VM (storage.address VM #space.stack Words))
              (state.raw-fp-> VM (storage.base VM #space.stack))

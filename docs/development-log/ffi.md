@@ -497,3 +497,12 @@ glibc's `memcpy`, for about 0.6% of the distances between source and destination
 it is the frequent one, and by taking the new buffer's address without looking up its
 type. 0.21 takes 12.9 and 15.6. Of the difference, 330 instructions against 252, most
 is saved registers, moves and branches between functions.
+
+## One check of the space for a C call's arguments (2026-12-30, Apple M3 Max and Ryzen 5 5600X)
+
+Three ways of starting a VM each reserved the 512 words where a call's arguments are converted, and each call checked
+that they were there. The runtime now reserves them once as it starts, for all three, and since the area never shrinks a
+call does not ask. A call goes from 10.65 to 10.39 ns on the M3 Max and does not change on the Ryzen VM.
+
+**Rejected:** `storage.ensure` in place of the comparison written out in the conversion of a string. It takes 2 ns more a
+string, and calls 7 to 17% longer.
