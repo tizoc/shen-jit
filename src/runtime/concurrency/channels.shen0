@@ -447,20 +447,26 @@
 
 \\ One reservation may collect. After it succeeds, a single delta
 \\ relocates only pointers internal to the message, preserving cycles.
+(define field {usize --> value --> usize --> usize --> usize --> i32}
+  P X Start Bytes Delta ->
+    (when (and (value.pointer? X) (< (wrap- X Start) Bytes)) (vm.store P 0 (wrap+ X Delta))))
+
 (define fields {usize --> usize --> usize --> usize --> usize --> i32}
   _ 0 _ _ _ -> 0
   P N Start Bytes Delta ->
-    (let X (vm.load P 0)
-      (do (when (and (value.pointer? X) (< (wrap- X Start) Bytes))
-            (vm.store P 0 (wrap+ X Delta)))
-          (fields (wrap+ P 8) (wrap- N 1) Start Bytes Delta))))
+    (do (field P (vm.load P 0) Start Bytes Delta)
+        (fields (wrap+ P 8) (wrap- N 1) Start Bytes Delta)))
 
 (define scan {value --> value --> usize --> usize --> usize --> i32}
   End End _ _ _ -> 0
   P End Start Bytes Delta ->
     (let H (vm.load P 0)
-      (do (fields (heap.after P (value.first H)) (value.count H) Start Bytes Delta)
-          (scan (heap.after P (value.words H)) End Start Bytes Delta))))
+      (if (value.header? H)
+          (do (fields (heap.after P (value.first H)) (value.count H) Start Bytes Delta)
+              (scan (heap.after P (value.words H)) End Start Bytes Delta))
+          (do (field P H Start Bytes Delta)
+              (field (heap.after P 1) (vm.load P 1) Start Bytes Delta)
+              (scan (heap.after P 2) End Start Bytes Delta)))))
 
 (define adopt {(handle state) --> usize --> i32}
   _ 0 -> 0

@@ -1249,3 +1249,8 @@ how they are reserved and released on every system, and was not tried.
 Tried and left out: letting the compiler merge any function that a constant argument makes as
 short as its call. The runtime has 2,007 such calls, and the rule shortened two functions
 and doubled the time to compile it.
+
+**Pairs are relocated in the loop over objects.** The receiver found the first field, the number of
+fields and the size of each object with three calls, and a fourth went through the fields.
+Most objects are pairs, which need none of this. Receiving 1,000 numbers takes 2.3 µs instead of
+6.5 on the M3 Max and 3.2 instead of 6.8 on the Ryzen.
