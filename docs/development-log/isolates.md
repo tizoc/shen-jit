@@ -1195,3 +1195,26 @@ over 32 lists of 5,000 numbers each took 3.51 ms against 5.28. The first version
 wrote every field back in the general copier too. Sending a vector of 100,000
 immediates then took 727 µs against 643. Keeping the test that skips fields
 that need no relocation brought it back to 645 µs.
+
+## One table for the isolate operations (2026-12-29, Apple M3 Max and Ryzen 5 5600X)
+
+Polling an empty channel took 21.4 ns on the M3 Max and 29.7 on the Ryzen, against
+11.8 and 16.0 with the C runtime. Traced side by side, both take the lock once, test for a
+stop, look at the endpoints and read no clock, in 335 instructions in C and
+540 here. C chooses the operation with one `switch`. Here three functions did, each with a
+chain of comparisons and a call for what was left, and `channel.wait-any` was behind all of
+them. Now `isolates.dispatch` has one jump table with every operation, as C does, and
+`channels` exports the operations instead of a second dispatcher.
+
+`isolates.valid?`, which checks an endpoint, looked up the type of the vector again for
+each of its fields, and no longer does. The two errors about an endpoint leave the
+critical section in the function that raises them.
+
+| ns a poll | 0.21 | before | after |
+| --- | --- | --- | --- |
+| One empty channel | 11.8, 16.0 | 21.4, 29.7 | 17.1, 24.0 |
+| Four, the last ready | 16.6, 24.6 | 36.5, 53.3 | 32.4, 44.1 |
+
+It takes 470 instructions now. Of the 135 left over C, 29 are moves, 28 are branches
+and calls, 25 save or restore registers and 22 are loads, in the seven functions between the
+primitive and the lock. Other isolate operations are within 2%.

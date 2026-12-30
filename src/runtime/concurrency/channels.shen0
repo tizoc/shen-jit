@@ -1,5 +1,5 @@
 (namespace channels
-  (export destroy end generation give? index invoke monitor move send)
+  (export close create destroy end endpoint generation give? index monitor move receive send wait-any)
   (import fragments heap (isolates actor group isolate) message objects runtime
           (storage state space) (value vm tag)))
 
@@ -239,10 +239,13 @@
              (> (push VM C F) 0) (isolates.unlock VM Value)
              true (do (block VM C I Gen) (offer VM I Gen F Value)))))
 
+\\ Leave the critical section with an error about an endpoint.
 (define error {(handle state) --> usize --> value --> (slice u8) --> usize}
-  VM #isolate.receive X Why -> (message.message VM (bytes "channel.receive: ") X Why)
-  VM #isolate.receive-any X Why -> (message.message VM (bytes "channel.receive-any: ") X Why)
-  VM _ X Why -> (message.message VM (bytes "channel.wait-any: ") X Why))
+  VM Op X Why ->
+    (do (isolates.unlock VM 0)
+        (message.message VM (cases (= Op #isolate.receive) (bytes "channel.receive: ")
+                                   (= Op #isolate.receive-any) (bytes "channel.receive-any: ")
+                                   true (bytes "channel.wait-any: ")) X Why)))
 
 (define check {(handle state) --> usize --> value --> value}
   VM Op X ->
@@ -250,10 +253,10 @@
         (let C (chan.make (find VM X))
           (cases (= (chan.base C) 0) X
                  (not (= (chan.owner C) (isolates.self VM)))
-                   (do (isolates.unlock VM 0) (error VM Op X (bytes " belongs to another isolate")))
+                   (error VM Op X (bytes " belongs to another isolate"))
                  (or (> (chan.count C) 0) (> (chan.closed C) 0)) X
                  true #vm.nil))
-        (do (isolates.unlock VM 0) (error VM Op X (bytes " is not a receive endpoint")))))
+        (error VM Op X (bytes " is not a receive endpoint"))))
 
 (define ready {(handle state) --> usize --> value --> value}
   VM #isolate.receive X -> (check VM #isolate.receive X)
@@ -328,24 +331,29 @@
                             (listen VM Op L 0)
                             (wait VM Op L Deadline)))))))
 
-(define invoke {(handle state) --> usize --> value --> value --> value}
-  VM #isolate.channel A _ ->
-    (if (and (value.fix? A) (> A 0) (<= (shr A 2) 16777216)) (new VM (shr A 2))
-        (message.message VM (bytes "channel.new: ") A (bytes " is not a capacity from 1 to 2^24")))
-  VM #isolate.close A _ -> (close VM A)
-  VM #isolate.wait-any A B ->
-    (if (and (value.fix? B) (<= (shr B 2) 86400000))
-        (do (isolates.lock VM) (wait VM #isolate.wait-any A (deadline VM (shr B 2))))
-        (message.message VM (bytes "channel.wait-any: ") B
-                         (bytes " is not a number of milliseconds up to a day")))
-  VM Op A _ ->
-    (cases (or (= Op #isolate.receive) (= Op #isolate.receive-any)) (do (isolates.lock VM) (wait VM Op A 0))
-           (isolates.valid? A (isolates.tag VM #group.receiver))
+(define create {(handle state) --> value --> value}
+  VM Limit ->
+    (if (and (value.fix? Limit) (> Limit 0) (<= (shr Limit 2) 16777216)) (new VM (shr Limit 2))
+        (message.message VM (bytes "channel.new: ") Limit (bytes " is not a capacity from 1 to 2^24"))))
+
+(define receive {(handle state) --> usize --> value --> value}
+  VM Op X -> (do (isolates.lock VM) (wait VM Op X 0)))
+
+(define wait-any {(handle state) --> value --> value --> value}
+  VM L Millis ->
+    (if (and (value.fix? Millis) (<= (shr Millis 2) 86400000))
+        (do (isolates.lock VM) (wait VM #isolate.wait-any L (deadline VM (shr Millis 2))))
+        (message.message VM (bytes "channel.wait-any: ") Millis
+                         (bytes " is not a number of milliseconds up to a day"))))
+
+(define endpoint {(handle state) --> usize --> value --> value}
+  VM Op X ->
+    (cases (isolates.valid? X (isolates.tag VM #group.receiver))
              (isolates.resource VM (isolates.tag VM (if (= Op #isolate.sender) #group.sender #group.given))
-                                (index A) (generation A))
+                                (index X) (generation X))
            (= Op #isolate.sender)
-             (message.message VM (bytes "channel.sender: ") A (bytes " is not a receive endpoint"))
-           true (message.message VM (bytes "channel.give: ") A (bytes " is not a receive endpoint"))))
+             (message.message VM (bytes "channel.sender: ") X (bytes " is not a receive endpoint"))
+           true (message.message VM (bytes "channel.give: ") X (bytes " is not a receive endpoint"))))
 
 (namespace fragments
   (export message down free give? in move out)

@@ -53,7 +53,8 @@ All notable changes to this project are documented in this file. The format is b
   long for a call.
 - Calling a C function takes less than half the time, also with short strings. With a string of 1 KB or more it takes
   a fifth of the time or less.
-- `channel.wait-any` with a time of 0 takes 15 to 45% less time, as it no longer reads the clock.
+- `channel.wait-any` with a time of 0 takes a third to a half of the time, as it no longer reads the clock and gets to
+  the channels sooner.
 - Reading or setting a global takes a third to a half less time in code that was compiled before the global was
   first set.
 - Dividing a float, or an integer that is no multiple, by 2, 4, 8 or another power of two takes a quarter to a half

@@ -77,9 +77,11 @@
              (do (lock VM) (> (unlock VM (tag VM #group.running)) 0))))
 
 (define valid? {value --> usize --> boolean}
-  X Tag -> (and (primitives.is? X #type.vector) (= (data.size X) 3)
-                (= (data.get X 1) Tag) (value.fix? (data.get X 2))
-                (>= (value.fixval (data.get X 2)) 0) (value.fix? (data.get X 3))))
+  X Tag -> (and (primitives.is? X #type.vector)
+                (let P (value.ptr X)
+                  (and (= (value.size (vm.load P 0)) 3) (= (vm.load P 1) Tag)
+                       (value.fix? (vm.load P 2)) (>= (value.fixval (vm.load P 2)) 0)
+                       (value.fix? (vm.load P 3))))))
 
 (define identify {value --> usize --> usize --> usize --> value}
   X Tag I Gen ->
@@ -586,21 +588,36 @@
 
 (define dispatch {(handle state) --> usize --> value --> value --> value}
   VM Op A B ->
-    (let P (actor.make (self VM))
-      (cases (= Op #isolate.self)
-               (resource VM (tag VM #group.isolate) (actor.index P) (actor.generation P))
-             (= Op #isolate.since)
-               (do (when (value.fix? A) (since (state.base VM) (group.first (group.make (group-of VM))) (shr A 2)))
-                   (shl (tag VM #group.spawned) 2))
-             (= Op #isolate.kill)
-               (do (when (valid? A (tag VM #group.isolate))
-                     (cancel VM (actor.make (lookup-actor VM (channels.index A) (channels.generation A)))))
-                   A)
-             (= Op #isolate.monitor)
-               (if (valid? A (tag VM #group.isolate))
-                   (channels.monitor VM (channels.index A) (channels.generation A))
-                   (message.message VM (bytes "isolate.monitor: ") A (bytes " is not an isolate")))
-             true (channels.invoke VM Op A B))))
+    (jump-table Op
+      #isolate.spawn ->
+        (if-embedded (runtime.error VM (bytes "cannot spawn from an embedded runtime")) (spawn VM A B))
+      #isolate.channel -> (channels.create VM A)
+      #isolate.sender -> (channels.endpoint VM Op A)
+      #isolate.send -> (channels.send VM A B)
+      #isolate.receive -> (channels.receive VM Op A)
+      #isolate.receive-any -> (channels.receive VM Op A)
+      #isolate.close -> (channels.close VM A)
+      #isolate.give -> (channels.endpoint VM Op A)
+      #isolate.monitor ->
+        (if (valid? A (tag VM #group.isolate))
+            (channels.monitor VM (channels.index A) (channels.generation A))
+            (message.message VM (bytes "isolate.monitor: ") A (bytes " is not an isolate")))
+      #isolate.kill ->
+        (do (when (valid? A (tag VM #group.isolate))
+              (do (lock VM)
+                  (cancel VM (actor.make (lookup-actor VM (channels.index A) (channels.generation A))))
+                  (unlock VM 0)))
+            A)
+      #isolate.self ->
+        (let P (actor.make (self VM))
+          (resource VM (tag VM #group.isolate) (actor.index P) (actor.generation P)))
+      #isolate.wait-any -> (channels.wait-any VM A B)
+      #isolate.share -> (share.copy VM A)
+      #isolate.since ->
+        (do (lock VM)
+            (when (value.fix? A) (since (state.base VM) (group.first (group.make (group-of VM))) (shr A 2)))
+            (unlock VM (shl (tag VM #group.spawned) 2)))
+      _ -> #vm.nil))
 
 \\ Refuse other values first: starting isolates collects, and Op has no root.
 (define invoke {(handle state) --> value --> value}
@@ -611,16 +628,7 @@
              (if (pending? VM) (runtime.error VM (bytes "killed")) #vm.false)
            (and (= Op (value.fix #isolate.since)) (= (group-of VM) 0)) 0
            (and (= (group-of VM) 0) (not (start VM))) (objects.oom VM)
-           (= Op (value.fix #isolate.spawn))
-             (if-embedded (runtime.error VM (bytes "cannot spawn from an embedded runtime"))
-                          (spawn VM (primitives.arg VM 1) (primitives.arg VM 2)))
-           (= Op (value.fix #isolate.share)) (share.copy VM (primitives.arg VM 1))
-           (= Op (value.fix #isolate.send)) (channels.send VM (primitives.arg VM 1) (primitives.arg VM 2))
-           true
-             (let Id (shr Op 2) A (primitives.arg VM 1) B (primitives.arg VM 2)
-               (if (or (= Id #isolate.since) (= Id #isolate.kill))
-                   (do (lock VM) (unlock VM (dispatch VM Id A B)))
-                   (dispatch VM Id A B)))))
+           true (dispatch VM (shr Op 2) (primitives.arg VM 1) (primitives.arg VM 2))))
 
 (define dispose {(handle state) --> usize --> usize}
   _ 0 -> 0
