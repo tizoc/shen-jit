@@ -2,6 +2,46 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Repeated ARM64 constants in Shen/0 (2026-12-31, Apple M3 Max, macOS arm64)
+
+Tried three ways to cut the instructions spent making constants,
+against the compiler at `9466def0`. None gave enough back in programs to keep.
+
+- **Masks.** Put a repeated run of bits into AND, ORR or EOR itself.
+  The byte reversal in XXH3 went from 25 instructions to 13. This
+  saved 344 bytes across the runtime.
+- **Pool.** With those masks, put large constants after the code,
+  once each, and load them with PC-relative LDR. This saved 1,920
+  bytes including the pool. A load can take longer than the moves
+  it replaces.
+- **Reuse.** With the masks alone, keep a binding for a wide constant
+  used more than once when its upper half is nonzero and differs from
+  its lower half. That let the allocator keep the multiplier of
+  `xxhash.rrmxmx` in a register. It saved another 40 bytes.
+
+Nanoseconds per hash in a Shen/0 loop adding up the results, medians
+of 12 rounds with the order rotated. Moving the code by changing an
+unrelated callback kept the gains at 12 and 16 bytes. At four bytes
+the baseline itself moved from 2.08 to 2.27 ns.
+
+| Bytes | Before | Masks | Pool | Reuse |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 2.08 | 2.21 | 2.24 | 2.17 |
+| 12 | 2.54 | 2.22 | 2.15 | 2.21 |
+| 16 | 2.54 | 2.21 | 2.14 | 2.21 |
+| 64 | 4.10 | 4.14 | 4.01 | 4.09 |
+| 241 | 16.35 | 16.25 | 16.31 | 16.34 |
+| 8,192 | 175.71 | 176.11 | 176.03 | 176.10 |
+
+Three million calls of `shen-jit.hash` on a 12-byte string took
+86.6, 80.5, 77.5 and 80.5 million cycles respectively. Hashing 1,346
+file names 1,000 times took 63.3, 62.1, 60.9 and 61.9 million cycles.
+Looking them up in a dictionary took 98.1, 98.5, 99.3 and 98.9.
+Parsing JSON and Markdown moved by less than 0.5% (12 rounds).
+The median ratio over the 68 benchmarks long enough to compare was
+1.00 in all three trials. The kernel suite, extension tests and
+standard library install were within 1%, THORN within 2%.
+
 ## Shrink-wrapping register saves in Shen/0 (2026-12-31, Apple M3 Max, macOS arm64)
 
 Tried testing the last word argument against a small constant in x0
