@@ -46,16 +46,17 @@
                   (scan-continuation? (scan-byte Data (+ I 3) End))) 4)
             (true (scan-fail I "invalid UTF-8")))))
 
+\\ Only <escaped> reaches this decoder. <escape> already required four hex digits
+\\ after each u. Letters in either case have low nibbles 1..6, for values 10..15.
 (define scan-hex
-  B I -> (cond ((and (>= B 48) (<= B 57)) (- B 48))
-               ((and (>= B 65) (<= B 70)) (- B 55))
-               ((and (>= B 97) (<= B 102)) (- B 87))
-               (true (scan-fail I "invalid Unicode escape"))))
+  B -> (if (< B 65) (- B 48) (+ 9 (shen-jit.bit-and B 15))))
 
 (define scan-hex4
-  _ I _ 0 Acc -> Acc
-  Data I End N Acc -> (scan-hex4 Data (+ I 1) End (- N 1)
-                       (+ (* Acc 16) (scan-hex (scan-byte Data I End) I))))
+  Data I ->
+    (+ (* 4096 (scan-hex (shen-jit.u8 Data I)))
+       (+ (* 256 (scan-hex (shen-jit.u8 Data (+ I 1))))
+          (+ (* 16 (scan-hex (shen-jit.u8 Data (+ I 2))))
+             (scan-hex (shen-jit.u8 Data (+ I 3)))))))
 
 \\ A JSON scalar always uses UTF-8, including scalars below 256.
 (define scan-scalar
@@ -76,11 +77,11 @@
 
 (define scan-unicode
   Data I Stop Out K Shift ->
-    (let N (scan-hex4 Data (+ I 2) Stop 4 0)
+    (let N (scan-hex4 Data (+ I 2))
       (cond ((and (>= N 55296) (<= N 56319))
               (if (and (< (+ I 7) Stop) (= (shen-jit.u8 Data (+ I 6)) 92)
                        (= (shen-jit.u8 Data (+ I 7)) 117))
-                  (let Low (scan-hex4 Data (+ I 8) Stop 4 0)
+                  (let Low (scan-hex4 Data (+ I 8))
                     (if (and (>= Low 56320) (<= Low 57343))
                         (scan-decode Data (+ I 12) Stop Out
                           (scan-scalar Out K (+ 65536 (+ (* (- N 55296) 1024) (- Low 56320)))) Shift)
@@ -94,10 +95,10 @@
   Data I Stop Out K Shift ->
     (let B (shen-jit.u8 Data I)
       (if (= B 92)
-          (let E (scan-byte Data (+ I 1) Stop)
+          (let E (shen-jit.u8 Data (+ I 1))
             (if (= E 117)
                 (scan-unicode Data I Stop Out K Shift)
-                (let Byte (cond ((element? E [34 47 92]) E)
+                (let Byte (cond ((or (= E 34) (= E 47) (= E 92)) E)
                                  ((= E 98) 8) ((= E 102) 12) ((= E 110) 10)
                                  ((= E 114) 13) ((= E 116) 9)
                                  (true (scan-fail (+ I Shift) "invalid escape")))
@@ -233,8 +234,8 @@
 (defgrammar <raw> (* <char>);)
 (defgrammar <hex> B where (or (and (>= B 48) (<= B 57)) (and (>= B 65) (<= B 70)) (and (>= B 97) (<= B 102)));)
 (defgrammar <escape>
-  B where (element? B [34 47 92 98 102 110 114 116]);
-  117 (require <hex> <hex> <hex> <hex> "invalid Unicode escape");)
+  117 (require <hex> <hex> <hex> <hex> "invalid Unicode escape");
+  B where (or (= B 34) (= B 47) (= B 92) (= B 98) (= B 102) (= B 110) (= B 114) (= B 116));)
 (defgrammar <part> <char>; 92 (require <escape> "invalid escape");)
 (defgrammar <escaped> (* <part>);)
 (defgrammar <string>
@@ -298,16 +299,22 @@
   (:ok [end]) -> (ok [])
   Result -> Result)
 
-(define decode-view
-  View DepthLimit -> (grammar.parse-read (<document> DepthLimit) View (/. At Message (syntax View At Message))))
+\\ The complete string and checked views give the grammar the same absolute byte
+\\ range. The string needs no descriptor, and a slice keeps its original offsets.
+(define decode-range
+  Data Start End Limits ->
+    (if (> (- End Start) (fst Limits))
+        (error "json: input exceeds byte limit")
+        (grammar.parse-range (<document> (snd Limits)) Data Start End
+          (/. At Message (syntax Data End At Message)))))
 
 \\ At the end of the input, whatever was expected, the input ended. A string that stopped short
 \\ did so at a control byte or at bytes that are not UTF-8.
 (define syntax
-  View At _ -> (scan-fail At "unexpected end") where (>= At (buffer.read-end View))
-  View At "unterminated string" ->
-    (scan-fail At (if (< (shen-jit.u8 (buffer.read-owner View) At) 32) "unescaped control byte" "invalid UTF-8"))
-  _ At Message -> (scan-fail At Message))
+  _ End At _ -> (scan-fail At "unexpected end") where (>= At End)
+  Data _ At "unterminated string" ->
+    (scan-fail At (if (< (shen-jit.u8 Data At) 32) "unescaped control byte" "invalid UTF-8"))
+  _ _ At Message -> (scan-fail At Message))
 
 (define options
   Options -> (configure Options 1048576 128 []))
@@ -329,9 +336,13 @@
 
 (define decode-read
   View Options ->
-    (let Limits (options Options)
-         _ (if (<= (buffer.read-length View) (fst Limits)) true (error "json: input exceeds byte limit"))
-      (decode-view View (snd Limits))))
+    (let Limits (options Options) V (buffer.read-check View)
+      (decode-range (buffer.view.owner V) (buffer.view.start V) (buffer.view.end V) Limits)))
+
+(define decode-source
+  Data Options -> (decode-range Data 0 (shen-jit.bytes-length Data) (options Options)))
+
+(declare decode-source [buffer.source --> [[list option] --> value]])
 
 \\ A string value, or an array's values; any other value raises.
 (define json.string

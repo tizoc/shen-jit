@@ -68,6 +68,9 @@ for n in range(256):
     expectations.append(expected)
     forms.append(f'(output \"JSON-ENCODED {n} ~A~%\" (json.stringify {shen_value(expected)} []))')
     forms.append(
+        f'(if (= (json.parse {shen_string(text)} []) '
+        f'{shen_value(expected)}) true (error "JSON string oracle case {n}"))')
+    forms.append(
         f'(if (= (json.decode (buffer.from-string {shen_string(text)}) []) '
         f'{shen_value(expected)}) true (error "JSON oracle case {n}"))')
 forms.append('(output "256 independent JSON cases passed~%")')

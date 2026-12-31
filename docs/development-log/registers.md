@@ -2,6 +2,55 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## JSON escapes and the input view (2026-12-31, M3 Max and Ryzen VM)
+
+The earlier experiment removing the string's input view made an array
+of 200 escaped strings look slower. Repeating it after 400,000 scalar
+parses, 80,000 small objects and 375 object arrays reproduced a 2.0%
+loss on M3 Max and 4.1% on the Ryzen VM. With the escaped row shortened
+to one parse, the original program had collected seven times and the
+one without the view six. With all 540 parses both had collected seven
+times. Allocating less earlier moved a collection into this row.
+
+With 256 MiB semispaces there were no collections. The difference fell
+to −0.1% and +0.6%. In one process alternating the two paths into the
+same parser, with a collection before timing each, the difference was
+under 0.4% on both machines. The original row measured where the work
+fell in the sequence, including GC.
+
+Pass the checked input range straight to the grammar. An eight-digit
+number now takes five allocations instead of six, measured with a
+collection at each allocation. Check for u first and compare simple
+escapes directly. The grammar already requires four hexadecimal digits
+for a Unicode escape, so decode the four positions without a second
+validation loop. Keep the surrogate checks and stream offsets. In the
+original order the escaped row now took 17.8% and 15.7% less time.
+
+Median elapsed time changes in 15 alternating pairs, sealed and
+optimised, collecting after warmup before timing each row. Negative
+means less time. Each array of strings has 200 elements. The mixed case
+has two escaped BMP letters, a newline and an escaped surrogate pair.
+
+| Work | M3 Max | Ryzen VM |
+| --- | ---: | ---: |
+| Eight-digit number | −20.0% | −17.5% |
+| 70-byte object | −3.8% | −1.2% |
+| Mixed escapes | −20.1% | −16.3% |
+| Simple escapes | −5.9% | −5.9% |
+| Unicode escapes | −24.7% | −22.5% |
+| Lines of the grammar guide as JSON | −4.1% | −3.1% |
+| Mixed escapes through a reader | −16.7% | −13.1% |
+| Simple escapes through a reader | −4.7% | −2.9% |
+| 200 objects | 0.0% | +3.6% |
+| Plain strings | +1.2% | +5.6% |
+| Repository paths | +4.3% | +5.3% |
+
+The losses without escapes varied with the run. In separate processes
+per workload with the default heap, eight pairs, the object array took
+0.1% and 1.4% longer, plain strings −1.0% and +1.3%, paths +1.2% and
++2.1%. With 128 MiB semispaces the path list still cost 1.7% more on the
+VM. Mixed escapes gained 18–20% in both isolated runs.
+
 ## Checked range copies (2026-12-31, M3 Max and Ryzen VM)
 
 `buffer.bytes-range` and `buffer.string-range` check the logical view and

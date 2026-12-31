@@ -113,4 +113,8 @@
   (freeze
     (json-stream.read "0 c#34;c#92;ud800c#34;" 1)))
 
+(json-stream.check "one byte chunks across a mixed case pair and a simple escape"
+  [["🐝c#10;"] (:result.ok [])]
+  (freeze (json-stream.read "c#34;c#92;uD83dc#92;udC1Dc#92;nc#34;" 1)))
+
 (output "~A passed, ~A failed~%" (value json-stream.passed) (value json-stream.failed))

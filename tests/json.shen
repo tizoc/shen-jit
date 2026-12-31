@@ -27,6 +27,16 @@
   (freeze (json.parse "[[],null,{}]" [])))
 (json-test.check "Unicode, paired surrogate and NUL" "éλ😀c#0;"
   (freeze (json.parse "c#34;c#92;u00e9c#92;u03bbc#92;ud83dc#92;ude00c#92;u0000c#34;" [])))
+(json-test.check "mixed case hex and adjacent simple escapes" "λc#10;🐝c#34;c#92;/c#8;c#12;c#13;c#9;"
+  (freeze (json.parse "c#34;c#92;u03Bbc#92;nc#92;uD83dc#92;uDc1Dc#92;c#34;c#92;c#92;c#92;/c#92;bc#92;fc#92;rc#92;tc#34;" [])))
+(json-test.check "escape cut by a slice keeps the absolute end" "json: byte 8: unexpected end"
+  (freeze (trap-error (json.decode-read (buffer.read-slice (buffer.string-view "!!c#34;c#92;u03bbc#34;!") 2 6) [])
+                      (/. E (error-to-string E)))))
+(map (/. Digits
+       (json-test.check "each hex digit is required" "json: byte 3: invalid Unicode escape"
+         (freeze (trap-error (json.parse (cn "c#34;c#92;u" (cn Digits "c#34;")) [])
+                             (/. E (error-to-string E))))))
+  ["G000" "0g00" "00:0" "000/"])
 (json-test.check "very large numbers retain spelling" [number "-123456789012345678901234567890.001e+10000"]
   (freeze (json.parse "-123456789012345678901234567890.001e+10000" [])))
 (json-test.check "encoding owns canonical escapes" "c#34;c#92;c#34;c#92;c#92;c#92;nc#92;tc#92;u0000é😀c#34;"
