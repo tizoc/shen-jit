@@ -68,6 +68,7 @@ a signature is the namespace's own unless it is imported or external, so `buffer
 | `word.<`, `word.<=`, `word.>`, `word.>=` | `word.t --> word.t --> boolean` | Comparisons of words read as signed |
 | `word.u<`, `word.u<=`, `word.u>`, `word.u>=` | `word.t --> word.t --> boolean` | The same, read as unsigned |
 | `word.get` | `buffer.storage --> fixnum --> word.t` | The word in 8 bytes at a byte index, little-endian |
+| `word.read-le` | `buffer.source --> fixnum --> word.t` | The same read over a [read-only source](buffers.md#reading-strings-without-copying) |
 | `word.set` | `buffer.storage --> fixnum --> word.t --> buffer.storage` | The bytes, with a word there |
 | `word.hex` | `word.t --> string` | Its 16 hexadecimal digits, most significant first |
 

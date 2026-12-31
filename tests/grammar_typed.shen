@@ -24,6 +24,8 @@
 (defgrammar <gt.field> {==> (string * fixnum)}
   <gt.word> "=" (require (<gt.number> 0) "expected a number") := (@p <gt.word> <gt.number>);)
 
+(defgrammar <gt.borrow> {==> buffer.read-view} "[" (read-span <gt.letters>) "]" := <gt.letters>;)
+
 (defgrammar <gt.bracketed> {==> buffer.view} "[" (span <gt.letters>) "]" := <gt.letters>;)
 
 (defgrammar <gt.short> {==> fixnum} (at A) <gt.letters> (at Z) (where (fx< (fx- Z A) 5)) := (fx- Z A);)
@@ -80,6 +82,14 @@
       (@p "a required item's message" (= (gt.error (freeze (grammar.parse <gt.field> (gt.view "ab=x") (function gt.raise))))
                                          "expected a number at 3"))
       (@p "trailing input" (= (gt.error (freeze (gt.numbers "1 2x"))) "trailing input at 3"))
+      (@p "read-only capture" (let V (buffer.string-view "![abc]!") W (buffer.read-slice V 1 5)
+                                   R (grammar.parse-read <gt.borrow> W (function gt.raise))
+                                (and (grammar.match-read? <gt.borrow> W)
+                                     (= (buffer.read-offset R) 2) (= (buffer.read-string R) "abc"))))
+      (@p "writable capture owns a copy" (let V (gt.view "[abc]")
+                                             R (grammar.parse-read <gt.bracketed> (buffer.read-only V) (function gt.raise))
+                                             _ (buffer.u8-> R 0 122)
+                                          (= (buffer.string V) "[abc]")))
       (@p "a span" (= (buffer.string (grammar.parse <gt.bracketed> (gt.view "[abc]") (function gt.raise))) "abc"))
       (@p "positions" (= (grammar.parse <gt.short> (gt.view "abcd") (function gt.raise)) 4))
       (@p "a guard over positions" (= (gt.error (freeze (grammar.parse <gt.short> (gt.view "abcdef") (function gt.raise))))

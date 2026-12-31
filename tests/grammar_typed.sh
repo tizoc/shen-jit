@@ -32,6 +32,11 @@ refused() {
   passed=$((passed + 1))
 }
 
+refused 'type error in rule 1 of bad.go' '(define bad.go {string --> buffer.storage} S -> (buffer.string-source S))'
+refused 'type error in rule 1 of bad.go' '(define bad.go {buffer.source --> buffer.storage} S -> (shen-jit.u8! S 0 65))'
+refused 'type error in rule 1 of bad.go' '(define bad.go {buffer.read-view --> buffer.view} V -> (buffer.u8-> V 0 65))'
+refused 'type error in rule 1 of bad.go' '(define bad.go {buffer.read-view --> buffer.storage} V -> (buffer.view.owner V))'
+refused 'type error in rule 1 of <bad.x>.types' '(defgrammar <bad.x> {==> buffer.view} (read-span <bad.letters>) := <bad.letters>;)'
 refused 'type error in rule 2 of <bad.x>.types' '(defgrammar <bad.x> {==> number} "a" := 1; B := "b";)'
 refused 'type error in rule 1 of <bad.x>.types' '(defgrammar <bad.x> {==> number} B := 1 where B;)'
 refused 'type error in rule 1 of <bad.x>.types' '(defgrammar <bad.x> {==> number} B (where (> B "a")) := 1;)'

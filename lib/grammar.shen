@@ -21,9 +21,9 @@
   (use io)
   (use shen-jit)
   (import struct defstruct)
-  (externals [? at defgrammar eof none plain ready require skip span text u16-be u32-be unknown])
+  (externals [? at defgrammar eof none plain ready require skip span read-span text u16-be u32-be unknown])
   (shadow bind call compile done every? inline list pos read run stream subst type value)
-  (export finish match? parse parse-range prepare read read-within state defgrammar)
+  (export finish match? match-read? parse parse-read parse-range prepare read read-within state defgrammar)
 
 (define grammar.error
   S At Message -> (do (address-> S 1 At) (address-> S 2 Message) -2))
@@ -31,7 +31,14 @@
 \\ A parse's state, of the type state: a caller that keeps one parses with <rule>.parse-at again and again,
 \\ which then allocates nothing itself.
 (define state
-  -> (address-> (absvector 3) 0 skip))
+  -> (address-> (address-> (absvector 4) 0 skip) 3 false))
+
+\\ A writable span must not give access to a read-only input, even when backed by bytes.
+(define read-state
+  -> (address-> (state) 3 true))
+
+(define capture
+  S B A Z -> (if (<-address S 3) (copy-span B A Z) (buffer.make B A Z)))
 
 (declare state [--> state])
 
@@ -44,10 +51,19 @@
                         true (Fail P "trailing input")))
 
 \\ The view is checked once, then read as cursor.shen reads it: owner, start and end.
+(define parse-read
+  Rule View Fail ->
+    (let V (buffer.read-check View) S (read-state) At (buffer.view.start V) End (buffer.view.end V)
+      (result ((fn Rule) (buffer.view.owner V) At End S) S At End Fail)))
+
 (define parse
   Rule View Fail ->
     (let V (buffer.check View) S (state) At (buffer.view.start V) End (buffer.view.end V)
       (result ((fn Rule) (buffer.view.owner V) At End S) S At End Fail)))
+
+(define match-read?
+  Rule View -> (let V (buffer.read-check View) End (buffer.view.end V)
+                 (= ((fn Rule) (buffer.view.owner V) (buffer.view.start V) End (read-state)) End)))
 
 (define match?
   Rule View -> (let V (buffer.check View) End (buffer.view.end V)
@@ -224,18 +240,24 @@
          View (gensym (protect V)) Fail (gensym (protect F)) R (gensym (protect R)) Limit (gensym (protect L))
          St (gensym (protect S)) A (gensym (protect A)) E (gensym (protect E))
          Parse (client-name Name ".parse")
+         ParseRead (client-name Name ".parse-read")
          Match (client-name Name ".match?")
+         MatchRead (client-name Name ".match-read?")
          Read (client-name Name ".read")
          ParseAt (client-name Name ".parse-at")
          EndAt (client-name Name ".end-at")
          Result [result.t [io.error * [option.t Value]]]
          _ (declare Parse (arrows (append Types [buffer.view (arrows [fixnum string] Value)]) Value))
+         _ (declare ParseRead (arrows (append Types [buffer.read-view (arrows [fixnum string] Value)]) Value))
          _ (declare Match (arrows (append Types [buffer.view]) boolean))
+         _ (declare MatchRead (arrows (append Types [buffer.read-view]) boolean))
          _ (declare Read (arrows (append Types [io.reader fixnum (arrows [fixnum string] Result)]) Result))
          _ (declare ParseAt (arrows (append Types [state buffer.view fixnum fixnum (arrows [fixnum string] Value)]) Value))
          _ (declare EndAt (arrows (append Types [state buffer.view fixnum fixnum]) fixnum))
-         _ (eval (append [define Parse | Params] [View Fail -> (parse-form [Name | Params] View Fail)]))
-         _ (eval (append [define Match | Params] [View -> (match-form [Name | Params] View)]))
+         _ (eval (append [define Parse | Params] [View Fail -> (parse-form [Name | Params] View Fail buffer.check state)]))
+         _ (eval (append [define ParseRead | Params] [View Fail -> (parse-form [Name | Params] View Fail buffer.read-check read-state)]))
+         _ (eval (append [define Match | Params] [View -> (match-form [Name | Params] View buffer.check state)]))
+         _ (eval (append [define MatchRead | Params] [View -> (match-form [Name | Params] View buffer.read-check read-state)]))
          _ (eval (append [define Read | Params] [R Limit Fail -> (read-form [Name | Params] R Limit Fail)]))
          _ (eval (append [define ParseAt | Params] [St View A E Fail -> (parse-at-form [Name | Params] St View A E Fail)]))
          _ (eval (append [define EndAt | Params] [St View A E -> (end-at-form [Name | Params] St View A E)]))
@@ -275,6 +297,7 @@
 (define value-type
   _ [_ text] -> string
   _ [_ span] -> buffer.view
+  _ [_ read-span] -> buffer.read-view
   Name [R _] -> (let Sig (sig-of R)
                   (if (empty? Sig)
                       (error "defgrammar ~A: ~A's value has no type: give ~A a signature" Name R R)
@@ -314,7 +337,7 @@
   [[skip N] | Items] -> [[fx>= N 0] | (checks Items)]
   [[require | Rest] | Items] ->
     (append (checks (butlast Rest)) [[= (last Rest) ""] | (checks Items)])
-  [[F X] | Items] -> (append (checks [X]) (checks Items)) where (element? F [* + ? text span])
+  [[F X] | Items] -> (append (checks [X]) (checks Items)) where (element? F [* + ? text span read-span])
   [[R | Args] | Items] -> [(append [(client-name R ".match?") | Args] [[buffer.new 0]]) | (checks Items)]
     where (and (nonterminal? R) (cons? Args) (not (untyped? R)))
   [_ | Items] -> (checks Items))
@@ -406,7 +429,7 @@
   [X | Items] -> [[X | 4] | (called Items)] where (and (nonterminal? X) (not (element? X [<e> <end>])))
   [[R | Args] | Items] -> [[R | (+ 4 (length Args))] | (called Items)] where (nonterminal? R)
   [[F | Args] | Items] -> (append (called (if (= F require) (butlast Args) Args))
-                                  (called Items)) where (element? F [* + ? text span require])
+                                  (called Items)) where (element? F [* + ? text span read-span require])
   [_ | Items] -> (called Items))
 
 (define every?
@@ -491,7 +514,7 @@
   [where G] -> [G]
   [require | Rest] -> [(last Rest) | (mapcan (function item-uses) (butlast Rest))]
   [R | Args] -> Args where (nonterminal? R)
-  [F X] -> (item-uses X) where (element? F [* + ? text span])
+  [F X] -> (item-uses X) where (element? F [* + ? text span read-span])
   _ -> [])
 
 (define top
@@ -499,7 +522,7 @@
   [X | Items] -> [[X | plain] | (top Items)] where (nonterminal? X)
   [[R | _] | Items] -> [[R | plain] | (top Items)] where (nonterminal? R)
   [[Capture R] | Items] -> [[(rule-name R) | Capture] | (top Items)]
-    where (and (element? Capture [text span]) (rule-form? R))
+    where (and (element? Capture [text span read-span]) (rule-form? R))
   [[require | Rest] | Items] -> (append (top (butlast Rest)) (top Items))
   [_ | Items] -> (top Items))
 
@@ -824,7 +847,10 @@
       (/. P V [shen-jit.bytes->string (buf C) (pos Pos) [- P (pos Pos)]]) true Items Done)
     where (rule-form? R)
   C [span R] Items Pos Fail Done ->
-    (call C R Pos Fail (/. P V [buffer.make (buf C) (pos Pos) P]) true Items Done)
+    (call C R Pos Fail (/. P V [capture (s C) (buf C) (pos Pos) P]) true Items Done)
+    where (rule-form? R)
+  C [read-span R] Items Pos Fail Done ->
+    (call C R Pos Fail (/. P V [buffer.read-make (buf C) (pos Pos) P]) true Items Done)
     where (rule-form? R)
   C [require | Rest] Items Pos Fail Done ->
     (let Message (last Rest)
@@ -1031,9 +1057,13 @@
   [in-class _ _ Guard] -> Guard
   [by _ X] -> X
   [at-position X] -> X
-  [parse Rule View Fail] -> (client Rule ".parse" [View Fail] (parse-form Rule View Fail))
+  [parse-read Rule View Fail] -> (client Rule ".parse-read" [View Fail] (parse-form Rule View Fail buffer.read-check read-state))
     where (rule-form? Rule)
-  [match? Rule View] -> (client Rule ".match?" [View] (match-form Rule View))
+  [match-read? Rule View] -> (client Rule ".match-read?" [View] (match-form Rule View buffer.read-check read-state))
+    where (rule-form? Rule)
+  [parse Rule View Fail] -> (client Rule ".parse" [View Fail] (parse-form Rule View Fail buffer.check state))
+    where (rule-form? Rule)
+  [match? Rule View] -> (client Rule ".match?" [View] (match-form Rule View buffer.check state))
     where (rule-form? Rule)
   [parse-range Rule Buffer At End Fail] -> (range-form Rule Buffer At End Fail)
     where (rule-form? Rule)
@@ -1064,9 +1094,9 @@
 
 \\ With the rule named, a parse calls it directly, and Fail is evaluated only when it fails.
 (define parse-form
-  Rule View Fail ->
+  Rule View Fail Check State ->
     (let V (gensym (protect V)) S (gensym (protect S)) At (gensym (protect At)) End (gensym (protect End))
-      [let V [buffer.check View] S [state] At [buffer.view.start V] End [buffer.view.end V]
+      [let V [Check View] S [State] At [buffer.view.start V] End [buffer.view.end V]
         (parsed-whole (call-rule Rule [buffer.view.owner V] At End S) S At End Fail)]))
 
 \\ A range of a view, by offsets in it, with a state the caller keeps, so that the parse allocates nothing
@@ -1099,10 +1129,10 @@
       [let P Call [if [= P End] [<-address S 0] [failed P S At Fail]]]))
 
 (define match-form
-  Rule View ->
+  Rule View Check State ->
     (let V (gensym (protect V)) End (gensym (protect End))
-      [let V [buffer.check View] End [buffer.view.end V]
-        [= (call-rule Rule [buffer.view.owner V] [buffer.view.start V] End [state]) End]]))
+      [let V [Check View] End [buffer.view.end V]
+        [= (call-rule Rule [buffer.view.owner V] [buffer.view.start V] End [State]) End]]))
 
 (define range-form
   Rule Buffer At End Fail ->
@@ -1267,7 +1297,8 @@
 (define rewrite
   Buf End [< X End] -> (let Y (rewrite Buf End X) [or [< Y [<-address End 0]] [refill End Y]])
   Buf End [and [< _ End] Tests] -> (conj (each-byte Buf End Tests)) where (literal? Buf Tests)
-  Buf End [buffer.make Buf A Z] -> [copy-span Buf (rewrite Buf End A) (rewrite Buf End Z)]
+  Buf End [buffer.read-make Buf A Z] -> [buffer.read-only [copy-span Buf (rewrite Buf End A) (rewrite Buf End Z)]]
+  Buf End [capture _ Buf A Z] -> [copy-span Buf (rewrite Buf End A) (rewrite Buf End Z)]
   Buf End [at-position X] -> [+ (rewrite Buf End X) [io.position [<-address End 1]]]
   Buf End [F Buf A End S | Rest] ->
     [(stream F) Buf (rewrite Buf End A) End S | (map (/. X (rewrite Buf End X)) Rest)]

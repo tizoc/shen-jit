@@ -11,10 +11,10 @@
 (shen.x.namespace word
   (use shen-jit)
   (shadow + - * < <= > >= get set)
-  (externals [buffer.storage wof wfixnum wfloat wget w+ w- w* wand wor wxor wshl wshr wsar wrotl wrotr
+  (externals [buffer.storage buffer.source wof wfixnum wfloat wget w+ w- w* wand wor wxor wshl wshr wsar wrotl wrotr
               w< w<= wu< wu<=])
   (export t of to-fixnum to-float + - * bit-and bit-or bit-xor bit-not shl shr sar rotl rotr
-          < <= > >= u< u<= u> u>= get set hex)
+          < <= > >= u< u<= u> u>= get read-le set hex)
 
 \\ A fixnum as a word, and back, which raises integer overflow for a word that is no fixnum.
 (define of X -> (shen-jit.word-op wof X 0))
@@ -43,6 +43,7 @@
 
 \\ The word in 8 bytes at I, and bytes with W there.
 (define get B I -> (shen-jit.word-op wget B I))
+(define read-le B I -> (shen-jit.word-op wget B I))
 (define set B I W -> (shen-jit.copy-bytes B I W 0 8))
 
 \\ The word's 16 hexadecimal digits, most significant first, as a word prints as the bytes it is.
@@ -62,6 +63,7 @@
      [shl shr sar rotl rotr])
 (map (/. F (declare F [t --> [t --> boolean]]))
      [< <= u< u<=])
+(declare read-le [buffer.source --> [fixnum --> t]])
 (declare get [buffer.storage --> [fixnum --> t]])
 (declare set [buffer.storage --> [fixnum --> [t --> buffer.storage]]])
 (declare hex [t --> string])

@@ -11,9 +11,9 @@
   (use io)
   (use shen-jit)
   (import struct defstruct)
-  (externals [? at byte-limit defgrammar depth-limit object require span text])
+  (externals [? at byte-limit defgrammar depth-limit object require read-span text])
   (shadow <e> array read value)
-  (export from-string from-number from-array from-null empty-object array decode encode integer json.number => number
+  (export from-string from-number from-array from-null empty-object array decode decode-read encode integer json.number => number
     json.string => string option parse read stringify value object null)
 
 (define scan-fail
@@ -239,7 +239,7 @@
 (defgrammar <escaped> (* <part>);)
 (defgrammar <string>
   34 (text <raw>) 34 := <raw>;
-  34 (at P) (span <escaped>) (require 34 "unterminated string") := (unescape <escaped> P);)
+  34 (at P) (read-span <escaped>) (require 34 "unterminated string") := (unescape <escaped> P);)
 
 \\ Depth counts the containers around a value; a container at the limit is refused.
 (defgrammar (<value> Depth Limit)
@@ -299,14 +299,14 @@
   Result -> Result)
 
 (define decode-view
-  View DepthLimit -> (grammar.parse (<document> DepthLimit) View (/. At Message (syntax View At Message))))
+  View DepthLimit -> (grammar.parse-read (<document> DepthLimit) View (/. At Message (syntax View At Message))))
 
 \\ At the end of the input, whatever was expected, the input ended. A string that stopped short
 \\ did so at a control byte or at bytes that are not UTF-8.
 (define syntax
-  View At _ -> (scan-fail At "unexpected end") where (>= At (buffer.end View))
+  View At _ -> (scan-fail At "unexpected end") where (>= At (buffer.read-end View))
   View At "unterminated string" ->
-    (scan-fail At (if (< (shen-jit.u8 (buffer.owner View) At) 32) "unescaped control byte" "invalid UTF-8"))
+    (scan-fail At (if (< (shen-jit.u8 (buffer.read-owner View) At) 32) "unescaped control byte" "invalid UTF-8"))
   _ At Message -> (scan-fail At Message))
 
 (define options
@@ -325,9 +325,12 @@
   _ _ _ _ -> (error "json: options must be [Name Number] pairs"))
 
 (define decode
+  View Options -> (decode-read (buffer.read-only (buffer.check View)) Options))
+
+(define decode-read
   View Options ->
     (let Limits (options Options)
-         _ (if (<= (buffer.length View) (fst Limits)) true (error "json: input exceeds byte limit"))
+         _ (if (<= (buffer.read-length View) (fst Limits)) true (error "json: input exceeds byte limit"))
       (decode-view View (snd Limits))))
 
 \\ A string value, or an array's values; any other value raises.
@@ -510,6 +513,7 @@
   ___________________________
   [depth-limit N] : option;)
 
+(declare decode-read [buffer.read-view --> [[list option] --> value]])
 (declare decode [buffer.view --> [[list option] --> value]])
 (declare read [io.reader --> [[list option] --> [result.t [io.error * [option.t value]]]]])
 (declare json.number [string --> value])

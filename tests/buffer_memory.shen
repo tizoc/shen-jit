@@ -27,6 +27,8 @@
       (let Saved (buffer.bytes S)
         (do (memory.free M)
             (buffer-memory.check "owned capture after close" 7 (freeze (shen-jit.u8 Saved 0)))))
+      (buffer-memory.raises "read view after close" (freeze (buffer.read-u8 (buffer.read-only S) 0)))
+      (buffer-memory.raises "closed read source" (freeze (buffer.read-wrap (buffer.storage-source M))))
       (buffer-memory.raises "view after close" (freeze (buffer.u8 S 0)))
       (buffer-memory.raises "empty slice after close" (freeze (buffer.slice S 0 0)))
       (buffer-memory.raises "cursor after close" (freeze (cursor.peek C)))

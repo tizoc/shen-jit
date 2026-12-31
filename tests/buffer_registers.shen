@@ -59,6 +59,12 @@
 (load "tests/buffer_loop.shen")
 (tc -)
 
+(let Is (buffer-registers.instructions buffer-loop.read-sum) Body (buffer-registers.in-loop Is)
+  (buffer-registers.check "read-only loop checks once and reads in registers" [true false true false 294]
+    [(buffer-registers.inlines? buffer.read-check Is) (buffer-registers.inlines? buffer.read-check Body)
+     (buffer-registers.has? word-load8 Body) (buffer-registers.reads-field? Body)
+     (buffer-loop.read-sum (buffer.string-view "abc") 0 3 0)]))
+
 (let Is (buffer-registers.instructions buffer-loop.sum)
   (buffer-registers.check "a byte read in registers, with nothing called" [true false false]
     [(buffer-registers.has? word-load8 Is) (buffer-registers.calls? buffer.u8 Is)

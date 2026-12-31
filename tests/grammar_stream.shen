@@ -37,6 +37,7 @@
 (defgrammar <s.word> (text <s.digits>) ";" := <s.digits>;)
 (defgrammar <s.letter> B where (and (>= B 97) (<= B 122));)
 (defgrammar <s.letters> (+ <s.letter>);)
+(defgrammar <s.borrowed> "<" (read-span <s.letters>) ">" := <s.letters>;)
 (defgrammar <s.spanned> "<" (span <s.letters>) ">" := <s.letters>;)
 (defgrammar (<s.repeat> Byte) (+ (<s.is> Byte)) ";";)
 (defgrammar (<s.is> Q) B where (= B Q);)
@@ -119,6 +120,11 @@
                First (fixture.success (grammar.read <s.spanned> R (function stream-test.fail)))
                Second (fixture.success (grammar.read <s.spanned> R (function stream-test.fail)))
             [(buffer.string (hd First)) (buffer.string (hd Second))])))
+(stream-test.check "a read-span owns its bytes when the reader's buffer is reused" ["abc" "xyz"]
+  (freeze (let R (io.reader (stream-test.feed (buffer.from-string "<abc><xyz>") 2 (:result.ok [])) [[chunk-size 8]])
+               First (fixture.success (grammar.read <s.borrowed> R (function stream-test.fail)))
+               Second (fixture.success (grammar.read <s.borrowed> R (function stream-test.fail)))
+            [(buffer.read-string (hd First)) (buffer.read-string (hd Second))])))
 (stream-test.check "a rule defined again is read as defined" [(:result.ok [one]) (:result.ok [two])]
   (freeze (let Before (grammar.read <s.changing> (stream-test.reader "a" 1) (function stream-test.fail))
                _ (eval (hd (read-from-string "(defgrammar <s.changing> c#34;ac#34; := two;)")))

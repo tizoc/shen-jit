@@ -79,14 +79,14 @@
   {builder --> string --> fixnum --> fixnum --> builder}
   B Text Start End ->
     (let Old (builder-view B)
-         From (text-source Text)
-         _ (if (and (fx<= 0 Start) (fx<= Start End) (fx<= End (shen-jit.bytes-length From))) true
+         From (string-source Text)
+         _ (if (and (fx<= 0 Start) (fx<= Start End) (fx<= End (source-length From))) true
                (error "buffer: ~S to ~S is no range of the string" Start End))
          N (fx- End Start)
          At (builder.length B)
          _ (if (fx<= N (fx- (builder.limit B) At)) true (error "buffer: builder exceeds byte limit"))
          Out (builder-reserve B Old (fx+ At N))
-         _ (shen-jit.copy-bytes (view.owner Out) (fx+ (view.start Out) At) From Start N)
+         _ (source-copy! (view.owner Out) (fx+ (view.start Out) At) From Start N)
       (builder.length-> B (fx+ At N))))
 
 (define finish

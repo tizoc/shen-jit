@@ -11,6 +11,46 @@ shen-jit eval -m cursor \
 This returns the strings `"tag"` and `"42"`, byte 61 and the local end marker -1. A cursor's end is not a
 transport EOF declaration. Failed captures and movement leave its position unchanged.
 
+## Reading strings without copying
+
+In typed code, `buffer.string-source S` and `buffer.storage-source B` give a
+`buffer.source`. Both return the original object. The type allows reads from a string,
+managed bytes or a sized pointer. It cannot be passed to a store. Use the `buffer`
+module for these operations and load `word` too for a full 64-bit word.
+
+```shen
+(define first-byte {string --> fixnum}
+  S -> (buffer.source-u8 (buffer.string-source S) 0))
+```
+
+`buffer.source-length` counts bytes. At a byte offset, `buffer.source-u8`, `source-u16`,
+`source-u32`, `source-s32`, `source-s64`, `source-f32` and `source-f64` in the same namespace
+read little-endian fields with the corresponding byte primitives' checks. For all 64 bits
+use [`word.read-le`](word.md). `buffer.source-string B I N` copies N bytes to a string.
+`buffer.source-copy! D J B I N` copies them to writable storage D at J.
+`buffer.source-xxh64 D B I Width Count` hashes Count adjacent keys into D.
+
+Load `buffer/read` for a bounded `buffer.read-view`. This module also loads `buffer` and `word`.
+
+```sh
+shen-jit eval -m buffer/read \
+  -e '(buffer.read-u16-be (buffer.read-slice (buffer.string-view "!AB!") 1 2) 0)'
+```
+
+This reads 16706. `buffer.string-view S` and `buffer.read-wrap Source` allocate a descriptor
+that keeps its source alive. `buffer.read-only V` reuses an existing `buffer.view` unchanged.
+`buffer.read-make Source Start End` takes owner-relative bounds as `buffer.make` does.
+`buffer.read-slice V Start Count` takes a relative byte range. All share the underlying
+bytes. Writes through other aliases remain visible and closing the original pointer
+invalidates the views. The restriction on writes through a view is static. Untyped code
+can still write to writable bytes, and the runtime refuses stores to strings.
+
+`buffer.read-length`, `read-offset`, `read-end` and `read-string` work like their counterparts
+below. `buffer.read-owner` returns the entire source, including bytes outside the slice.
+For reads bounded by the slice use `buffer.read-u8`, `read-u16-le`, `read-u16-be`,
+`read-u32-le`, `read-u32-be`, `read-s32-le`, `read-s32-be`, `read-f64-le` or `read-word-le`.
+The whole field must fit. Offsets may be unaligned and need not lie on a UTF-8 boundary.
+
 ## Operations
 
 | Operations | Meaning |

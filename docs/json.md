@@ -13,7 +13,9 @@ can obtain its bounded input view from our [I/O readers](io.md) or [HTTP bodies]
 ```
 
 This returns `{"name":"Shen","count":42}`. `json.decode View Options` accepts an existing logical byte
-view; `json.parse Text Options` copies a Shen string into one first. Both require exactly one complete
+view. `json.decode-read View Options` accepts a `buffer.read-view`. `json.parse Text Options`
+reads the string's bytes directly, allocating a view and no copy of the input. Decoded strings
+and number tokens still own their bytes. All three require exactly one complete
 value with optional JSON whitespace before/after it. They reject trailing values and bytes outside JSON
 syntax. Text syntax follows [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html), with strict UTF-8,
 paired surrogate escapes and duplicate-key rejection. A BOM is rejected.

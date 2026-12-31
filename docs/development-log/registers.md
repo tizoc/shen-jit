@@ -2,6 +2,44 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Read-only byte sources and views (2026-12-31, M3 Max and Ryzen VM)
+
+Typed code can pass a string or writable storage to the same byte reader
+through an explicit identity conversion. A bounded read-only view reuses
+the existing view layout. Giving its field readers the struct's field
+positions and register kinds lets a sealed loop check the view once and
+load bytes in registers. A grammar can borrow a read-only capture from
+the original input. Writable captures from such input copy their bytes.
+
+An ASCII symbol hash over 1,171 names, including the loop and symbol name
+lookup, took 18.90 to 8.28 ns/key on the M3 Max and 25.64 to 15.23 on the
+Ryzen VM when the typed caller stopped copying each string. Passing the
+same string directly from untyped code already took 8.05 and 15.06.
+These are medians of 15 shuffled rounds. The hash arithmetic is unchanged.
+
+Elapsed time changes, medians of 13 alternating pairs against the previous libraries
+with the same executable on each machine. Negative means less time.
+Loading and compilation are timed separately from running the workload.
+
+| Work | M3 Max | Ryzen VM |
+| --- | ---: | ---: |
+| JSON, one 70-byte object | −0.8% | −2.2% |
+| JSON, array of 200 objects | +1.8% | −2.0% |
+| JSON, 200 strings with escapes | −2.9% | −2.3% |
+| JSON, 42 KB of repository paths | −2.1% | −3.7% |
+| JSON, one 256 KiB string in an array | −20.8% | −19.2% |
+| HyperLogLog++ string updates | +1.0% | +0.5% |
+| Markdown guide parsing | −0.3% | 0.0% |
+| TCP window transfers | −0.1% | −0.1% |
+
+The decoder avoids one input copy. Building objects, decoded strings and
+number tokens still costs the same work. HyperLogLog++ already hashed
+strings in place through an untyped helper. Loading all read accessors
+with buffer cost Markdown and HyperLogLog++ 7–9% in load time. With the
+bounded operations in the optional buffer/read module the cost fell below
+2%. Grammar loads it, so JSON still took 4.4% and 5.5% longer to load,
+and the TCP benchmark 3.5% and 4.2%.
+
 ## Short-lived word bindings (2026-12-31, M3 Max and Ryzen VM)
 
 The lowerer kept each binding's register until the end of its scope.

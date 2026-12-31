@@ -6,7 +6,7 @@
 
 (define parse
   {string --> (list option) --> value}
-  Text Options -> (decode (buffer.from-string Text) Options))
+  Text Options -> (decode-read (buffer.string-view Text) Options))
 
 (define stringify
   {value --> (list option) --> string}

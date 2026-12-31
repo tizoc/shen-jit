@@ -17,6 +17,10 @@
   _ _ [] -> true
   V At [Byte | Rest] -> (do (buffer.u8-> V At Byte) (json-test.bytes V (+ At 1) Rest)))
 
+(json-test.check "read-only slice with an escape" "aλ"
+  (freeze (json.decode-read (buffer.read-slice (buffer.string-view "!c#34;ac#92;u03bbc#34;!") 1 9) [])))
+(json-test.raises "read-only byte limit"
+  (freeze (json.decode-read (buffer.string-view "true") [[byte-limit 3]])))
 (json-test.check "ordered object and exact tokens" [object ["a" [[number "-0"] true null]] ["b" [object]]]
   (freeze (json.parse " {c#34;ac#34;:[-0,true,null],c#34;bc#34;:{}} " [])))
 (json-test.check "empty array differs from null and object" [[] null [object]]

@@ -14,6 +14,30 @@
   Name F -> (buffer-test.check Name true
               (freeze (trap-error (do (thaw F) false) (/. E true)))))
 
+(buffer-test.check "read conversions preserve identity" [true true true true]
+  (freeze (let S "abc" B (shen-jit.bytes 3) V (buffer.wrap B)
+            [(shen-jit.same? S (buffer.string-source S)) (shen-jit.same? B (buffer.storage-source B))
+             (shen-jit.same? V (buffer.read-only V)) (shen-jit.same? S (buffer.read-owner (buffer.string-view S)))])))
+(buffer-test.check "byte offsets and embedded NUL" [4 195 169 0 ""]
+  (freeze (let W (buffer.string-view "éc#0;x")
+            [(buffer.read-length W) (buffer.read-u8 W 0) (buffer.read-u8 W 1) (buffer.read-u8 W 2)
+             (buffer.read-string (buffer.read-slice W 4 0))])))
+(buffer-test.check "reads see writes through the original" [258 513 16909060 67305985 -1 -1]
+  (freeze (let V (buffer.new 9) R (buffer.read-slice (buffer.read-only V) 1 8)
+               _ (buffer.u32-be-> V 1 16909060) _ (buffer.s32-le-> V 5 -1)
+            [(buffer.read-u16-be R 0) (buffer.read-u16-le R 0) (buffer.read-u32-be R 0)
+             (buffer.read-u32-le R 0) (buffer.read-s32-be R 4) (buffer.read-s32-le R 4)])))
+(buffer-test.check "unaligned word" "6867666564636261"
+  (freeze (word.hex (buffer.read-word-le (buffer.string-view "!abcdefgh") 1))))
+(let V (buffer.read-slice (buffer.string-view "abcdefghij") 1 4)
+  (do (buffer-test.raises "negative read" (freeze (buffer.read-u8 V -1)))
+      (buffer-test.raises "crosses slice" (freeze (buffer.read-u32-le V 1)))
+      (buffer-test.raises "word wider than slice" (freeze (buffer.read-word-le V 0)))
+      (buffer-test.raises "float wider than slice" (freeze (buffer.read-f64-le V 0)))
+      (buffer-test.raises "nested slice outside" (freeze (buffer.read-slice V 3 2)))
+      (buffer-test.raises "string view cannot be written" (freeze (buffer.u8-> V 0 65)))
+      (buffer-test.raises "string cannot be written" (freeze (shen-jit.u8! (buffer.read-owner V) 0 65)))))
+
 (buffer-test.check "zero initialization" "c#0;c#0;c#0;"
   (freeze (buffer.string (buffer.new 3))))
 (buffer-test.check "empty at the end" ""

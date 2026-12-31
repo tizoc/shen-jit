@@ -948,8 +948,8 @@ test-native: $(BUILD)/shen-jit
 # tests/buffer.shen reads the library's code, which it keeps only when found on SHEN_JIT_PATH.
 test-buffer: $(BUILD)/shen-jit
 	sh tests/refused.sh $(SHEN_JIT) tests/option_refused.shen -m option
-	SHEN_JIT_PATH=lib $(BUILD)/shen-jit eval -m cursor -l tests/buffer.shen | $(FFI_RESULT)
-	SHEN_JIT_PATH=lib SHEN_JIT_SEAL=1 $(BUILD)/shen-jit eval -e '(optimise +)' -m buffer -l tests/buffer_registers.shen | $(FFI_RESULT)
+	SHEN_JIT_PATH=lib $(BUILD)/shen-jit eval -m cursor -m buffer/read -l tests/buffer.shen | $(FFI_RESULT)
+	SHEN_JIT_PATH=lib SHEN_JIT_SEAL=1 $(BUILD)/shen-jit eval -e '(optimise +)' -m buffer/read -l tests/buffer_registers.shen | $(FFI_RESULT)
 	$(BUILD)/shen-jit eval -m grammar -l tests/grammar.shen | $(FFI_RESULT)
 	$(BUILD)/shen-jit eval -m grammar -l tests/grammar_stream.shen | $(FFI_RESULT)
 	$(BUILD)/shen-jit eval -m grammar -l tests/grammar_isolates.shen | $(FFI_RESULT)
@@ -957,7 +957,7 @@ test-buffer: $(BUILD)/shen-jit
 	sh tests/grammar_typed.sh $(SHEN_JIT)
 	$(BUILD)/shen-jit eval -m tools/buffer-parsers.shenmod -l tests/buffer_examples.shen | $(FFI_RESULT)
 	$(BUILD)/shen-jit eval -m cursor -e '(tc +)' -l tests/buffer_typed.shen | $(FFI_RESULT)
-	$(BUILD)/shen-jit eval -m memory -m handle -m cursor -l tests/buffer_memory.shen | $(FFI_RESULT)
+	$(BUILD)/shen-jit eval -m memory -m handle -m cursor -m buffer/read -l tests/buffer_memory.shen | $(FFI_RESULT)
 	sh tests/buffer_image.sh $(SHEN_JIT)
 
 # Complete UTF-8 JSON and bounded output, without FFI or kernel streams.

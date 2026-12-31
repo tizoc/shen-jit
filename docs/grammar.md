@@ -48,6 +48,7 @@ and a value, then perhaps `where` and a guard:
 | `(* Item)`, `(+ Item)` | Item as many times as it matches, or at least once |
 | `(? Item)` | Item, or nothing |
 | `(text <rule>)`, `(span <rule>)` | The rule, whose name then stands for the string, or the view, of the bytes it matched |
+| `(read-span <rule>)` | The matched bytes as a `buffer.read-view` |
 | `(require Items... Message)` | The items, or the parse stops with Message |
 | `(where Guard)` | Nothing, when Guard is true |
 | `(at P)` | Nothing, binding P to the position, so that a guard can bound a length; [read from a reader](#reading-as-input-arrives), its position in the stream |
@@ -92,8 +93,13 @@ repetition. Repetitions build no lists: a list is a recursive rule, as `<names>`
 
 Values cost what they build and nothing more. Rules pass positions, not values, so matching allocates
 nothing, and a rule's value is read only where its caller names it. `(text <rule>)` copies the bytes into
-a string, and `(span <rule>)` makes a view that shares them, once the alternative has matched, unless a
+a string, and `(span <rule>)` makes a writable view, once the alternative has matched, unless a
 later item in it names them: an alternative that fails after a capture does not build it.
+
+On a writable input view, both kinds of span share its storage. On a
+[read-only view](buffers.md#reading-strings-without-copying), `read-span` shares the input
+and `span` copies just the matched bytes so that the result can be written. On a reader
+both copy the capture because the reader reuses its window.
 
 ## Errors
 
@@ -127,6 +133,8 @@ that fails because the span ended reports the span's end as its position.
 | --- | --- |
 | `(grammar.parse <rule> View Fail)` | The rule's value, if it matches the whole view. Otherwise `(Fail Position Message)`. The rule can be `(<rule> Arguments...)` |
 | `(grammar.match? <rule> View)` | Whether the rule matches the whole view |
+| `(grammar.parse-read <rule> View Fail)` | Parse a `buffer.read-view`, such as `(buffer.string-view Text)` |
+| `(grammar.match-read? <rule> View)` | Whether the rule matches the whole read-only view |
 | `(grammar.parse-range <rule> Storage Start End Fail)` | The same as `grammar.parse`, over bytes from Start to End in a buffer's storage, for a library that has already checked them |
 
 The message given to Fail is a require's, `"no match"` when no alternative matched and nothing was
