@@ -16,6 +16,18 @@
     S 0 -> S
     S N -> (steps (next S) (fx- N 1)))
 
+  \\ More bindings than word registers. A and K stay live through the
+  \\ last branch. The others can go as soon as their successor is ready.
+  (define chain {word --> fixnum --> fixnum}
+    S N -> (let A (+ S (of 1))
+                B (+ A (of 2)) C (+ B (of 3)) D (+ C (of 4))
+                E (+ D (of 5)) F (+ E (of 6)) G (+ F (of 7))
+                H (+ G (of 8)) I (+ H (of 9)) J (+ I (of 10))
+                K (+ J (of 11)) L (+ K (of 12)) M (+ L (of 13))
+                O (+ M (of 14)) P (+ O (of 15)) Q (+ P (of 16))
+                R (+ Q (of 17))
+             (if (= N 0) (to-fixnum (+ K (+ A R))) (chain R (fx- N 1)))))
+
   (define mult {--> word} -> (+ (shl (of 625341585) 32) (of 1332534557)))
 
   (define fraction {word --> float}

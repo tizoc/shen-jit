@@ -816,6 +816,13 @@
   F -> (hd (tl (tl (tl (tl (tl (hd (tl (tl (shen-jit.code F)))))))))))
 (define typed.seed
   -> (word.of-halves 1234567 89101112))
+(typed.check "short-lived word bindings stay in registers across a loop"
+  [220 1138 "integer overflow" 0 0 true]
+  [(word-ops.chain (word.of 0) 0) (word-ops.chain (word.of 0) 2)
+   (typed.error (freeze (word-ops.chain (word.of 1152921504606846976) 0)))
+   (typed.count-prim shen-jit.word-op (typed.instructions word-ops.chain))
+   (typed.count-prim shen-jit.bytes (typed.instructions word-ops.chain))
+   (typed.has? again word-ops.chain)])
 (typed.check "words in registers, as C computes them"
   [1114011315718371988 0.44672172732768156 0 true true]
   (let S (word-ops.steps (typed.seed) 10)

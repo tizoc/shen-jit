@@ -2,6 +2,38 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Short-lived word bindings (2026-12-31, M3 Max and Ryzen VM)
+
+The lowerer kept each binding's register until the end of its scope.
+A chain of dependent lets could exhaust all 16 word registers and send
+the whole loop back to boxed arithmetic. With four or fewer left, when
+the next binding is the last use of a computed value, emit the computation
+inside that binding. This keeps evaluation order and lets the existing
+register stack reclaim the temporary. In the typed regression test, 37
+word primitive calls become register operations and a back edge.
+
+Medians of eleven alternating rounds against 5e72ad6c. The hash is an
+ASCII loop over 1,171 names with the mixer written out. The window scan
+reads 536 consecutive bits from a full 1,024-bit TCP presence map, varying
+the start position. The transfer runs the three delays in the TCP window
+benchmark 25 times after warmup.
+
+| Work | M3 before | After | Ryzen before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Expanded mixer, ns/name | 620.91 | 8.06 | 787.61 | 13.03 |
+| Same hash using helpers, ns/name | 7.70 | 7.71 | 14.03 | 14.04 |
+| 600,000 window scans, ms | 25.94 | 24.96 | 43.30 | 41.54 |
+| TCP transfers, ms | 26.18 | 26.27 | 44.87 | 44.65 |
+| Load the TCP benchmark, ms | 227.72 | 233.27 | 303.95 | 309.32 |
+
+The scanner now qualifies for inlining. Suppressing its inline body in
+a diagnostic build saved about 1% of TCP load time on Ryzen. The full
+suite's geometric mean was 1.00 on both machines with no result differences.
+Independent workloads other than startup were within 2% in seven rounds.
+
+Rejected a whole-function retry with shortened scopes. It recovered the
+hash loop but increased TCP load time by 6% on the Mac and 4% on Ryzen.
+
 ## Typed loops over buffers, against the C runtime (2026-12-29)
 
 Times are ns an element, on an Apple M3 Max (macOS arm64) and the Ryzen
