@@ -81,13 +81,13 @@
 (define bytes
   {buffer.cursor --> fixnum --> buffer.storage}
   C Count -> (let Checked (check C) I (buffer.cursor.position Checked)
-                 Out (buffer.bytes (buffer.slice (buffer.cursor.view Checked) I Count))
+                 Out (buffer.bytes-range (buffer.cursor.view Checked) I Count)
               (do (buffer.cursor.position-> Checked (fx+ I Count)) Out)))
 
 (define cursor.string
   {buffer.cursor --> fixnum --> string}
   C Count -> (let Checked (check C) I (buffer.cursor.position Checked)
-                 Out (buffer.string (buffer.slice (buffer.cursor.view Checked) I Count))
+                 Out (buffer.string-range (buffer.cursor.view Checked) I Count)
               (do (buffer.cursor.position-> Checked (fx+ I Count)) Out)))
 
 )

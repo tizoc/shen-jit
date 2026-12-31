@@ -73,9 +73,9 @@
          Space (find-byte Raw 32 0 N)
          End (find-byte Raw 0 Space N)
          _ (ensure (and (< Space End) (< End N)) "missing loose object header")
-         Kind (buffer.string (buffer.slice Raw 0 Space))
+         Kind (buffer.string-range Raw 0 Space)
          _ (ensure (git-type? Kind) "invalid loose object type")
-         Len (decimal (buffer.string (buffer.slice Raw (+ Space 1) (- (- End Space) 1))))
+         Len (decimal (buffer.string-range Raw (+ Space 1) (- (- End Space) 1)))
          _ (ensure (= Len (- (- N End) 1)) "loose object length does not match")
       (@p Kind (buffer.slice Raw (+ End 1) Len))))
 
@@ -167,8 +167,8 @@
          Nul (find-byte V 0 Space End)
          Next (+ (+ Nul 1) Width)
          _ (ensure (and (< Space Nul) (<= Next End)) "truncated tree entry")
-         Mode (file-mode (buffer.string (buffer.slice V At (- Space At))))
-         Name (checked-name (buffer.string (buffer.slice V (+ Space 1) (- (- Nul Space) 1))))
+         Mode (file-mode (buffer.string-range V At (- Space At)))
+         Name (checked-name (buffer.string-range V (+ Space 1) (- (- Nul Space) 1)))
          Key (mode-path Mode Name)
          _ (ensure (or (= Last "") (bytes< Last Key)) "unordered or duplicate tree entry")
          Id (hex (buffer.slice V (+ Nul 1) Width))
@@ -313,7 +313,7 @@
   _ Id _ At At -> Id
   Repo Id V At End ->
     (let Stop (revision-end V (+ At 1) End)
-         S (buffer.string (buffer.slice V (+ At 1) (- (- Stop At) 1)))
+         S (buffer.string-range V (+ At 1) (- (- Stop At) 1))
          Caret (= (buffer.u8 V At) 94)
          Next (cases (and Caret (= S "{}")) (peel Repo Id 0)
                      (and Caret (= S "{commit}")) (as-commit Repo Id)
@@ -330,7 +330,7 @@
     (let V (buffer.from-string Spec)
          N (buffer.length V)
          End (revision-end V 0 N)
-         Base (resolve-base Repo (buffer.string (buffer.slice V 0 End)))
+         Base (resolve-base Repo (buffer.string-range V 0 End))
       (revision-suffix Repo Base V End N)))
 (define inspect-tree-path
   _ Id [] -> Id

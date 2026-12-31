@@ -54,6 +54,11 @@
       (buffer-test.check "range bytes" "bcd" (freeze (buffer.string V)))
       (buffer-test.check "last byte" 100 (freeze (buffer.u8 V 2)))
       (buffer-test.raises "parent bound" (freeze (buffer.slice V 1 3)))
+      (buffer-test.raises "string copy crosses slice" (freeze (buffer.string-range V 1 3)))
+      (buffer-test.raises "empty byte copy past end" (freeze (buffer.bytes-range V 4 0)))
+      (buffer-test.raises "negative copy count" (freeze (buffer.bytes-range V 1 -1)))
+      (buffer-test.raises "float copy offset" (freeze (buffer.string-range V (+ 0.5 0.5) 1)))
+      (buffer-test.raises "copy count overflow" (freeze (buffer.bytes-range V 1 2305843009213693951)))
       (buffer-test.raises "view read bound" (freeze (buffer.u8 V 3)))
       (buffer-test.raises "negative index" (freeze (buffer.u8 V -1)))
       (buffer-test.raises "integral float index" (freeze (buffer.u8 V (+ 0.5 0.5))))
@@ -139,6 +144,8 @@
                  (cursor.read C) (cursor.read C) (cursor.position C)]))
       (cursor.seek C 1)
       (buffer-test.raises "failed capture" (freeze (cursor.string C 6)))
+      (buffer-test.raises "failed byte capture" (freeze (cursor.bytes C 6)))
+      (buffer-test.raises "negative capture" (freeze (cursor.bytes C -1)))
       (buffer-test.raises "failed skip" (freeze (cursor.skip C 6)))
       (buffer-test.raises "failed seek" (freeze (cursor.seek C 7)))
       (buffer-test.raises "float skip" (freeze (cursor.skip C (+ 0.5 0.5))))
@@ -168,8 +175,19 @@
         (do (buffer-test.check "subrange oracle"
               (shen-jit.bytes->string Owner (+ Start 1) Count)
               (freeze (buffer.string (buffer.slice (buffer.slice (buffer.wrap Owner) 1 6) Start Count))))
+            (buffer-test.check "range copies"
+              (let S (shen-jit.bytes->string Owner (+ Start 1) Count) [S S])
+              (freeze (let V (buffer.slice (buffer.wrap Owner) 1 6)
+                        [(buffer.string-range V Start Count)
+                         (buffer.string (buffer.wrap (buffer.bytes-range V Start Count)))])))
             (buffer-test.subranges Owner Start (+ Count 1)))))
 (buffer-test.subranges (shen-jit.string->bytes "!abcdef?") 0 0)
+
+(let V (buffer.from-string "!ac#0;b?") Text (buffer.string-range V 1 3) Bytes (buffer.bytes-range V 1 3)
+  (do (buffer.u8-> V 1 120)
+      (shen-jit.u8! Bytes 2 121)
+      (buffer-test.check "range copies have independent storage" ["ac#0;b" "ac#0;y" "xc#0;b"]
+        (freeze [Text (buffer.string (buffer.wrap Bytes)) (buffer.string-range V 1 3)]))))
 
 \\ buffer.shen's operations call the typed checks of a file read before them, so each call knows
 \\ the arity of what it calls and tests nothing for it.

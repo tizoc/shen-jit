@@ -1,7 +1,7 @@
 (shen.x.namespace buffer
   (use shen-jit)
   (shadow index length)
-  (export from-string slice bytes buffer.string => string copy-into! equal?)
+  (export from-string slice bytes bytes-range string-range buffer.string => string copy-into! equal?)
 
 (define from-string
   {string --> view}
@@ -15,6 +15,24 @@
          I (range (fx- (view.end Checked) Begin) Start Count)
          At (fx+ Begin I)
       (view.make (view.owner Checked) At (fx+ At Count))))
+
+\\ Copy a relative range directly. Validate both indices against the logical view
+\\ before allocating, even for a count of zero at the end.
+(define bytes-range
+  {view --> fixnum --> fixnum --> storage}
+  V Start Count ->
+    (let Checked (check V)
+         Begin (view.start Checked)
+         I (range (fx- (view.end Checked) Begin) Start Count)
+      (shen-jit.copy-bytes (shen-jit.bytes Count) 0 (view.owner Checked) (fx+ Begin I) Count)))
+
+(define string-range
+  {view --> fixnum --> fixnum --> string}
+  V Start Count ->
+    (let Checked (check V)
+         Begin (view.start Checked)
+         I (range (fx- (view.end Checked) Begin) Start Count)
+      (shen-jit.bytes->string (view.owner Checked) (fx+ Begin I) Count)))
 
 (define bytes
   {view --> storage}

@@ -85,7 +85,7 @@
   V At End Rev ->
     (let Next (find-byte V 10 At End)
          Stop (if (= Next End) End (+ Next 1))
-      (patch-lines V Stop End [(buffer.string (buffer.slice V At (- Stop At))) | Rev])))
+      (patch-lines V Stop End [(buffer.string-range V At (- Stop At)) | Rev])))
 
 (define patch-range
   Start Count ->

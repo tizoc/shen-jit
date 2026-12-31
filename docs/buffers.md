@@ -71,6 +71,7 @@ The whole field must fit. Offsets may be unaligned and need not lie on a UTF-8 b
 | `buffer.s32-be V I`, `buffer.s32-le V I`, `buffer.s32-be-> V I X`, `buffer.s32-le-> V I X` | A signed 32-bit fixnum, in either order |
 | `buffer.f64-le V I`, `buffer.f64-le-> V I X` | A little-endian double, read as a float, and stored from one |
 | `buffer.bytes V`, `buffer.string V` | Independent copies of the logical bytes; no UTF-8 validation |
+| `buffer.bytes-range V Start Count`, `buffer.string-range V Start Count` | Copy Count bytes at a relative byte offset directly into fresh bytes or a string |
 | `buffer.copy-into! To I From J Count` | Checked overlapping copy, returning To |
 | `buffer.equal? A B` | Compare logical bytes, without comparing owner margins |
 | `cursor.new V`, `cursor.fork C` | New cursor or independent position sharing C's view |
@@ -85,6 +86,12 @@ its value fits the width, unsigned or signed, and that the view's storage is wri
 Views share mutations; captures copy. Generic `=` on view records is not logical byte equality, and mutable
 views should not be dictionary keys. Hot scanners can unpack owner/start/end once instead of using a cursor
 for each byte.
+
+Use `(buffer.string-range V Start Count)` where you would immediately copy a slice
+with `(buffer.string (buffer.slice V Start Count))`. Both range copies check the view
+and the entire range before allocating. A zero-length copy can start at the end.
+They preserve embedded zero bytes and do no UTF-8 validation. The cursor uses them
+for `cursor.string` and `cursor.bytes` and advances only after a successful copy.
 
 ## Bounded builders
 

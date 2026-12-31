@@ -57,7 +57,7 @@
 (define config-section
   V At End ->
     (let Stop (section-end V At End)
-         Name (lowercase (buffer.string (buffer.slice V At (- Stop At))))
+         Name (lowercase (buffer.string-range V At (- Stop At)))
          Next (blank-end V Stop End)
          _ (ensure (and (> Stop At) (< Next End)) "invalid config section")
          C (buffer.u8 V Next)
@@ -81,7 +81,7 @@
   V At End Section Items ->
     (let Stop (name-end V At End)
          _ (ensure (and (> Stop At) (not (= Section ""))) "invalid config line")
-         Key (cn Section (cn "." (lowercase (buffer.string (buffer.slice V At (- Stop At))))))
+         Key (cn Section (cn "." (lowercase (buffer.string-range V At (- Stop At)))))
          Next (blank-end V Stop End)
          B (if (< Next End) (buffer.u8 V Next) 10)
       (cases (= B 61) (let Value (config-value-text V (+ Next 1) End (buffer.builder (control-limit)) [] false)

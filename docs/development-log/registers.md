@@ -2,6 +2,47 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Checked range copies (2026-12-31, M3 Max and Ryzen VM)
+
+`buffer.bytes-range` and `buffer.string-range` check the logical view and
+relative range once, then copy straight from the backing storage. This
+saves a temporary slice and its second view check. Both cursor captures
+use them, as do the Git library's copies of text from a larger view.
+Git still borrows views where it needs to keep or pass on a range.
+
+With collection at each allocation in a saved program, subtracting one
+iteration from 21, a four-byte cursor string followed by a four-byte
+byte capture went from four allocations to two on both machines.
+Each iteration seeks back to the beginning. The packet example reads
+a six-byte header and copies a 256-byte payload. The Git line splitter
+reads a 95 KB Markdown file. These three timings exclude loading.
+
+For full commands, build the closed Shen Git client against each library
+tree with the same launcher. The test repository contains the 411 files
+under lib, src and docs. Replace the middle line of each top-level Shen
+file in lib and Markdown file in docs/development-log longer than 50
+lines. Stage the 25 documentation changes and leave the 39 library
+changes unstaged. Output matched Git byte for byte on both machines.
+
+Median change in elapsed time within 25 alternating pairs after warmup.
+Negative means less time. Commands include startup and output.
+
+| Work | M3 Max | Ryzen VM |
+| --- | ---: | ---: |
+| 500,000 cursor capture pairs | −17.4% | −23.5% |
+| 200,000 packets | −3.1% | −6.5% |
+| 450 patch line splits | −15.3% | −19.5% |
+| `diff` | −1.7% | −1.1% |
+| `diff --cached` | −1.9% | −0.8% |
+| `status --short` | +0.8% | −2.1% |
+| `ls-files -s -z` | −2.8% | +1.1% |
+| `ls-tree -r -z HEAD` | −0.4% | +2.2% |
+
+The unstaged diff was faster in 21 and 23 pairs respectively. Treat
+status and listing results as inconclusive. With 12 copies of the tree
+under separate prefixes, 4,932 entries and 31 pairs, listing the index
+took 1.1% and 1.8% less time, listing the tree 0.5% and 0.1% less.
+
 ## Loading grammar and measuring temporary views (2026-12-31, M3 Max and Ryzen VM)
 
 JSON's grammar rules have no type signatures. Omitting the two extra

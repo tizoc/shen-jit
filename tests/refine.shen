@@ -273,9 +273,10 @@
 (define refine-test.disagreements
   F Boxes -> (mapcan (/. Args (let A (refine-test.agrees? F Args) (if (= A true) [] [A]))) (refine-test.over Boxes)))
 
-(refine-test.check "contracts of buffer" [[] [] [] [] [] [] [] [] []]
+(refine-test.check "contracts of buffer" [[] [] [] [] [] [] [] [] [] [] []]
   (freeze (let Vs (value refine-test.*views*) Is (refine-test.small) Xs (refine-test.stored)
             [(refine-test.disagreements buffer.new [Is]) (refine-test.disagreements buffer.slice [Vs Is Is])
+             (refine-test.disagreements buffer.bytes-range [Vs Is Is]) (refine-test.disagreements buffer.string-range [Vs Is Is])
              (refine-test.disagreements buffer.copy-into! [Vs Is Vs Is Is])
              (refine-test.disagreements buffer.u8 [Vs Is]) (refine-test.disagreements buffer.u16-be [Vs Is]) (refine-test.disagreements buffer.u32-be [Vs Is])
              (refine-test.disagreements buffer.u8-> [Vs Is Xs]) (refine-test.disagreements buffer.u16-be-> [Vs Is Xs]) (refine-test.disagreements buffer.u32-be-> [Vs Is Xs])])))
