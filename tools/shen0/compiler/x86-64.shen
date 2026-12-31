@@ -142,7 +142,7 @@
 (define x-size
   [jt-entry _] -> 4
   K -> 7 where (element? K [data pointer])
-  K -> 5 where (element? K [jump call])
+  K -> 5 where (element? K [jump call leaf-return])
   _ -> 6)
 
 (define x-test-code
@@ -160,6 +160,7 @@
   B I data D -> (x-data B I D)
   B I pointer D -> (x-pointer B I D)
   B I jump D -> (x-jump B I D)
+  B I leaf-return _ -> (branch-le B I 5 (x-five 195 144 144 144 144))
   B I call D -> (x-call B I D)
   B I K D -> (x86-jcc B I (x-test-code K) D))
 
@@ -256,6 +257,22 @@
                            (if Sib (x-five Rex Op ModRM 36 N) (x-four Rex Op ModRM N)))
              true (instruction C x-tail Width Prefix N))))
 
+(define x-load-narrow
+  C W Reg Base N ->
+    (let Rex (+ 64 (if (< Reg 8) 0 4) (if (< Base 8) 0 1))
+         Mode (cases (and (= N 0) (not (element? Base [5 13]))) 0
+                     (and (>= N -128) (< N 128)) 64
+                     true 128)
+         ModRM (+ Mode (x-fields Reg Base))
+      (do (if (> Rex 64) (instruction C branch-le 1 Rex) skip)
+          (if (= W 1) (instruction C branch-le 2 (x-two 15 182))
+                      (instruction C branch-le 1 139))
+          (instruction C branch-le 1 ModRM)
+          (if (element? Base [4 12]) (instruction C branch-le 1 36) skip)
+          (cases (= Mode 0) skip
+                 (= Mode 64) (instruction C branch-le 1 (shen-jit.bit-and N 255))
+                 true (instruction C branch-le 4 N)))))
+
 (define x-self32
   C Op D ->
     (let Code (x-two Op (+ 192 (x-fields D D)))
@@ -270,6 +287,17 @@
     (if (< D 8) (instruction C branch-le 5 (x-two (+ 184 D) N))
                  (instruction C x-tail 2 (x-two 65 (+ 176 D)) N))
   C [mov D A] -> (x-copy C D A)
+  C [bswap D A] ->
+    (do (x-copy C D A)
+        (instruction C branch-le 3 (x-three (x-rex 0 D) 15 (+ 200 (shen-jit.bit-and D 7)))))
+  C [shift D A Op N] ->
+    (let Mod (+ (x-shift-byte Op) (shen-jit.bit-and D 7))
+         Rex (x-rex 0 D)
+      (do (x-copy C D A)
+          (if (= N 1)
+              (instruction C branch-le 3 (x-three Rex 209 Mod))
+              (instruction C branch-le 4 (x-four Rex 193 Mod N)))))
+  C [read-field W D A N] -> (x-load-narrow C W D A N)
   C [mul-fold A B] ->
     (do (x-copy C 0 B)
         (x-rr C 247 A 4)   \\ mul A (F7 /4)
@@ -353,6 +381,8 @@
     (let At (x86-64 C Op)
          _ (core.next C (+ At 2))
       [compact At])
+  C [patch leaf-return [compact At] _] ->
+    (core.patched C At 2 (branch-le (core.code.buffer C) At 2 (x-two 195 144)))
   C [patch K [compact At] To] -> (x-short C K At (- To (+ At 2)))
   C [direct | Op] -> (x-direct C Op)
   C [hole [direct | Op]] -> (do (x-direct C Op) (core.reserve C 6))

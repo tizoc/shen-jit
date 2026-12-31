@@ -2,6 +2,73 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Shen/0 leaf tail calls, codegen and lookup cleanup (2026-12-31, M3 Max)
+
+Added six general Shen/0 compiler optimizations and two small
+runtime cleanups:
+
+- Keep 64-bit `wide` constants bound in `inline.shen` when read
+  more than once, avoiding repeated four-instruction materializations
+  (such as the multiplier in `xxhash.rrmxmx`).
+- Retarget `keep-left` directly into `x1`/`rcx` when the next
+  operation does not absorb it, emit direct `bswap` (`REV`/`BSWAP`),
+  direct 1-byte and 4-byte loads (`read-field`), and direct x86-64
+  register shifts and `x ^ (x >> k)` sequences without redundant
+  copies.
+- Patch unconditional jumps to a frameless leaf's epilogue directly
+  to `ret`/`retq`.
+- Support sibling tail calls from leaf register-call functions to
+  register-call callees of up to four words, and allow `mul-high`
+  in x86-64 leaves of at most three words (where `rdx` is not an
+  argument).
+- Add `x9`, plus `x10` outside loops and `x11` outside cursors, to
+  ARM64's volatile register pool.
+- Split `xxhash.bytes-hash` into `0..16`, `17..128` (`larger`) and
+  `129+` (`over-128`) using sibling tail calls so `0..16` compiles
+  as a frameless leaf with zero saved registers on both targets.
+- Move symbol/pointer unpacking inside the tag-match branch of
+  `isolates.cached` and test `#type.string` once in `dict.lookup`.
+
+Together these shrank the macOS ARM64 runtime `__text` section by
+2,780 bytes (337,524 to 334,744) and the Linux x86-64 executable
+segment by 2,901 bytes (359,281 to 356,380).
+
+Direct XXH3 on M3 Max, medians of twelve rotating rounds in ns per
+hash, against vendored C at `-O2` and `-O3 -march=native`:
+
+| Bytes | Base | After | Shifted | C-O2 | C-native |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1.85 | 1.59 | 1.59 | 2.14 | 2.14 |
+| 1–3 | 2.41 | 1.86 | 1.86 | 2.41 | 2.41 |
+| 4–8 | 1.96 | 1.33 | 1.33 | 1.34 | 1.34 |
+| 9–16 | 1.88 | 1.33 | 1.33 | 1.34 | 1.33 |
+| 17 | 2.14 | 2.43 | 2.38 | 1.92 | 1.91 |
+| 32 | 2.13 | 2.39 | 2.40 | 1.88 | 1.87 |
+| 64 | 2.95 | 3.44 | 3.18 | 2.81 | 2.79 |
+| 128 | 4.51 | 4.51 | 4.80 | 5.07 | 5.07 |
+| 200 | 7.19 | 7.17 | 7.33 | 7.47 | 7.49 |
+| 241 | 16.25 | 16.21 | 16.20 | 7.76 | 7.77 |
+
+Through Shen on M3 Max (medians of twelve alternating rounds,
+millions of cycles): `hot` dropped 9.1% (61.11 to 55.54), `medium`
+6.4% (65.45 to 61.28), `names` 5.5% (84.64 to 80.00), `short` 5.1%
+(80.00 to 75.93), `paths` 3.0% (96.45 to 93.59; shifted 98.50 to
+95.70), `many4096` 3.8% (79.68 to 76.68), `manyshort4096` 2.7%
+(78.11 to 75.99), `ishort` 2.5% (50.60 to 49.34), and `unique`
+1.9% (52.99 to 51.98). Parsing JSON and Markdown, loading Datalog
+and Git, the independent workloads (0.99 to 1.01) and the full
+benchmark suite (geomean 1.00 to 1.01, median 1.00) were flat or
+slightly faster. The Linux x86-64 host was unreachable during this
+run; Linux x86-64 codegen was cross-compiled and verified via
+disassembly and `tests/shen0/test.py`.
+
+Rejected: flipping `bytes-hash` to `(if (> N 16) ...)` reduced
+direct 17-byte time from 2.68 to 2.42 ns before leaf-return
+patching, but added a taken branch to 0..8 bytes (4..8 went from
+1.60 to 1.88 ns). Reducing `isolates.probes` from 4 to 2 cut
+`many4096` by another 3% but regressed `ihot` by 12% (46.33 to
+52.22M cycles) and `ishort` by 4.4%.
+
 ## Short strings in hashing, interning and dictionaries (2026-12-31, M3 Max and Ryzen 5 5600X)
 
 The compiled dictionary read already checks a cached hash and the

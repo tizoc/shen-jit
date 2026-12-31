@@ -57,6 +57,7 @@ def run():
         left_operands(root)
         loop_words(root)
         bare_leaves(root)
+        direct_narrow_loads(root)
         effects(root)
         pressure(root)
         stack_slots(root)
@@ -408,15 +409,21 @@ def joined_arms(root):
         word = lambda at: int.from_bytes(image[at:at + 4], "little", signed=True)
         found = 0
         for value in range(first, first + count):
-            if target == "linux-x86-64":  # mov eax,VALUE; jmp
+            if target == "linux-x86-64":  # mov eax,VALUE; jmp or ret
                 at = image.find(b"\xb8" + value.to_bytes(4, "little")) + 5
+                if image[at] == 0xc3:
+                    found += 1
+                    continue
                 if image[at] not in (0xeb, 0xe9):
                     continue
                 to = (at + 5 + word(at + 1) if image[at] == 0xe9
                       else at + 2 + int.from_bytes(image[at + 1:at + 2], "little", signed=True))
                 jump = image[to] in (0xeb, 0xe9)
-            else:  # mov w0,VALUE; b
+            else:  # mov w0,VALUE; b or ret
                 at = image.find((0x52800000 | value << 5).to_bytes(4, "little")) + 4
+                if (word(at) & 0xffffffff) == 0xd65f03c0:
+                    found += 1
+                    continue
                 if word(at) >> 26 != 5:
                     continue
                 to = at + 4 * ((word(at) & 0x3ffffff ^ 0x2000000) - 0x2000000)
@@ -865,6 +872,117 @@ def leaves(root):
               42 1)))
 """)
     execute(compile_native(root, source), 42)
+
+
+def direct_narrow_loads(root):
+    # Direct 1-byte and 4-byte loads folded with +/- offsets must use
+    # unscaled LDUR/LDURB on ARM64 for unaligned or negative offsets and
+    # preserve base registers across x10, register params and locals.
+    ascii_data = b"0123456789ABCDEF"
+    w32 = [struct.unpack_from("<I", ascii_data, i)[0] for i in range(8)]
+    b8 = [ascii_data[i] for i in range(8)]
+    w32_neg = [struct.unpack_from("<I", ascii_data, 8 - i)[0] for i in range(1, 8)]
+    b8_neg = [ascii_data[8 - i] for i in range(1, 8)]
+    w64_off1 = struct.unpack_from("<Q", ascii_data, 1)[0]
+    w64_hi, w64_lo = w64_off1 >> 32, w64_off1 & 0xFFFFFFFF
+    bswap_val = struct.unpack_from(">Q", ascii_data, 0)[0]
+    bs_hi, bs_lo = bswap_val >> 32, bswap_val & 0xFFFFFFFF
+
+    def body_for(header, sig):
+        checks = []
+        for i in range(8):
+            checks.append(f"(= (load32-x10-{i} P) {w32[i]})")
+            checks.append(f"(= (load8-x10-{i} P) {b8[i]})")
+            checks.append(f"(= (load32-reg-{i} P 1) {w32[i]})")
+            checks.append(f"(= (load32-local-{i} P Z) {w32[i]})")
+        for idx, off in enumerate(range(1, 8)):
+            checks.append(f"(= (load32-neg-{off} Q) {w32_neg[idx]})")
+            checks.append(f"(= (load8-neg-{off} Q) {b8_neg[idx]})")
+        checks.append(f"(= (load32-pair P) {(w32[1] + w32[2] + w32[3] + w32[5] + w32[6] + w32[7]) & 0xFFFFFFFFFFFFFFFF})")
+        checks.append(f"(= (load64-off1 P) (usize.of-halves {w64_hi} {w64_lo}))")
+        checks.append(f"(= (bswap-and-shift P) (bit-xor (usize.of-halves {bs_hi} {bs_lo}) (shr (usize.of-halves {bs_hi} {bs_lo}) 13)))")
+
+        defs = [header]
+        for i in range(8):
+            addr = "P" if i == 0 else f"(wrap+ P {i})"
+            laddr = "Base" if i == 0 else f"(wrap+ Base {i})"
+            defs.append(
+                f"(define load32-x10-{i} {{usize --> usize}}\n"
+                f"  P -> (if (= P 999999) (load32-x10-{i} (wrap- P 1)) (vm.load32 {addr})))"
+            )
+            defs.append(
+                f"(define load8-x10-{i} {{usize --> usize}}\n"
+                f"  P -> (if (= P 999999) (load8-x10-{i} (wrap- P 1)) (vm.load-byte {addr})))"
+            )
+            defs.append(
+                f"(define load32-reg-{i} {{usize --> usize --> usize}}\n"
+                f"  P K -> (if (= K 999999) (load32-reg-{i} P (wrap- K 1)) (vm.load32 {addr})))"
+            )
+            defs.append(
+                f"(define load32-local-{i} {{usize --> usize --> usize}}\n"
+                f"  P K -> (if (= K 999999) (load32-local-{i} P (wrap- K 1))\n"
+                f"           (let Base (wrap+ P K)\n"
+                f"                V (vm.load32 {laddr})\n"
+                f"             V)))"
+            )
+        for off in range(1, 8):
+            defs.append(
+                f"(define load32-neg-{off} {{usize --> usize}}\n"
+                f"  Q -> (if (= Q 999999) (load32-neg-{off} (wrap- Q 1)) (vm.load32 (wrap- Q {off}))))"
+            )
+            defs.append(
+                f"(define load8-neg-{off} {{usize --> usize}}\n"
+                f"  Q -> (if (= Q 999999) (load8-neg-{off} (wrap- Q 1)) (vm.load-byte (wrap- Q {off}))))"
+            )
+        defs.append(
+            "(define load32-pair {usize --> usize}\n"
+            "  P -> (if (= P 999999) (load32-pair (wrap- P 1))\n"
+            "           (let A (vm.load32 (wrap+ P 1))\n"
+            "                B (vm.load32 (wrap+ P 2))\n"
+            "                C (vm.load32 (wrap+ P 3))\n"
+            "                D (vm.load32 (wrap+ P 5))\n"
+            "                E (vm.load32 (wrap+ P 6))\n"
+            "                F (vm.load32 (wrap+ P 7))\n"
+            "             (wrap+ A B C D E F))))"
+        )
+        defs.append(
+            "(define load64-off1 {usize --> usize}\n"
+            "  P -> (if (= P 999999) (load64-off1 (wrap- P 1)) (vm.load (wrap+ P 1) 0)))"
+        )
+        defs.append(
+            "(define bswap-and-shift {usize --> usize}\n"
+            "  P -> (if (= P 999999) (bswap-and-shift (wrap- P 1))\n"
+            "           (let X (usize.bswap (vm.load P 0))\n"
+            "             (bit-xor X (shr X 13)))))"
+        )
+        defs.append(
+            f"(define main {sig} ->\n"
+            f'  (let P (vm.address (bytes "{ascii_data.decode()}"))\n'
+            f"       Q (wrap+ P 8)\n"
+            f"       Z (usize.of 0)\n"
+            f"    (if (and {' '.join(checks)}) 42 1)))"
+        )
+        return "\n\n".join(defs) + "\n"
+
+    for target in TARGETS:
+        mac = target == "macos-arm64"
+        os_name = "macos" if mac else "linux"
+        sig = "{i32 --> i32} _" if mac else "{i32 --> usize --> i32} _ _"
+        src = root / f"narrow-loads-{target}.shen"
+        dest = root / f"narrow-loads-{target}"
+        src.write_text(body_for(f"({os_name} vm-memory)", sig))
+        args = ("macos.shen", "--unsafe", "--report") if mac else ("compile.shen", "--unsafe", "--report", target)
+        report = host(NEW, *args, src, dest).decode()
+        for name in ("load32-x10-1", "load32-x10-3", "load32-neg-1", "load8-neg-3", "load32-pair", "bswap-and-shift"):
+            assert f" {name}\n" in report, (target, name)
+        if target == NATIVE:
+            execute(launch(root, f"narrow-loads-{target}", dest.read_bytes()), 42)
+            if mac:
+                dis = subprocess.run(["objdump", "-d", str(dest)], capture_output=True, text=True, check=True).stdout
+                assert "x18" not in dis, "corrupted base register x18 in ARM64 narrow load"
+                assert "ldur\tw0, [x10, #0x1]" in dis or "ldur\tw0, [x10, #1]" in dis, dis
+                assert "ldur\tw0, [x10, #-0x1]" in dis or "ldur\tw0, [x10, #-1]" in dis, dis
+                assert "ldurb\tw0, [x10, #-0x1]" in dis or "ldurb\tw0, [x10, #-1]" in dis, dis
 
 
 def guest(root):

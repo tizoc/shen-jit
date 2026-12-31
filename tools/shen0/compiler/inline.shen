@@ -218,11 +218,17 @@
   [Op | _] -> (element? Op [wide literal])
   _ -> false)
 
+(define cheap-constant?
+  [literal _] -> true
+  [wide 0 _] -> true
+  _ -> false)
+
 \\ Substitute a scalar constant only if every occurrence of the name is
-\\ a read. A shadowing binder also counts as an occurrence.
+\\ a read. Keep a 64-bit constant bound when it is read more than once.
 (define rebind
   X T E Body -> (site-subst E [local T X] Body)
-    where (and (scalar? T) (constant? E) (only-read? X T Body))
+    where (and (scalar? T) (constant? E) (only-read? X T Body)
+               (or (cheap-constant? E) (<= (occurrences [local T X] Body) 1)))
   X T E Body -> [bind X T E Body])
 
 (define only-read?

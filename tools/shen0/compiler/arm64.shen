@@ -188,6 +188,7 @@
   B I failed D -> (arm-bcond B I 13 D)
   B I remaining D -> (arm-bcond B I 1 D)
   B I jump D -> (arm-jump B I false D)
+  B I leaf-return _ -> (branch-le B I 4 3596551104)
   B I call D -> (arm-jump B I true D))
 
 (define field-base
@@ -232,10 +233,18 @@
               (= Op mul) 2600500224 (= Op mul-high) 2613083136)
        (* B 65536) (* A 32) D)
   [adjust Op D A N] -> (+ (if (= Op add) 2432696320 3506438144) (* N 1024) (* A 32) D)
+  [bswap D A] -> (+ 3670019072 (* 32 A) D)
+  [read-field W D A N] ->
+    (+ (if (= W 1) 943718400 3091202048) (* (if (< N 0) (+ N 512) N) 4096) (* A 32) D)
+    where (and (>= N -256) (< N 256) (or (< N 0) (not (= (shen-jit.bit-and N (- W 1)) 0))))
+  [read-field W D A N] ->
+    (+ (if (= W 1) 960495616 3107979264) (* 32 A) (* (shen-jit.shift-right N (if (= W 1) 0 2)) 1024) D)
+    where (and (>= N 0) (= (shen-jit.bit-and N (- W 1)) 0) (< N (* 4096 W)))
   [sys.word D A N] ->
     (+ 4164943872 (* (if (< N 0) (+ N 512) N) 4096) (* A 32) D)
     where (and (>= N -256) (< N 256))
   [sys.word D A N] -> (+ 4181721088 (* N 128) (* A 32) D)
+    where (and (>= N 0) (= (shen-jit.bit-and N 7) 0) (< N 32768))
   [sys.save S A N] -> (+ 4177526784 (* N 128) (* A 32) S)
   [compare A B] -> (+ 3942645791 (* B 65536) (* A 32))
   [compare literal A N] -> (+ 4043309087 (* N 1024) (* A 32))
@@ -293,7 +302,10 @@
   _ [direct mov R R] -> skip
   C [direct | Op] -> (instruction C branch-le 4 (arm-direct Op))
   C [hole [direct | Op]] -> (do (instruction C branch-le 4 (arm-direct Op)) (core.reserve C 4))
-  _ registers -> [[12 13 14 15 7] [19 20 21 22 23 24 25 26 27 28] true]
+  C registers -> [(append [12 13 14 15 7 9]
+                          (append (if (= (core.code.loop-depth C) 0) [10] [])
+                                  (if (= (core.code.cursor-depth C) 0) [11] [])))
+                  [19 20 21 22 23 24 25 26 27 28] true]
   C [r-param R I] -> (instruction C arm-stack (+ 4181722080 R) I)
   C [r-save [R S]] -> (instruction C branch-le 4 (+ 2847867872 (* 1024 S) R))  \\ stp xR,xS,[sp,#-16]!
   C [r-restore [R S]] -> (instruction C branch-le 4 (+ 2831221728 (* 1024 S) R))  \\ ldp xR,xS,[sp],#16

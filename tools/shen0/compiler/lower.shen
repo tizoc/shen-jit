@@ -66,6 +66,7 @@
          _ (map (/. Row (map (/. F (shen.dict-> Counts F (+ 1 (calls Counts F))))
                              (tl Row))) (nth 2 Info))
          _ (code.fast-> C (mapcan (/. D (private-entry C D Roots)) Bodies))
+         _ (code.fast-> C (map (/. E (mark-leaf C E Bodies)) (code.fast C)))
          Starts (emit-functions C Bodies Counts)
       (let All (append Starts (entries C (code.targets C) Starts []))
         (do (trap-stubs C (code.failures C)) All))))
@@ -113,9 +114,18 @@
              (and (<= N (if (and (nth 3 (emit C registers)) (element? F (edges [] Body))) 8 5)) (not (element? [] Params))
                   (all-items? (/. X (and (> (occurrences X Body) 0)
                                      (= (occurrences X Body) (occurrences [local usize X] Body)))) Params))
-               [[F (incoming (- N 1)) (and (<= N 4) (word-body? C F false Body true))]]
+               [[F (incoming (- N 1)) false]]
              (and (<= N 26) (nth 3 (emit C registers))) [[F [] false]]
              true [])))
+
+(define mark-leaf
+  C [F [H | T] _] Bodies ->
+    (let Def (assoc F Bodies)
+         Params (nth 2 Def)
+         Body (nth 3 Def)
+         N (length Params)
+      [F [H | T] (and (<= N 4) (word-body? C F N Body true))])
+  _ Entry _ -> Entry)
 
 \\ A private stack call can pop its slots with the ARM64 frame
 \\ restore, whose field holds 31 slots, up to five of them saved
@@ -150,20 +160,27 @@
   _ _ _ [literal _] _ -> true
   _ _ _ [wide _ _] _ -> true
   \\ ARM64 names the high product's destination. On x86-64 mul
-  \\ overwrites rdx, which may still hold a private argument.
-  C F One [binary T Op A B] _ ->
-    (and (or (word-op? T Op One) (and (= Op mul-high) (nth 3 (emit C registers))))
-         (word-body? C F One A false) (word-body? C F One B false))
-  C F One [branch T A B] Tail ->
-    (and (word-body? C F One T false) (word-body? C F One A Tail) (word-body? C F One B Tail))
-  C F One [bind _ _ A B] Tail -> (and (word-body? C F One A false) (word-body? C F One B Tail))
-  C F One [seq A B] Tail -> (and (word-body? C F One A false) (word-body? C F One B Tail))
-  C F One [machine bswap A] _ -> (word-body? C F One A false)
-  C F One [read-field _ A] _ -> (word-body? C F One A false)
-  C F One [write-field _ A B] _ -> (and (word-body? C F One A false) (word-body? C F One B false))
-  C F One [sys sys.word [machine sys.word A]] _ -> (word-body? C F One A false)
-  C F One [call F Args] true -> (all-items? (/. A (word-body? C F One (nth 2 A) false)) Args)
-  C F One [call G Args] _ -> (word-body? C F One (inline.replacement (assoc G (code.leaves C)) Args) false)
+  \\ overwrites rdx, which only holds a private argument for four words.
+  C F N [binary T Op A B] _ ->
+    (and (or (word-op? T Op (= N 1))
+             (and (= Op mul-high) (or (<= N 3) (nth 3 (emit C registers)))))
+         (word-body? C F N A false) (word-body? C F N B false))
+  C F N [branch T A B] Tail ->
+    (and (word-body? C F N T false) (word-body? C F N A Tail) (word-body? C F N B Tail))
+  C F N [bind _ pair [bytes _] [sys sys.address [first [local pair _]]]] _ ->
+    (nth 3 (emit C registers))
+  C F N [bind _ _ A B] Tail -> (and (word-body? C F N A false) (word-body? C F N B Tail))
+  C F N [seq A B] Tail -> (and (word-body? C F N A false) (word-body? C F N B Tail))
+  C F N [machine bswap A] _ -> (word-body? C F N A false)
+  C F N [convert _ _ A] _ -> (word-body? C F N A false)
+  C F N [read-field _ A] _ -> (word-body? C F N A false)
+  C F N [write-field _ A B] _ -> (and (word-body? C F N A false) (word-body? C F N B false))
+  C F N [sys Op A] _ -> (word-body? C F N A false)
+    where (element? Op [sys.load-byte sys.load32])
+  C F N [sys sys.word [machine sys.word A]] _ -> (word-body? C F N A false)
+  C F N [call G Args] true -> (all-items? (/. A (word-body? C F N (nth 2 A) false)) Args)
+    where (or (= F G) (and (<= (length Args) 4) (registers? (assoc G (code.fast C)))))
+  C F N [call G Args] _ -> (word-body? C F N (inline.replacement (assoc G (code.leaves C)) Args) false)
     where (not (= F G))
   _ _ _ _ _ -> false)
 
@@ -194,7 +211,7 @@
 \\ The loop register holds a unary argument across either a small
 \\ scalar expression or the same bodies accepted for private leaves.
 (define unframed?
-  C F [X] E -> (and (not (= X [])) (or (<= (inline.leaf-size E) 5) (word-body? C F true E true)))
+  C F [X] E -> (and (not (= X [])) (or (<= (inline.leaf-size E) 5) (word-body? C F 1 E true)))
   _ _ _ _ -> false)
 
 (define emit-startup
@@ -398,6 +415,10 @@
             (cases (stack-call? Entry)
                      (do (stage C Args Stack Path)
                          (target-hole C call F))
+                   (and (cons? Tail) (> (code.loop-depth C) 0) (<= (length Args) 4) (registers? Entry))
+                     (do (pass-words C Args Stack Path (nth 2 Entry))
+                         (emit C wide-argument)
+                         (emit C [tail-jump F (- (length Stack) (code.loop-depth C))]))
                    (registers? Entry)
                      (do (pass-words C Args Stack Path (nth 2 Entry))
                          (emit C wide-argument)
@@ -803,7 +824,8 @@
     (do (pass-words C Args Stack Path Rs)
         (emit C (read-slot Stack (local-slot X Stack) [left-slot]))
         (emit C [direct mov R 1]))
-    where (= (code.loop-depth C) 0)
+    where (or (= (code.loop-depth C) 0)
+              (not (= (- (length Stack) (local-slot X Stack)) (code.loop-depth C))))
   C [[usize E] | Args] Stack Path [[_ R] | Rs] ->
     (do (lower C E Stack [] Path)
         (emit C [v-def (+ 1 (length Stack))])

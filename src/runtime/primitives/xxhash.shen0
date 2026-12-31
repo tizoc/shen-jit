@@ -265,31 +265,37 @@
 \\ P borrows exactly N readable bytes. As in mix-at, unaligned loads
 \\ are little-endian on both supported architectures.
 (define bytes-hash {usize --> usize --> usize}
+  P N -> (if (<= N 16) (short P N) (larger P N)))
+
+(define larger {usize --> usize --> usize}
   P N ->
-    (cases (<= N 16) (short P N)
-           (<= N 128)
-             (let Q (wrap+ P N)
-                  K (secret 0)
-                  Seed (p1 N)
-                  Inner (if (> N 32)
-                            (wrap+ (mix-ends P Q K 2 4)
-                                   (if (> N 64)
-                                       (wrap+ (mix-ends P Q K 4 8)
-                                              (if (> N 96) (mix-ends P Q K 6 12) 0))
-                                       0))
-                            0)
-                  Outer (mix-ends P Q K 0 0)
-               (final (wrap+ Seed Inner Outer)))
-           \\ Mix the first eight windows before the avalanche. The last
-           \\ window always gets its own key, even when mix-more reads it too.
-           (<= N 240)
-             (let K (secret 0)
-                  A (wrap+ (mix-at P K 0 1) (mix-at P K 2 3))
-                  B (wrap+ A (mix-at P K 4 5) (mix-at P K 6 7))
-                  C (wrap+ B (mix-at P K 8 9) (mix-at P K 10 11))
-                  D (wrap+ C (mix-at P K 12 13) (mix-at P K 14 15))
-                  E (wrap+ P (wrap- N 16))
-                  Last (mix-at E (wrap+ K 119) 0 1)
-                  Sum (wrap+ (final (wrap+ (p1 N) D)) Last)
-               (final (mix-more (wrap+ P 128) (wrap+ K 3) N Sum)))
-           true (long P N)))
+    (if (<= N 128)
+        (let Q (wrap+ P N)
+             K (secret 0)
+             Seed (p1 N)
+             Inner (if (> N 32)
+                       (wrap+ (mix-ends P Q K 2 4)
+                              (if (> N 64)
+                                  (wrap+ (mix-ends P Q K 4 8)
+                                         (if (> N 96) (mix-ends P Q K 6 12) 0))
+                                  0))
+                       0)
+             Outer (mix-ends P Q K 0 0)
+          (final (wrap+ Seed Inner Outer)))
+        (over-128 P N)))
+
+\\ Mix the first eight windows before the avalanche. The last
+\\ window always gets its own key, even when mix-more reads it too.
+(define over-128 {usize --> usize --> usize}
+  P N ->
+    (if (<= N 240)
+        (let K (secret 0)
+             A (wrap+ (mix-at P K 0 1) (mix-at P K 2 3))
+             B (wrap+ A (mix-at P K 4 5) (mix-at P K 6 7))
+             C (wrap+ B (mix-at P K 8 9) (mix-at P K 10 11))
+             D (wrap+ C (mix-at P K 12 13) (mix-at P K 14 15))
+             E (wrap+ P (wrap- N 16))
+             Last (mix-at E (wrap+ K 119) 0 1)
+             Sum (wrap+ (final (wrap+ (p1 N) D)) Last)
+          (final (mix-more (wrap+ P 128) (wrap+ K 3) N Sum)))
+        (long P N)))

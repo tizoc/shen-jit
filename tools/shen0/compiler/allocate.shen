@@ -50,9 +50,10 @@
          _ (vector-> Labels 1 (position C))
          Registers (if Framed (map (/. A [(nth 2 A) (interval.reg (nth 3 A))]) Args) (append Incoming Homes))
          Ready (map (/. Entry [(hd Entry) (operand (nth 2 Entry) Registers (nth 3 Pools))]) Ops)
-         _ (layout-body C Ready Labels Parameters Frame (nth 3 Pools) (tape.ops Tape))
+         _ (layout-body C Ready Labels Parameters Frame (nth 3 Pools) (tape.ops Tape) Saved)
+         Epilogue (if (and (= Saved []) (= Return leaf-return)) (position C) -1)
          Redirect (finish C Saved Return Shared)
-         _ (thread-branches C (tape.ops Tape) Labels Redirect false false)
+         _ (thread-branches C (tape.ops Tape) Labels Redirect false false Epilogue)
          _ (code.targets-> C (append (map (/. Row (retarget Labels Row)) (code.targets G))
                                      (code.targets C)))
          _ (code.literals-> C (append (map (/. Row (relocate Labels Row)) (code.literals G))
@@ -64,15 +65,17 @@
 \\ any subset can only reduce the distance across the others. Replay
 \\ only when something fits, rebuilding the label and import locations.
 (define layout-body
-  C Ops Labels P N true _ -> (play C Ops Labels [] P N)
-  C Ops Labels P N false Tape ->
+  C Ops Labels P N true _ Saved -> (play C Ops Labels [] P N Saved)
+  C Ops Labels P N false Tape Saved ->
     (let Start (position C)
          Failures (code.failures C)
          Imports (code.imports C)
-         _ (play C Ops Labels [] P N)
-      (if (thread-branches C Tape Labels [] true false)
+         Targets (code.targets C)
+         _ (play C Ops Labels [] P N Saved)
+      (if (thread-branches C Tape Labels [] true false -1)
           (do (next C Start) (code.imports-> C Imports) (code.failures-> C Failures)
-              (play C Ops Labels [] P N))
+              (code.targets-> C Targets)
+              (play C Ops Labels [] P N Saved))
           skip)))
 
 (define place-hole
@@ -151,7 +154,7 @@
   Op -> true where (element? Op [indirect sys.kernel sys.set-thread sys.ccall sys.invoke child-control sys.copy-words sys.fill-words sys.mix-stripes])
   [Op | _] -> false
     where (element? Op [direct literal wide variant project convert binary mask shift adjust
-                        patch replace discard v-drop loop-adjust cached cached-left cached-pair indexed cached-indexed
+                        patch replace discard v-drop tail-jump loop-adjust cached cached-left cached-pair indexed cached-indexed
                         read-field write-field field-index load-view scratch count save-pair check-array load-le])
   Op -> false
     where (element? Op [tag second join argument wide-argument child-argument
@@ -209,19 +212,22 @@
 \\ the same destination that the final pass will use. Shortening
 \\ cannot separate two labels or bring distinct labels together.
 (define thread-branches
-  _ [] _ _ _ Changed -> Changed
-  C [[_ [patch Kind I J]] | Rest] Labels Known Trial Changed ->
+  _ [] _ _ _ Changed _ -> Changed
+  C [[_ [patch Kind I J]] | Rest] Labels Known Trial Changed Epilogue ->
     (let Slot (* 2 (+ 1 I))
          At (<-vector Labels Slot)
          To (<-vector Labels (+ 1 J J))
          Hit (assoc To Known)
          Target (if (= Hit []) To (nth 2 Hit))
          Fits (and Trial (emit C [compact? Kind (- Target At)]))
-         _ (cases Fits (vector-> Labels Slot compact) Trial skip true (emit C [patch Kind At Target]))
+         _ (cases Fits (vector-> Labels Slot compact)
+                  Trial skip
+                  (and (= Kind jump) (= Target Epilogue)) (emit C [patch leaf-return At Target])
+                  true (emit C [patch Kind At Target]))
          More (if (= Kind jump) [[(<-vector Labels (+ 1 I I)) Target] | Known] Known)
-      (thread-branches C Rest Labels More Trial (or Fits Changed)))
-  C [_ | Rest] Labels Known Trial Changed ->
-    (thread-branches C Rest Labels Known Trial Changed))
+      (thread-branches C Rest Labels More Trial (or Fits Changed) Epilogue))
+  C [_ | Rest] Labels Known Trial Changed Epilogue ->
+    (thread-branches C Rest Labels Known Trial Changed Epilogue))
 
 (define save-pairs
   [R S | Rest] -> [[R S] | (save-pairs Rest)]
@@ -320,8 +326,13 @@
     (let Offset (if (= Op sub) (- N K) (+ N K))
       [[I [direct sys.word 0 A Offset]] | More])
     where (and (< K 128) (< N 128))
+  [[I [direct adjust Op 0 A K]] [_ [read-field N W]] | More] ->
+    (let Offset (if (= Op sub) (- N K) (+ N K))
+      [[I [direct read-field W 0 A Offset]] | More])
+    where (and (element? W [1 4]) (< K 128) (< N 128))
   [[I [direct adjust Op 0 A K]] [_ sys.word] | More] ->
     [[I [direct sys.word 0 A (if (= Op sub) (- 0 K) K)]] | More] where (< K 128)
+  [[I [r-load A]] [_ bswap] | More] -> (combine [[I [direct bswap 0 A]] | More])
   [[I [direct mov 0 A]] [_ [r-bind R]] | More] -> [[I [direct mov R A]] | More]
   [[I [r-load R]] [_ keep-left] | More] -> (combine [[I [r-left R]] | More])
   [[I [r-left A]] [_ [r-load B]] [J [hole [compare usize _]]] | More] ->
@@ -347,6 +358,9 @@
     (combine [[I [direct adjust Op 0 A N]] | More]) where (element? Op [add sub])
   [[I [r-load A]] [_ [read-field N 8]] | More] ->
     (combine [[I [direct sys.word 0 A N]] | More])
+  [[I [r-load A]] [_ [read-field N W]] | More] ->
+    (combine [[I [direct read-field W 0 A N]] | More])
+    where (element? W [1 4])
   [[I [r-load A]] [_ sys.word] | More] -> (combine [[I [direct sys.word 0 A 0]] | More])
   [[I [r-load S]] [_ [r-left A]] [_ [write-field N 8]] | More] ->
     [[I [direct sys.save S A N]] | More]
@@ -360,6 +374,9 @@
   [direct band 0 A M] D -> [direct band D A M]
   sys.word D -> [direct sys.word D 0 0]
   [read-field N 8] D -> [direct sys.word D 0 N] where (< N 256)
+  [read-field N W] D -> [direct read-field W D 0 N] where (and (element? W [1 4]) (< N 256))
+  [direct read-field W 0 A N] D -> [direct read-field W D A N]
+  [direct bswap 0 A] D -> [direct bswap D A]
   [direct mask 0 A N] D -> [direct mask D A N]
   [direct shift 0 A Op N] D -> [direct shift D A Op N]
   [wide 0 N] D -> [direct literal D N] where (< N 65536)
@@ -375,6 +392,7 @@
 \\ ARM64 can put any result in a third register. The operands of
 \\ these are still in the registers of an ordinary operation.
 (define arm-destination
+  bswap D -> [direct bswap D 0]
   [mask usize M] D -> [direct band D 0 M]
   [mask usize shl N] D -> [direct mask D 0 N]
   [shift T Op N] D -> [direct shift D 0 Op N] where (element? T [usize word.t])
@@ -384,8 +402,14 @@
   Op D -> (destination Op D))
 
 (define play
-  _ [] _ [] _ _ -> skip
-  C Ops Labels Removed P N -> (replay C (combine Ops) Labels Removed P N))
+  _ [] _ [] _ _ _ -> skip
+  C Ops Labels Removed P N Saved -> (replay C (combine Ops) Labels Removed P N Saved))
+
+(define left-absorbs?
+  [[_ [r-load _]] [_ [binary usize _]] | _] -> true
+  [[_ [r-load _]] [_ [shift usize _ _]] [_ [binary usize _]] | _] -> true
+  [[_ [r-load _]] [_ [hole [compare usize _]]] | _] -> true
+  _ -> false)
 
 \\ Only x86-64 accepts a memory operand. A fused v-left still
 \\ consumes its register binding, just as if replay issued it.
@@ -402,96 +426,110 @@
   C Op D -> (if (x86? C) (destination Op D) (arm-destination Op D)))
 
 (define replay
-  C [[I [r-load A]] [_ [mask usize M]] | Rest] Labels Removed P F ->
-    (play C [[I [direct band 0 A M]] | Rest] Labels Removed P F) where (not (x86? C))
+  C [[I [r-load A]] [_ [mask usize M]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct band 0 A M]] | Rest] Labels Removed P F Saved) where (not (x86? C))
   \\ A save stages the value for a later pop. The accumulator dies.
-  C [[I [r-load R]] [_ save] | Rest] Labels Removed P F ->
-    (play C [[I [r-save R]] | Rest] Labels Removed P F)
-  C [[I [literal 0]] [_ save] | Rest] Labels Removed P F ->
-    (play C [[I [r-save 31]] | Rest] Labels Removed P F) where (not (x86? C))
-  C [[I [wide 0 0]] [_ save] | Rest] Labels Removed P F ->
-    (play C [[I [r-save 31]] | Rest] Labels Removed P F) where (not (x86? C))
-  C [[I [r-load A]] [_ [mask usize shl N]] | Rest] Labels Removed P F ->
-    (play C [[I [direct mask 0 A N]] | Rest] Labels Removed P F) where (not (x86? C))
-  C [[I [r-load A]] [_ [shift T Op N]] | Rest] Labels Removed P F ->
-    (play C [[I [direct shift 0 A Op N]] | Rest] Labels Removed P F)
-    where (and (element? T [usize word.t]) (not (x86? C)))
-  C [[I [r-left A]] [_ [r-load B]] [_ [binary usize mul-fold]] | Rest] Labels Removed P F ->
-    (play C [[I [direct mul-fold A B]] | Rest] Labels Removed P F)
-  C [[I [r-left A]] [_ [r-load B]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
-    (play C [[I [direct binary Op 0 A B]] | Rest] Labels Removed P F)
+  C [[I [r-load R]] [_ save] | Rest] Labels Removed P F Saved ->
+    (play C [[I [r-save R]] | Rest] Labels Removed P F Saved)
+  C [[I [literal 0]] [_ save] | Rest] Labels Removed P F Saved ->
+    (play C [[I [r-save 31]] | Rest] Labels Removed P F Saved) where (not (x86? C))
+  C [[I [wide 0 0]] [_ save] | Rest] Labels Removed P F Saved ->
+    (play C [[I [r-save 31]] | Rest] Labels Removed P F Saved) where (not (x86? C))
+  C [[I [r-load A]] [_ [mask usize shl N]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct mask 0 A N]] | Rest] Labels Removed P F Saved) where (not (x86? C))
+  C [[I [r-load A]] [_ [shift T Op N]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct shift 0 A Op N]] | Rest] Labels Removed P F Saved)
+    where (element? T [usize word.t])
+  C [[I [r-left A]] [_ [r-load B]] [_ [binary usize mul-fold]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct mul-fold A B]] | Rest] Labels Removed P F Saved)
+  C [[I [r-left A]] [_ [r-load B]] [_ [binary usize Op]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct binary Op 0 A B]] | Rest] Labels Removed P F Saved)
     where (and (element? Op [mul mul-high]) (not (x86? C)))
-  C [[I [r-left A]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
-    (play C [[I [direct binary Op 0 A 0]] | Rest] Labels Removed P F)
+  C [[I [r-left A]] [_ [binary usize Op]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct binary Op 0 A 0]] | Rest] Labels Removed P F Saved)
     where (direct-op? C Op)
   \\ A constant takes the result's register, and leaves the other as it is.
-  C [[_ [r-left A]] [I [Constant | N]] [J [binary usize Op]] | Rest] Labels Removed P F ->
-    (play C [[I [Constant | N]] [J [direct binary Op 0 A 0]] | Rest] Labels Removed P F)
+  C [[_ [r-left A]] [I [Constant | N]] [J [binary usize Op]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [Constant | N]] [J [direct binary Op 0 A 0]] | Rest] Labels Removed P F Saved)
     where (and (element? Constant [literal wide]) (direct-op? C Op))
-  C [[I [v-left V]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
-    (play C [[I [direct binary Op 0 (interval.reg V) 0]] | Rest] Labels (tl Removed) P F)
+  C [[I [v-left V]] [_ [binary usize Op]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct binary Op 0 (interval.reg V) 0]] | Rest] Labels (tl Removed) P F Saved)
     where (and (not (= (interval.reg V) [])) (direct-op? C Op))
-  C [[I keep-left] [_ [r-load R]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
-    (play C [[I [direct binary Op 0 0 R]] | Rest] Labels Removed P F)
+  C [[I keep-left] [_ [r-load R]] [_ [binary usize Op]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct binary Op 0 0 R]] | Rest] Labels Removed P F Saved)
     where (direct-op? C Op)
   \\ The caller can load a stack word straight into its argument
   \\ register. Use the same rebasing as an ordinary stack read.
-  C [[_ [v-read D [left-slot] J _]] [_ [direct mov R 1]] | Rest] Labels Removed P F ->
+  C [[_ [v-read D [left-slot] J _]] [_ [direct mov R 1]] | Rest] Labels Removed P F Saved ->
     (do (emit C [r-param R (offset J D Removed P F)])
-        (play C Rest Labels Removed P F))
-  C [[_ [v-read D [slot usize] J _]] [_ [r-bind R]] | Rest] Labels Removed P F ->
+        (play C Rest Labels Removed P F Saved))
+  C [[_ [v-read D [slot usize] J _]] [_ [r-bind R]] | Rest] Labels Removed P F Saved ->
     (do (emit C [r-param R (offset J D Removed P F)])
-        (play C Rest Labels Removed P F))
+        (play C Rest Labels Removed P F Saved))
   \\ ARM64 shifts its second register operand in the same instruction.
-  C [[I keep-left] [_ [r-load B]] [_ [shift usize Shift N]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
-    (play C [[I [direct shift Op 0 0 B Shift N]] | Rest] Labels Removed P F)
+  C [[I keep-left] [_ [r-load B]] [_ [shift usize Shift N]] [_ [binary usize Op]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct shift Op 0 0 B Shift N]] | Rest] Labels Removed P F Saved)
     where (and (element? Shift [shr shl]) (element? Op [add sub band bor bxor]) (not (x86? C)))
-  C [[I [r-left A]] [_ [r-load B]] [_ [shift usize Shift N]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
-    (play C [[I [direct shift Op 0 A B Shift N]] | Rest] Labels Removed P F)
+  C [[I [r-left A]] [_ [r-load B]] [_ [shift usize Shift N]] [_ [binary usize Op]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct shift Op 0 A B Shift N]] | Rest] Labels Removed P F Saved)
     where (and (element? Shift [shr shl]) (element? Op [add sub band bor bxor]) (not (x86? C)))
-  C [[_ [direct sys.word 0 A K]] [_ [v-left V]] [J [hole [compare usize _]]] | Rest] Labels Removed P N ->
-    (play C [[J [hole [direct compare (interval.reg V) [sys.word A K]]]] | Rest] Labels (tl Removed) P N)
-    where (and (not (= (interval.reg V) [])) (x86? C))
-  C [[_ [direct sys.word 0 A K]] [J [hole [compare usize _ literal M]]] | Rest] Labels Removed P N ->
-    (play C [[J [hole [direct compare literal [sys.word A K] M]]] | Rest] Labels Removed P N)
-    where (x86? C)
-  C [[I [direct sys.word 0 A K]] [_ [v-left V]] [_ [binary usize Op]] | Rest] Labels Removed P N ->
-    (play C [[I [direct Op (interval.reg V) [sys.word A K]]] | Rest] Labels (tl Removed) P N)
-    where (and (element? Op [add bxor]) (not (= A 0)) (not (= (interval.reg V) [])) (x86? C))
-  C [[_ [v-left V]] [J [direct mov R 1]] | Rest] Labels Removed P N ->
-    (play C [[J [direct mov R (interval.reg V)]] | Rest] Labels (tl Removed) P N)
-    where (not (= (interval.reg V) []))
-  C [[_ [v-left V]] [J [hole [compare usize _]]] | Rest] Labels Removed P N ->
-    (play C [[J [hole [direct compare (interval.reg V) 0]]] | Rest] Labels (tl Removed) P N)
-    where (not (= (interval.reg V) []))
-  C [[I Op] [_ [v-def D V]] | Rest] Labels Removed P N ->
-    (do (emit C (retargeted C Op (interval.reg V)))
-        (play C Rest Labels [D | Removed] P N))
-    where (and (not (= (interval.reg V) [])) (not (= (retargeted C Op (interval.reg V)) [])))
-  C [[I Op] [_ [r-bind R]] | Rest] Labels Removed P N ->
-    (do (emit C (retargeted C Op R))
-        (play C Rest Labels Removed P N))
-    where (not (= (retargeted C Op R) []))
-  C [[I [v-read D [slot usize] J V]] [_ keep-left] | Rest] Labels Removed P N ->
-    (play C [[I [v-read D [left-slot] J V]] | Rest] Labels Removed P N)
-  C [[I [v-def D V]] [J [r-load R]] | Rest] Labels Removed P N ->
+  \\ On x86-64, shift directly in rax and combine with A without copying A to rcx.
+  C [[I [r-left A]] [_ [r-load B]] [_ [shift usize Shift N]] [J [binary usize Op]] | Rest] Labels Removed P F Saved ->
+    (play C [[I [direct shift 0 B Shift N]] [J [direct binary Op 0 0 A]] | Rest] Labels Removed P F Saved)
+    where (and (element? Op [add band bor bxor]) (x86? C))
+  C [[I [v-def D V]] [_ keep-left] [J [r-load R]] [K [shift usize Shift N]] [L [binary usize Op]] | Rest] Labels Removed P F Saved ->
     (do (vector-> Labels (+ 1 I I) (position C))
-        (play C Rest Labels [D | Removed] P N))
+        (play C [[I keep-left] [K [shift usize Shift N]] [L [binary usize Op]] | Rest] Labels [D | Removed] P F Saved))
+    where (and (= J (interval.end V)) (= R (interval.reg V)) (x86? C))
+  C [[_ [direct sys.word 0 A K]] [_ [v-left V]] [J [hole [compare usize _]]] | Rest] Labels Removed P N Saved ->
+    (play C [[J [hole [direct compare (interval.reg V) [sys.word A K]]]] | Rest] Labels (tl Removed) P N Saved)
+    where (and (not (= (interval.reg V) [])) (x86? C))
+  C [[_ [direct sys.word 0 A K]] [J [hole [compare usize _ literal M]]] | Rest] Labels Removed P N Saved ->
+    (play C [[J [hole [direct compare literal [sys.word A K] M]]] | Rest] Labels Removed P N Saved)
+    where (x86? C)
+  C [[I [direct sys.word 0 A K]] [_ [v-left V]] [_ [binary usize Op]] | Rest] Labels Removed P N Saved ->
+    (play C [[I [direct Op (interval.reg V) [sys.word A K]]] | Rest] Labels (tl Removed) P N Saved)
+    where (and (element? Op [add bxor]) (not (= A 0)) (not (= (interval.reg V) [])) (x86? C))
+  C [[_ [v-left V]] [J [direct mov R 1]] | Rest] Labels Removed P N Saved ->
+    (play C [[J [direct mov R (interval.reg V)]] | Rest] Labels (tl Removed) P N Saved)
+    where (not (= (interval.reg V) []))
+  C [[_ [v-left V]] [J [hole [compare usize _]]] | Rest] Labels Removed P N Saved ->
+    (play C [[J [hole [direct compare (interval.reg V) 0]]] | Rest] Labels (tl Removed) P N Saved)
+    where (not (= (interval.reg V) []))
+  C [[I Op] [_ [v-def D V]] | Rest] Labels Removed P N Saved ->
+    (do (emit C (retargeted C Op (interval.reg V)))
+        (play C Rest Labels [D | Removed] P N Saved))
+    where (and (not (= (interval.reg V) [])) (not (= (retargeted C Op (interval.reg V)) [])))
+  C [[I Op] [_ [r-bind R]] | Rest] Labels Removed P N Saved ->
+    (do (vector-> Labels (+ 1 I I) (position C))
+        (emit C (retargeted C Op R))
+        (play C Rest Labels Removed P N Saved))
+    where (not (= (retargeted C Op R) []))
+  C [[I Op] [_ keep-left] | Rest] Labels Removed P N Saved ->
+    (do (vector-> Labels (+ 1 I I) (position C))
+        (emit C (retargeted C Op 1))
+        (play C Rest Labels Removed P N Saved))
+    where (and (not (left-absorbs? Rest)) (not (= (retargeted C Op 1) [])))
+  C [[I [v-read D [slot usize] J V]] [_ keep-left] | Rest] Labels Removed P N Saved ->
+    (play C [[I [v-read D [left-slot] J V]] | Rest] Labels Removed P N Saved)
+  C [[I [v-def D V]] [J [r-load R]] | Rest] Labels Removed P N Saved ->
+    (do (vector-> Labels (+ 1 I I) (position C))
+        (play C Rest Labels [D | Removed] P N Saved))
     where (and (= J (interval.end V)) (= R (interval.reg V)))
-  C [[I [v-def D V]] [_ [r-load R]] | Rest] Labels Removed P N ->
-    (play C [[I [v-def D V]] | Rest] Labels Removed P N) where (= R (interval.reg V))
-  C [[I Op] | Rest] Labels Removed P N ->
+  C [[I [v-def D V]] [_ [r-load R]] | Rest] Labels Removed P N Saved ->
+    (play C [[I [v-def D V]] | Rest] Labels Removed P N Saved) where (= R (interval.reg V))
+  C [[I Op] | Rest] Labels Removed P N Saved ->
     (let _ (vector-> Labels (+ 1 I I) (position C))
          Next (if (and (cons? Op) (= (hd Op) hole))
                   (do (place-hole C Op Labels (* 2 (+ 1 I))) Removed)
-                  (issue C Op Removed P N))
-      (play C Rest Labels Next P N)))
+                  (issue C Op Removed P N Saved))
+      (play C Rest Labels Next P N Saved)))
 
 (define issue
-  C [diagnose Site Op] Removed _ _ ->
+  C [diagnose Site Op] Removed _ _ _ ->
     (do (code.message-> C Site) (emit C Op) (code.message-> C []) Removed)
   \\ Guest code can overwrite even the registers held by our callers.
-  C sys.invoke Removed _ _ ->
+  C sys.invoke Removed _ _ _ ->
     (let Pools (emit C registers)
          Saved (save-pairs (nth 2 Pools))
       (do (save-registers C Saved)
@@ -499,13 +537,13 @@
           (restore-registers C Saved)
           Removed))
   \\ Every label is known only after the body: see thread-branches.
-  _ [patch _ _ _] Removed _ _ -> Removed
-  C [v-def D V] Removed _ _ ->
+  _ [patch _ _ _] Removed _ _ _ -> Removed
+  C [v-def D V] Removed _ _ _ ->
     (let R (interval.reg V)
       (if (= R []) (do (emit C save) Removed) (do (emit C [r-bind R]) [D | Removed])))
-  C [v-read D Op J _] Removed P N ->
+  C [v-read D Op J _] Removed P N _ ->
     (do (emit C (append Op [(offset J D Removed P N)])) Removed)
-  C [End V] Removed _ _ ->
+  C [End V] Removed _ _ _ ->
     (let R (interval.reg V)
       (if (= R [])
           (do (emit C pop) Removed)
@@ -513,10 +551,18 @@
     where (element? End [v-left v-end])
   \\ Only a self transfer discards all current locals. Scratch and
   \\ outgoing argument cleanup already count physical slots.
-  C [v-drop K] Removed _ _ -> (do (discard-slots C (- K (length Removed))) Removed)
-  C [replace T J] Removed P N ->
+  C [v-drop K] Removed _ _ _ -> (do (discard-slots C (- K (length Removed))) Removed)
+  C [tail-jump F K] Removed _ _ Saved ->
+    (do (discard-slots C (- K (length Removed)))
+        (if (= Saved []) skip
+            (if (nth 3 (emit C registers))
+                (emit C [unframe (reverse Saved) 0])
+                (restore-registers C Saved)))
+        (let At (emit C [hole jump])
+          (do (code.targets-> C [[jump F At] | (code.targets C)]) Removed)))
+  C [replace T J] Removed P N _ ->
     (do (emit C [replace T (offset J 0 Removed P N)]) Removed)
-  C Op Removed _ _ -> (do (emit C Op) Removed))
+  C Op Removed _ _ _ -> (do (emit C Op) Removed))
 
 (define discard-slots
   _ N -> (error "negative stack cleanup ~A" N) where (< N 0)
