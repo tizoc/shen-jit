@@ -2,6 +2,47 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Shrink-wrapping and constants together (2026-12-31, Apple M3 Max and Ryzen 5 5600X)
+
+Combined the two experiments below against the compiler at `9466def0`.
+On Linux x86-64 the entry test compares rdi before saving registers,
+and the pool uses RIP-relative loads. Only ARM64 has the repeated masks.
+The Ryzen ran on one virtual CPU under Hyper-V.
+
+Nanoseconds per XXH3 call in a Shen/0 loop summing the results. Split
+gives the returning arms separate frames. Pool includes the masks on
+ARM64. “Both” combines split and pool. “All” also keeps repeated bindings
+for register allocation. The order rotated over ten rounds on the Mac
+and eight on Linux. The last two rows for each machine show what moved
+when an unrelated callback changed the position of the code.
+
+| Machine | Bytes | Before | Split | Pool | Both | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mac | 4 | 2.048 | 1.799 | 2.223 | 1.480 | 1.507 |
+|  | 12 | 2.472 | 2.345 | 2.070 | 1.678 | 1.690 |
+|  | 64 | 4.102 | 3.462 | 4.013 | 3.728 | 3.721 |
+|  | 12 shifted | 2.465 | 2.334 | 2.055 | 1.697 | 1.696 |
+|  | 64 shifted | 4.091 | 3.439 | 4.013 | 3.175 | 3.197 |
+| Ryzen | 4 | 3.044 | 2.586 | 3.017 | 2.586 | 2.807 |
+|  | 12 | 3.786 | 3.458 | 3.904 | 3.455 | 3.680 |
+|  | 64 | 7.354 | 6.713 | 7.568 | 7.131 | 6.912 |
+|  | 12 shifted | 3.663 | 3.453 | 3.884 | 3.464 | 3.448 |
+|  | 64 shifted | 7.340 | 7.121 | 7.336 | 7.154 | 7.134 |
+
+The two changes together saved 31 to 32% at 12 bytes on the Mac.
+Through `shen-jit.hash`, three million calls took 86.8 million cycles
+before, 77.9 with the pool and masks and 77.8 with both. On the Ryzen
+those calls took 33.1 ms before, 31.8 with split and 32.3 with both.
+
+All the changes together saved 3.7% of the cycles on the Mac and
+4.5% of the time on the Ryzen for 1,000 passes looking up 1,346 file
+names in a dictionary. Parsing JSON and Markdown and loading Datalog
+and Git each moved by less than 1% with that combination. The kernel
+suite, extensions, standard library install and THORN were within 1%
+on both machines. The median ratio against the baseline was 1.00 over
+the 68 benchmarks long enough to compare on the Mac and 70 on the
+Ryzen. Left out again for the small return in programs.
+
 ## Repeated ARM64 constants in Shen/0 (2026-12-31, Apple M3 Max, macOS arm64)
 
 Tried three ways to cut the instructions spent making constants,
