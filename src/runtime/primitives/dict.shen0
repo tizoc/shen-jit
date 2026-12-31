@@ -108,7 +108,9 @@
   VM P N ->
     (if (<= (wrap- N 1) 7)
         (short VM N (vm.load P 1))
-        (xxhash.bytes-hash (wrap+ P 8) N)))
+        (if (<= (wrap- N 9) 7)
+            (xxhash.nine-to-sixteen (wrap+ P 8) N)
+            (xxhash.bytes-hash (wrap+ P 8) N))))
 
 \\ The header of a key, or zero for one that is no heap object. The
 \\ compiler expands this in lookup, probe and rehash.
@@ -326,7 +328,10 @@
                                   (do (vm.store (value.ptr E) 1 V) V)))))))
 
 \\ The JIT has checked the dictionary and its count. A read passes
-\\ the buckets. Keep the string header across the hash and the walk.
+\\ the buckets. Keep the string header across the hash and the walk,
+\\ including on a short hash cache miss. An empty string has no
+\\ payload word to load. Spell out the length tests here because
+\\ calling bytes-hash adds a call on every string lookup.
 (define lookup {usize --> value --> value --> value}
   VM B Key ->
     (let N (bucket-count B)
@@ -335,6 +340,10 @@
       (cases (= N 0) 0
              (and (= (value.type H) #type.string) (> (value.size H) 8))
                (let Hash (xxhash.bytes-hash (wrap+ Key (wrap- 8 #tag.object)) (value.size H))
+                    Slot (wrap+ 1 (bit-and Hash (wrap- N 1)))
+                 (read VM Key (vm.load P Slot) H))
+             (and (= (value.type H) #type.string) (> (value.size H) 0))
+               (let Hash (short (state.make VM) (value.size H) (vm.load (wrap- Key #tag.object) 1))
                     Slot (wrap+ 1 (bit-and Hash (wrap- N 1)))
                  (read VM Key (vm.load P Slot) H))
              true (let Slot (wrap+ 1 (bit-and (word VM Key) (wrap- N 1)))

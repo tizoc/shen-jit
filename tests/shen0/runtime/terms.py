@@ -60,7 +60,7 @@ def cases():
     for n in (0, 1, 253, 254, 255, 256):
         for tail in ("[]", "a", "[[x] 1]", '["x" "abcd" "abcdefgh" [1] 2]'):
             yield f"(shen-jit.hash (hash-prefix {n} {tail}) 999983)"
-    for length in (*range(10), 17):
+    for length in range(18):
         key = '"' + "abcdefghijklmnopq"[:length] + '"'
         yield f"(shen-jit.hash {key} 999983)"
         yield f"""(let S (cn {key} (n->string 0))

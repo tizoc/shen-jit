@@ -1,5 +1,5 @@
 (namespace xxhash
-  (export bytes-hash hash3 hash64 one-word p1))
+  (export bytes-hash hash3 hash64 nine-to-sixteen one-word p1))
 
 \\ xxHash - Extremely Fast Hash algorithm
 \\ Copyright (C) 2012-2023 Yann Collet
@@ -126,17 +126,22 @@
 \\ length class. The offsets below refer to xx.secret in bytes.
 (define short {usize --> usize --> usize}
   P N ->
-    (cases (> N 8)
-             (let Key24-32 (usize.of-halves (hex "6782737B") (hex "EA4239B9"))
-                  Key40-48 (usize.of-halves (hex "AF56BC3B") (hex "0996523A"))
-                  A (bit-xor (vm.load P 0) Key24-32)
-                  C (bit-xor (vm.load (wrap+ P (wrap- N 8)) 0) Key40-48)
-               (final (wrap+ N (usize.bswap A) C (fold A C))))
+    (cases (> N 8) (nine-to-sixteen P N)
            (>= N 4) (small N (vm.load32 P) (vm.load32 (wrap+ P (wrap- N 4))))
            (= N 0) (let Key56-64 (usize.of-halves (hex "8726F910") (hex "5DC21DDC"))
                      (avalanche Key56-64))
            true (tiny N (vm.load-byte P) (vm.load-byte (wrap+ P (shr N 1)))
                       (vm.load-byte (wrap+ P (wrap- N 1))))))
+
+\\ The first and last words cover all 9..16 bytes. Callers that
+\\ already know the size class can inline just this mix.
+(define nine-to-sixteen {usize --> usize --> usize}
+  P N ->
+    (let Key24-32 (usize.of-halves (hex "6782737B") (hex "EA4239B9"))
+         Key40-48 (usize.of-halves (hex "AF56BC3B") (hex "0996523A"))
+         A (bit-xor (vm.load P 0) Key24-32)
+         C (bit-xor (vm.load (wrap+ P (wrap- N 8)) 0) Key40-48)
+      (final (wrap+ N (usize.bswap A) C (fold A C)))))
 
 (define small {usize --> usize --> usize --> usize}
   N First Last ->

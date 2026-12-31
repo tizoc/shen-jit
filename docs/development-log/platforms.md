@@ -2,6 +2,66 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Short strings in hashing, interning and dictionaries (2026-12-31, M3 Max and Ryzen 5 5600X)
+
+The compiled dictionary read already checks a cached hash and the
+first entry for a one-word string. After a miss it used the general
+hash and equality paths. Use the header we have to call the short
+hash cache directly and compare strings through the bucket walk,
+as for longer keys. Empty strings still take the general path.
+For `shen-jit.hash`, inline the 9 to 16 byte mix when the string
+is too long for the one-word cache and fits two words.
+
+A private symbol found in the index on a compiled `intern` used to
+miss the recent names cache again on the next call. Fill the empty
+slot where the search stopped, using its probe key. This is a weak
+entry like the others. The symbol slot must still be live and its
+full name must match. Leave a full group of four alone. Inserting
+on every hit in the index made cycling through 2,048 short names
+about 20% slower on Ryzen. Together the changes add 404 bytes of
+code on macOS ARM64 and 500 on Linux x86-64.
+
+Medians of twelve alternating rounds, including startup. Millions
+of cycles on the Mac, milliseconds on one virtual CPU on Ryzen.
+One million operations for fixed strings, about a million across
+847 names of 2 to 8 bytes and 305 of 9 to 16. Dictionary reads use
+distinct copies of the keys. The guide rows use 80,000 words from
+the documentation, 3,912 distinct, twelve passes looking up the
+words and four building a frequency table.
+
+| Work | Mac before | After | Ryzen before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Hash 4 bytes | 33.95 | 34.14 | 12.55 | 12.60 |
+| Hash 12 bytes | 37.04 | 34.89 | 14.31 | 13.00 |
+| Intern one private name | 65.81 | 35.33 | 23.01 | 13.46 |
+| Intern 2 to 8 bytes | 82.72 | 49.68 | 23.28 | 17.66 |
+| Intern 9 to 16 bytes | 85.55 | 47.32 | 24.89 | 16.21 |
+| Look up 2 to 8 bytes | 110.79 | 79.65 | 33.55 | 25.06 |
+| Look up 9 to 16 bytes | 64.37 | 64.64 | 21.99 | 21.83 |
+| Look up 1,171 names | 113.44 | 83.29 | 34.44 | 26.85 |
+| Look up 1,346 paths | 94.04 | 96.37 | 30.03 | 30.25 |
+| Look up guide words | 197.61 | 177.65 | 60.57 | 55.09 |
+| Count guide words | 95.27 | 88.98 | 32.35 | 30.53 |
+| Build and intern 128 names in turn | 73.14 | 51.84 | 24.00 | 18.90 |
+| Build and intern 4,096 names in turn | 73.98 | 77.71 | 25.56 | 26.48 |
+
+Each generated-name run builds and interns 500,000 strings. The gain fades
+as the working set outgrows the 1,024 slots. At 4,096 names both
+short and long prefixes cost 5% more cycles on the Mac and 4 to 6% more time
+on Ryzen. File path lookups cost 2 to 3% more cycles on the Mac,
+also when shifting the generated code. The independent workloads and
+the full benchmark suite showed no consistent gain.
+
+The standalone Shen/0 XXH3 timing executables were byte-identical
+before and after on both machines. Tried splitting the dispatcher
+after 16 bytes. On Ryzen that cut 12 bytes from 3.02 to 2.16 ns,
+but raised 17 bytes from 3.68 to 4.11. On the Mac 17 bytes went
+from 2.15 to 2.97 ns. Precomputing the empty hash helped that one
+length. Kept neither. Inlining the 9 to 16 byte mix in dictionary
+reads too improved those reads, but building and interning 2,048
+short names on Ryzen then took 29.57 ms against 25.06, a loss
+that held after moving the generated code.
+
 ## Trying a separate XXH3 path for 241 to 1,024 bytes (2026-12-31, M3 Max and Ryzen 5 5600X)
 
 Kept the existing loop. Counted calls to `xxhash.one-word` and

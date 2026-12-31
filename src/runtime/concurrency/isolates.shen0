@@ -343,12 +343,21 @@
          Hash (wrap* Key (usize.of-halves (hex "9E3779B9") (hex "7F4A7C15")))
       (bit-xor Hash (shr Hash 32))))
 
+(define cache-entry {usize --> usize --> usize}
+  X Key -> (bit-or X (shl (shr Key #key-shift) #key-shift)))
+
+\\ A private hit can fill the empty slot we just found. Reuse its
+\\ probe key and leave a full group alone, so cycling through more
+\\ names than fit in the cache does not evict the hot ones.
 (define cached {usize --> usize --> usize --> usize --> usize --> usize}
   Table P N Key Left ->
-    (let Entry (vm.load Table (bit-and (shr Key 16) (wrap- #storage.names 1)))
+    (let I (bit-and (shr Key 16) (wrap- #storage.names 1))
+         Entry (vm.load Table I)
          X (entry-symbol Entry)
          S (value.ptr X)
-      (cases (= Entry 0) (private-hit Table P N)
+      (cases (= Entry 0)
+               (let Hit (private-hit Table P N)
+                 (do (when (> Hit 0) (vm.store Table I (cache-entry Hit Key))) Hit))
              (and (= (shr (bit-xor Entry Key) #key-shift) 0) (> (vm.load S 0) 0)
                   (let Q (value.ptr (sym.name (sym.make S)))
                     (and (= N (value.size (vm.load Q 0)))
@@ -368,8 +377,8 @@
         0))
 
 \\ Table is the embedded names array passed by lower.intern.
-\\ Probe the current table without retaining private symbols across a
-\\ collection. Only a standalone VM with an up-to-date index may use it.
+\\ Probe the private index without allocating or collecting.
+\\ Only a standalone VM with an up-to-date index may use it.
 (define private-hit {usize --> usize --> usize --> usize}
   Table P N ->
     (let VM (state.make (wrap- Table (shl (storage.names-base 0) 3)))
@@ -385,7 +394,7 @@
 (define place {usize --> usize --> usize --> usize --> usize --> i32}
   Table X First Key Left ->
     (let I (bit-and (shr Key 16) (wrap- #storage.names 1))
-         New (bit-or X (shl (shr Key #key-shift) #key-shift))
+         New (cache-entry X Key)
          Old (vm.load Table I)
       (cases (= Old New) 0
              (= Old 0) (vm.store Table I New)

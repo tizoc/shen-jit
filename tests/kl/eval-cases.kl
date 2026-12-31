@@ -87,6 +87,13 @@ tests without negating a constant, as the smallest fixnum's negation overflows."
 (value (cons cons) (t.again "con" "s"))
 (value true (let X (intern (cn "temporary-" "name-481"))
               (do (shen-jit.collect) (= X (intern (cn "temporary-name-" "481"))))))
+"A private cache hit must survive collection of a different name with the same first and last words."
+(value true
+  (let X (hd (t.again "abcdefgh1" "qrstuvwx"))
+    (do (t.again "abcdefgh2" "qrstuvwx")
+        (do (shen-jit.collect)
+            (and (= X (intern (cn "abcdefgh" "1qrstuvwx")))
+                 (not (= X (intern (cn "abcdefgh" "2qrstuvwx")))))))))
 (value (true true) (t.again "tr" "ue"))
 (value (false false) (t.again "fal" "se"))
 (value true (let E (t.again "" "") (= (hd E) (hd (tl E)))))
