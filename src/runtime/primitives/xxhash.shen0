@@ -171,21 +171,19 @@
          B (bit-xor (vm.load P 1) (vm.load K 1))
       (fold A B)))
 
-\\ Keep the four inputs distinct from their replacements. That lets
-\\ Shen/0 use register arguments across the back edge on ARM64.
-(define medium {usize --> usize --> usize --> usize --> usize}
-  P Q K X ->
-    (let E (wrap- Q 16)
-         A (bit-xor (vm.load P 0) (vm.load K 0))
-         B (bit-xor (vm.load P 1) (vm.load K 1))
-         Left (fold A B)
-         C (bit-xor (vm.load E 0) (vm.load K 2))
-         D (bit-xor (vm.load E 1) (vm.load K 3))
-         Right (fold C D)
-         Sum (wrap+ X Left Right)
-         Next (wrap+ P 16)
-         Key (wrap+ K 32)
-      (if (< Next E) (medium Next E Key Sum) (final Sum))))
+\\ Mix one 16-byte window from each end. I counts words inward from
+\\ either end and J counts words in the secret. Passing both as literals
+\\ lets the compiler use fixed offsets after inlining.
+(define mix-ends {usize --> usize --> usize --> usize --> usize --> usize}
+  P Q K I J ->
+    (let E (wrap- Q (wrap+ 16 (shl I 3)))
+         A (bit-xor (vm.load P I) (vm.load K J))
+         B (bit-xor (vm.load P (wrap+ I 1)) (vm.load K (wrap+ J 1)))
+         L (fold A B)
+         C (bit-xor (vm.load E 0) (vm.load K (wrap+ J 2)))
+         D (bit-xor (vm.load E 1) (vm.load K (wrap+ J 3)))
+         R (fold C D)
+      (wrap+ L R)))
 
 \\ For 129..240 bytes mix eight adjacent windows first. The second
 \\ pass restarts the secret three bytes in. Include the final window
@@ -262,6 +260,18 @@
 (define bytes-hash {usize --> usize --> usize}
   P N ->
     (cases (<= N 16) (short P N)
-           (<= N 128) (medium P (wrap+ P N) (secret 0) (p1 N))
+           (<= N 128)
+             (let Q (wrap+ P N)
+                  K (secret 0)
+                  Seed (p1 N)
+                  Inner (if (> N 32)
+                            (wrap+ (mix-ends P Q K 2 4)
+                                   (if (> N 64)
+                                       (wrap+ (mix-ends P Q K 4 8)
+                                              (if (> N 96) (mix-ends P Q K 6 12) 0))
+                                       0))
+                            0)
+                  Outer (mix-ends P Q K 0 0)
+               (final (wrap+ Seed Inner Outer)))
            (<= N 240) (midrange P (wrap+ P (wrap- N 16)) (secret 0) (p1 N))
            true (long P N)))

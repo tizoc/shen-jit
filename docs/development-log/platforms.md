@@ -2,6 +2,46 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Unrolling XXH3 for 17 to 128 bytes (2026-12-31, M3 Max and Ryzen 5 5600X)
+
+Mix one to four pairs of 16-byte windows, one window at each end
+of the remaining input. Lengths above 32, 64 and 96 bytes each
+need another pair. Pass the input and secret offsets as literals
+to one helper. The compiler inlines all four calls and uses fixed
+displacements. This adds 256 bytes of code on macOS ARM64 and 218
+on Linux x86-64.
+
+Tried embedding the 16 words of the secret in the code too. The Mac
+needed four instructions per word. Even on Ryzen, where MOVABS takes
+one, loading from the table won. Nanoseconds per direct hash in a
+Shen/0 loop, medians of twelve rotating rounds, one virtual CPU on
+Ryzen. Both unrolled variants inline the helper. The loop is
+the version with the compiler changes below.
+
+| Bytes | Mac loop | Embedded | Table | Ryzen loop | Embedded | Table |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 17 | 2.46 | 2.55 | 2.13 | 4.55 | 3.67 | 3.46 |
+| 64 | 4.02 | 3.72 | 2.91 | 5.64 | 4.98 | 4.34 |
+| 96 | 4.20 | 5.05 | 3.73 | 6.95 | 6.49 | 5.43 |
+| 128 | 4.94 | 6.14 | 4.27 | 8.03 | 7.78 | 7.39 |
+
+The savings held with a callback moved ahead of the hash. Delaying
+the length multiplication avoided spilling on x86-64 above 96 bytes
+and brought 128 bytes down to 6.32 ns. That version lost about 3%
+on function name lookups on Ryzen and slowed 96 bytes on the Mac.
+Kept the early multiply and the table.
+
+Three million calls of `shen-jit.hash` at 17, 64 and 128 bytes saved
+3 to 6% of the cycles on the Mac and 4 to 11% of the time on Ryzen.
+Looking up 1,346 file paths 1,000 times saved about 3% and 1.5%.
+Looking up 1,171 function names was flat on the Mac and about 1%
+slower on Ryzen. No consistent gain across the independent suite
+or loading and running the parsers. Outside this path, direct hashes
+at 1 KiB on the Mac took 7% longer, and 129 bytes on Ryzen took
+8 to 12% longer in one placement and about the same in the other.
+Through `shen-jit.hash` the former cost about 1% and the latter
+showed no loss.
+
 ## Medium XXH3 inputs on x86-64 (2026-12-31, Ryzen 5 5600X)
 
 Each step over 17 to 128 bytes mixes a word pair from each end. For
