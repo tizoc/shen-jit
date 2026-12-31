@@ -165,10 +165,13 @@
 
 \\ Below P, Q and E are addresses in the input and K is one in the
 \\ secret. Each length class reads only whole words inside its input.
-(define mix {usize --> usize --> usize}
-  P K ->
-    (let A (bit-xor (vm.load P 0) (vm.load K 0))
-         B (bit-xor (vm.load P 1) (vm.load K 1))
+
+\\ Mix the two words I and J at the same offsets in the input and
+\\ secret. Both indices are literals so all loads use fixed offsets.
+(define mix-at {usize --> usize --> usize --> usize --> usize}
+  P K I J ->
+    (let A (bit-xor (vm.load P I) (vm.load K I))
+         B (bit-xor (vm.load P J) (vm.load K J))
       (fold A B)))
 
 \\ Mix one 16-byte window from each end. I counts words inward from
@@ -185,24 +188,23 @@
          R (fold C D)
       (wrap+ L R)))
 
-\\ For 129..240 bytes mix eight adjacent windows first. The second
-\\ pass restarts the secret three bytes in. Include the final window
-\\ again with its distinct key even when its input overlaps.
-(define midrange {usize --> usize --> usize --> usize --> usize}
-  P E K X ->
-    (let H (chunks P (wrap+ P 112) K X)
-         Y (wrap+ (final H) (mix E (wrap+ K 119)))
-      (final (chunks (wrap+ P 128) E (wrap+ K 3) Y))))
-
-(define chunks {usize --> usize --> usize --> usize --> usize}
-  P E K X ->
-    (if (> P E) X
-        (let A (bit-xor (vm.load P 0) (vm.load K 0))
-             B (bit-xor (vm.load P 1) (vm.load K 1))
-             Sum (wrap+ X (fold A B))
-             Next (wrap+ P 16)
-             Key (wrap+ K 16)
-          (chunks Next E Key Sum))))
+\\ P starts at byte 128 and K at secret byte 3. N is the full length.
+\\ Skip whole groups of windows when only the first few fit.
+(define mix-more {usize --> usize --> usize --> usize --> usize}
+  P K N X ->
+    (let A (if (< N 144) 0
+               (wrap+ (if (< N 160) 0
+                          (wrap+ (if (< N 176) 0 (mix-at P K 4 5))
+                                 (mix-at P K 2 3)))
+                      (mix-at P K 0 1)))
+         B (if (< N 192) 0
+               (wrap+ (if (< N 208) 0
+                          (wrap+ (if (< N 224) 0
+                                     (wrap+ (if (< N 240) 0 (mix-at P K 12 13))
+                                            (mix-at P K 10 11)))
+                                 (mix-at P K 8 9)))
+                      (mix-at P K 6 7)))
+      (wrap+ X A B)))
 
 \\ The eight accumulators are private to this call. Scramble after
 \\ every sixteen ordinary stripes, never after the last stripe.
@@ -255,7 +257,7 @@
 (define hash3 {(slice u8) --> usize}
   B -> (bytes-hash (vm.address B) (length B)))
 
-\\ P borrows exactly N readable bytes. As in mix, unaligned loads
+\\ P borrows exactly N readable bytes. As in mix-at, unaligned loads
 \\ are little-endian on both supported architectures.
 (define bytes-hash {usize --> usize --> usize}
   P N ->
@@ -273,5 +275,16 @@
                             0)
                   Outer (mix-ends P Q K 0 0)
                (final (wrap+ Seed Inner Outer)))
-           (<= N 240) (midrange P (wrap+ P (wrap- N 16)) (secret 0) (p1 N))
+           \\ Mix the first eight windows before the avalanche. The last
+           \\ window always gets its own key, even when mix-more reads it too.
+           (<= N 240)
+             (let K (secret 0)
+                  A (wrap+ (mix-at P K 0 1) (mix-at P K 2 3))
+                  B (wrap+ A (mix-at P K 4 5) (mix-at P K 6 7))
+                  C (wrap+ B (mix-at P K 8 9) (mix-at P K 10 11))
+                  D (wrap+ C (mix-at P K 12 13) (mix-at P K 14 15))
+                  E (wrap+ P (wrap- N 16))
+                  Last (mix-at E (wrap+ K 119) 0 1)
+                  Sum (wrap+ (final (wrap+ (p1 N) D)) Last)
+               (final (mix-more (wrap+ P 128) (wrap+ K 3) N Sum)))
            true (long P N)))

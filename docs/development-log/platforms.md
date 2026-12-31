@@ -2,6 +2,50 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Unrolling XXH3 for 129 to 240 bytes (2026-12-31, M3 Max and Ryzen 5 5600X)
+
+Mix eight 16-byte windows before the first avalanche. Restart at
+byte 3 of the secret for up to seven more. Group them in threes
+and fours so shorter inputs can skip several tests. The last 16
+bytes always get their own mix at secret byte 119, even when they
+coincide with a whole window. Passing both word indices as literals
+keeps the helper small enough to inline and gives the loads fixed
+offsets. This adds 624 bytes of code on ARM64 and 418 on x86-64.
+
+Nanoseconds per direct hash in a Shen/0 loop, medians of twelve
+alternating rounds on macOS and on one virtual CPU under Linux.
+Both builds already unroll the 17 to 128 byte case.
+
+| Bytes | Mac loop | Unrolled | Ryzen loop | Unrolled |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 4.24 | 4.51 | 7.40 | 7.62 |
+| 129 | 10.22 | 5.52 | 11.62 | 6.99 |
+| 144 | 10.67 | 5.37 | 11.31 | 7.42 |
+| 176 | 12.93 | 6.65 | 12.62 | 8.34 |
+| 200 | 13.30 | 7.35 | 13.27 | 8.99 |
+| 240 | 15.30 | 8.58 | 15.21 | 10.56 |
+
+Moving a callback ahead of the hash reduced the Mac gain at 224
+bytes from 48% to 18%. The 128-byte loss held on the Mac and went
+away on Ryzen, where small losses at 12 and 64 bytes reversed.
+In a separate comparison with the vendored C at `-O3 -march=native`,
+the unrolled code took 0.88 to 0.99 times the C time on the Mac
+and 0.95 to 1.08 times on Ryzen across the sampled 129 to 240 bytes.
+
+Three million calls of `shen-jit.hash` at six lengths from 129 to
+240 saved 33 to 38% of the cycles on the Mac and 22 to 23% of the
+time on Ryzen. At 128 bytes the Mac spent 2.6% more cycles and
+Ryzen took the same time.
+
+Used 553 distinct documentation paragraphs as dictionary keys,
+covering every length from 129 to 240. Reading them afresh and
+looking each up 1,000 times saved 12% of the cycles on the Mac
+and 9% of the time on Ryzen. Hashing them alone saved 28% and 14%.
+File paths and function names are mostly shorter. Those lookups,
+JSON and Markdown parsing, loading Datalog and Git, and the
+independent workloads showed no consistent gain. The benchmark
+suite's geometric mean was unchanged on both machines.
+
 ## Unrolling XXH3 for 17 to 128 bytes (2026-12-31, M3 Max and Ryzen 5 5600X)
 
 Mix one to four pairs of 16-byte windows, one window at each end
