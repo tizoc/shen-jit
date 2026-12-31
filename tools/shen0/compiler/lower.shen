@@ -167,8 +167,7 @@
          (word-body? C F N A false) (word-body? C F N B false))
   C F N [branch T A B] Tail ->
     (and (word-body? C F N T false) (word-body? C F N A Tail) (word-body? C F N B Tail))
-  C F N [bind _ pair [bytes _] [sys sys.address [first [local pair _]]]] _ ->
-    (nth 3 (emit C registers))
+  C F N [bind _ pair [bytes _] [sys sys.address [first [local pair _]]]] _ -> true
   C F N [bind _ _ A B] Tail -> (and (word-body? C F N A false) (word-body? C F N B Tail))
   C F N [seq A B] Tail -> (and (word-body? C F N A false) (word-body? C F N B Tail))
   C F N [machine bswap A] _ -> (word-body? C F N A false)
@@ -252,6 +251,16 @@
 
 (define patch-targets
   _ [] _ -> []
+  C [[Kind F At Fallback] | Rest] Starts ->
+    (let To (function-address F Starts)
+         Pos (if (cons? At) (nth 3 At) At)
+         Diff (- To Pos)
+         Dest (if (and (nth 3 (emit C registers))
+                       (not (element? Kind [jump call]))
+                       (or (< Diff -1048576) (> Diff 1048572)))
+                  Fallback To)
+      (do (emit C [patch Kind At Dest])
+          (patch-targets C Rest Starts)))
   C [[Kind F At] | Rest] Starts ->
     (do (emit C [patch Kind At (function-address F Starts)])
         (patch-targets C Rest Starts)))
@@ -558,7 +567,8 @@
 (define lower-binding
   \\ After inlining vm.address, the length of the literal is unused.
   C X pair [bytes S] [sys sys.address [first [local pair X]]] _ _ _ ->
-    (do (literal-address C S) (emit C view))
+    (let At (emit C [hole data-word])
+      (code.literals-> C [[At S data-word] | (code.literals C)]))
   \\ Check a literal table against its known byte length. Only the
   \\ dominated read can use the index and literal address directly.
   C X pair [bytes S]

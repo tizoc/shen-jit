@@ -6,7 +6,7 @@
 \\ containing their reference.
 (define spans
   [] [] _ _ Rows -> Rows
-  [[F At] | Rest] [[Ref S] | More] End N Rows ->
+  [[F At] | Rest] [[Ref S | _] | More] End N Rows ->
     (spans [[F At] | Rest] More End (+ N (shen-jit.bytes-length S)) Rows)
     where (>= Ref At)
   [[F At] | Rest] Strings End N Rows ->

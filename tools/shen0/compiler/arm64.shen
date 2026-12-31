@@ -179,6 +179,7 @@
   B I [jt-range | _] D -> (arm-bcond B I 8 D)
   B I [jt-entry K] D -> (branch-le B I 4 (+ D (* 4 K)))
   B I data D -> (arm-adr B I 1 D)
+  B I data-word D -> (arm-adr B I 0 D)
   B I pointer D -> (arm-adr B I 0 D)
   B I [taken T Op] D -> (arm-bcond B I (shen-jit.bit-xor 1 (arm-condition Op (core.signed? T))) D)
   B I [compare T Op | _] D -> (arm-bcond B I (arm-condition Op (core.signed? T)) D)

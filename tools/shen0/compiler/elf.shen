@@ -103,16 +103,16 @@
 (shen.x.namespace shen0
   (use shen0.machine => machine)
   (use shen-jit)
-  (externals [array byte-array data fn-i32 i32 literal patch payload usize wide])
+  (externals [array byte-array data data-word fn-i32 i32 literal patch payload usize wide])
   (export patch-imports fill-image literal-size write-image)
 
 \\ Resolve every reference relative to the start of code. Immutable bytes
 \\ follow code in compact programs and follow the headers in split programs.
 (define strings
   _ _ _ _ [] -> []
-  C B Entry To [[At S] | Rest] ->
+  C B Entry To [[At S | Kind] | Rest] ->
     (let N (shen-jit.bytes-length S)
-         _ (emit C [patch data At (- To Entry)])
+         _ (emit C [patch (if (= Kind []) data (hd Kind)) At (- To Entry)])
          _ (shen-jit.copy-bytes B To S 0 N)
       (strings C B Entry (+ To N) Rest)))
 
@@ -165,7 +165,7 @@
 
 (define string-size
   [] -> 0
-  [[_ S] | Rest] -> (+ (shen-jit.bytes-length S) (string-size Rest)))
+  [[_ S | _] | Rest] -> (+ (shen-jit.bytes-length S) (string-size Rest)))
 
 \\ Each imported function has one pointer, shared across all call sites.
 \\ ARM64 addresses it from ADR, x86-64 from the end of CALL [rip+disp32].

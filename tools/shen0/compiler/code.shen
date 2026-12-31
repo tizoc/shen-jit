@@ -15,7 +15,7 @@
      cache-loop? cache cached cached-pair cached-indexed
 
      direct mov registers r-save r-restore frame unframe r-param r-bind r-load r-left v-def v-read v-left v-end v-drop tail-jump
-     read-field write-field field-index load-view scratch view data count zeros at at-i32 at-usize indexed check-array check-index
+     read-field write-field field-index load-view scratch view data data-word count zeros at at-i32 at-usize indexed check-array check-index
      fetch fetch-usize fetch-indexed store store-indexed store-byte store-i32 store-usize
      load-le keep-left store-pointer
      c-direct c-entry c-return c-import sys.ccall sys.kernel sys.thread sys.set-thread kernel kernel-arg write interrupted failed advance remaining

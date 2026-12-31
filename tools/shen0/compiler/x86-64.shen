@@ -141,7 +141,7 @@
 \\ Every site now points at the instruction start, including RIP-relative LEA.
 (define x-size
   [jt-entry _] -> 4
-  K -> 7 where (element? K [data pointer])
+  K -> 7 where (element? K [data data-word pointer])
   K -> 5 where (element? K [jump call leaf-return])
   _ -> 6)
 
@@ -158,6 +158,7 @@
 (define x-fix
   B I [jt-entry K] D -> (branch-le B I 4 (+ D (* 4 K)))
   B I data D -> (x-data B I D)
+  B I data-word D -> (x-pointer B I D)
   B I pointer D -> (x-pointer B I D)
   B I jump D -> (x-jump B I D)
   B I leaf-return _ -> (branch-le B I 5 (x-five 195 144 144 144 144))
