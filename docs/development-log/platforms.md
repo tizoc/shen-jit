@@ -2,6 +2,45 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Shrink-wrapping register saves in Shen/0 (2026-12-31, Apple M3 Max, macOS arm64)
+
+Tried testing the last word argument against a small constant in x0
+before making a frame. Each arm then got its own register allocation,
+saves and return. This worked down a chain of such tests in functions
+without self calls. The short arm of the private `xxhash.bytes-hash`
+used 32 bytes of stack instead of 64. The runtime grew by 328 bytes
+of instructions.
+
+Nanoseconds per hash in a Shen/0 loop over the same bytes, adding up
+the results, medians of 14 alternating rounds against `9466def0`.
+Taking the address of the hash function for a C callback changes its
+calling convention, so only the loop needs a C entry for the timing.
+
+| Bytes | Before | Split |
+| ---: | ---: | ---: |
+| 4 | 2.41 | 1.81 |
+| 8 | 2.46 | 1.86 |
+| 12 | 2.60 | 2.41 |
+| 17 | 2.89 | 2.68 |
+| 32 | 2.68 | 2.70 |
+| 64 | 4.12 | 3.75 |
+| 200 | 13.27 | 13.15 |
+| 241 | 16.24 | 16.34 |
+| 8,192 | 177.17 | 178.10 |
+
+`shen-jit.hash` already caches strings of one to eight bytes and uses
+`xxhash.one-word` on a miss. Three million hashes of a four-byte
+string took the same 66 million cycles either way. Looking up 1,346
+file names in a dictionary 1,000 times took 98.5 and 95.9 million
+cycles. Parsing JSON and Markdown and loading Datalog and Git each
+moved by less than 1% (medians of 13 rounds).
+
+The median ratio of the 68 benchmarks long enough to compare was
+1.00. In 11 rounds of the independent workloads, the kernel suite
+took 127 and 126 ms, the extensions 54 and 52, installing the standard
+library 44 and 46. THORN moved by at most 2%. Too little evidence of
+a gain in programs to keep the extra path through the compiler.
+
 ## Function addresses in Linux executables (2026-12-29, the Ryzen VM)
 
 `.text` and every symbol of a Linux executable with imports or static
