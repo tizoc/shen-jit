@@ -175,6 +175,17 @@ EOF
   { cat "$dir/finish.out"; exit 1; }
 passed=$((passed + 1))
 
+# A grammar can borrow a byte range without loading word. Adding the full
+# readers later must leave that range usable, including in a sealed program.
+SHEN_JIT_SEAL=1 "$SHEN" eval -m grammar \
+  -e '(set gt.range (buffer.read-slice (buffer.string-view "!abcdefgh") 1 8))' \
+  -e '(output "byte ~A word ~A~%" (buffer.read-u8 (value gt.range) 0) (arity word.of))' \
+  -m buffer/read -e '(output "field ~A~%" (word.hex (buffer.read-word-le (value gt.range) 0)))' \
+  > "$dir/read.out" 2>&1 || { cat "$dir/read.out"; exit 1; }
+grep -qxF 'byte 97 word -1' "$dir/read.out" && grep -qxF 'field 6867666564636261' "$dir/read.out" ||
+  { cat "$dir/read.out"; exit 1; }
+passed=$((passed + 1))
+
 # One ordinary typed load after grammar must fit all 300 declarations in the default budget.
 awk 'BEGIN { for (i = 1; i <= 300; i++) print "(define gt.id" i " {number --> number} X -> X)" }' \
   > "$dir/identities.shen"

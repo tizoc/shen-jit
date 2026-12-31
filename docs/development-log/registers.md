@@ -2,6 +2,59 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Loading grammar and measuring temporary views (2026-12-31, M3 Max and Ryzen VM)
+
+JSON's grammar rules have no type signatures. Omitting the two extra
+typed clients per rule in a diagnostic build did little for TCP either.
+Keep those entry points. Load only the descriptor, range operations and
+byte reader with grammar. The full buffer/read module adds the multi-byte
+readers and word. A client can load it later and use the same descriptor.
+
+Against the original read-only API, medians of 15 alternating pairs on
+the M3 Max and Ryzen VM respectively. Loading grammar alone took 3.5%
+and 2.8% less time open, 2.7% and 3.9% less sealed and optimised. With
+sealing and optimisation on, JSON loaded 2.3% and 2.7% faster, TCP 1.0% and
+2.8% faster. JSON parsing changed by less than 1% either way. The short
+TCP window run took 3.4% and 1.6% longer over 25 repetitions, even with
+similar losses after shifting code. Heap growth differed. Starting with
+64 MiB semispaces and collecting before timing removed the difference
+on the Mac but still cost 2.0% on the VM. At 250 repetitions after a
+collection with the default heap, 11 pairs, the differences were +0.5%
+and +0.1%. The short-run loss remains unexplained on the VM.
+
+### Temporary view experiments
+
+Under collection at every allocation, subtracting one iteration from 21
+in a saved program, a typed little-endian 32-bit read allocates once
+through a fresh string view or a fresh slice, zero times on a view
+already made or directly from a source. The sealed string-view read
+still calls buffer.make and then buffer.read-u32-le. The source version
+emits word-load32. Median ns per call including dispatch over 11 shuffled
+rounds of 1.5 million reads on the same eight-byte string:
+
+| Input | M3 Max | Ryzen VM |
+| --- | ---: | ---: |
+| Fresh string view | 10.24 | 15.02 |
+| Fresh slice of a view | 13.83 | 21.48 |
+| Existing view | 5.28 | 7.19 |
+| String as source | 1.93 | 2.07 |
+
+In separate library experiments, copying four bytes to a string and four
+to bytes from a cursor, then resetting it, took 23% and 32% less time
+when each copy used the checked range directly. The pair went from four
+allocations to two. The Git patch line splitter over a 95 KB Markdown
+file took 12% and 23% less time with a direct checked string capture,
+measured in isolation over 12 alternating pairs.
+
+Passing the input range straight to the JSON grammar removed one of six
+allocations parsing an eight-digit number. Over 15 alternating pairs that
+saved 15% and 16%, and a 70-byte object took 6% and 3% less time. The
+array of escaped strings took 2% and 5% longer. The experiment changed
+the call path as well as the allocation. Only JSON constructs a string
+view in the libraries so far, and its grammar crosses an untyped call.
+Leave general scalar replacement aside. A checked range copy has more
+callers and also works in untyped code.
+
 ## Read-only byte sources and views (2026-12-31, M3 Max and Ryzen VM)
 
 Typed code can pass a string or writable storage to the same byte reader

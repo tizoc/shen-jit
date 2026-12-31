@@ -30,7 +30,9 @@ use [`word.read-le`](word.md). `buffer.source-string B I N` copies N bytes to a 
 `buffer.source-copy! D J B I N` copies them to writable storage D at J.
 `buffer.source-xxh64 D B I Width Count` hashes Count adjacent keys into D.
 
-Load `buffer/read` for a bounded `buffer.read-view`. This module also loads `buffer` and `word`.
+Load `buffer/read-view` for bounded views, slices, strings and single-byte reads.
+The [grammar](grammar.md) and [JSON](json.md) modules already load it. For multi-byte
+fields load `buffer/read`, which includes `buffer/read-view` and `word`.
 
 ```sh
 shen-jit eval -m buffer/read \
