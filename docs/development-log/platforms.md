@@ -2,6 +2,48 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Trying a separate XXH3 path for 241 to 1,024 bytes (2026-12-31, M3 Max and Ryzen 5 5600X)
+
+Kept the existing loop. Counted calls to `xxhash.one-word` and
+`xxhash.bytes-hash` in a separate build. Loading JSON, Markdown,
+Datalog and Git, parsing JSON and Markdown, the kernel and extension
+tests, installing the standard library, the contract examples and
+four THORN problems gave the same counts on both machines. Of
+375,369 calls, 340,962 were at most 16 bytes, 34,373 were 17 to
+128 and 30 were 129 to 240. Just four reached the long path, two
+in JSON parsing and two in the extension tests. None exceeded 1,024.
+
+The existing code already skips scrambling through 1,024 bytes.
+Bypassing the recursive helper barely moved the Mac and cost about
+4% at 241 bytes on Ryzen. The larger cost on the Mac is setting up
+eight lanes on the stack and going through `vm.mix-stripes` twice,
+once for the ordinary stripes and once for the final one. Each call
+loads and stores the lanes. Clang loads four initial vectors and
+keeps the lanes in NEON registers through the final stripe. On
+Ryzen the native C build uses AVX2 while Shen/0 uses SSE2.
+
+Without a scramble the initial lane values can be added after
+accumulation. Tried this in a separate path starting from zero.
+Direct nanoseconds per hash, medians of twelve rotating rounds on
+macOS and on one virtual CPU under Linux. The C columns are from
+a separate run of the vendored source at `-O3 -march=native`.
+
+| Bytes | Mac usual | Add late | C | Ryzen usual | Add late | C |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 241 | 16.85 | 11.43 | 7.85 | 18.35 | 17.59 | 16.13 |
+| 512 | 19.78 | 15.83 | 12.76 | 27.17 | 26.58 | 16.98 |
+| 1,024 | 26.53 | 24.76 | 23.69 | 38.91 | 38.63 | 27.20 |
+| 8,192 | 177.17 | 181.40 | 183.70 | 272.19 | 273.14 | 123.56 |
+
+At 241 bytes a million calls through `shen-jit.hash` saved only
+2.7% of cycles on the Mac and 1.3% of elapsed time on Ryzen. At
+1,024 bytes both moved less than 1%. Looking up 1,000 documentation
+paragraphs of 241 to 1,024 bytes a thousand times each cost 0.7%
+more cycles on the Mac and 2.3% less time on Ryzen. The separate
+path added 492 and 473 bytes of code respectively and slowed the
+direct 12-byte case on the Mac from 1.93 to 2.44 ns. Neither
+the independent workloads nor the benchmark suite justified it.
+
 ## Unrolling XXH3 for 129 to 240 bytes (2026-12-31, M3 Max and Ryzen 5 5600X)
 
 Mix eight 16-byte windows before the first avalanche. Restart at
