@@ -158,6 +158,7 @@
     (and (word-body? C F One T false) (word-body? C F One A Tail) (word-body? C F One B Tail))
   C F One [bind _ _ A B] Tail -> (and (word-body? C F One A false) (word-body? C F One B Tail))
   C F One [seq A B] Tail -> (and (word-body? C F One A false) (word-body? C F One B Tail))
+  C F One [machine bswap A] _ -> (word-body? C F One A false)
   C F One [read-field _ A] _ -> (word-body? C F One A false)
   C F One [write-field _ A B] _ -> (and (word-body? C F One A false) (word-body? C F One B false))
   C F One [sys sys.word [machine sys.word A]] _ -> (word-body? C F One A false)

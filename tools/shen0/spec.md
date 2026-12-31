@@ -465,6 +465,8 @@ of a stronger type.
 - Reinterpretation (`u32.bits-i32`), widening (`u64.from-u32`) and
   truncation (`u8.truncate-u32`) are distinct explicit conversions.
   No automatic mixed-width promotion.
+- `(usize.bswap X)` reverses the eight bytes of a `usize`, preserving
+  the bits within each byte. Its result is also a `usize`.
 - Ordinary shifts require literal, in-range counts. For unsigned `quot`
   and `rem`, use a nonzero constant or a local proved nonzero, as in
   `(if (= D 0) 0 (quot N D))`. A guard such as `(> D 0)` also works.

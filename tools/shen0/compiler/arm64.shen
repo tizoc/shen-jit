@@ -316,6 +316,7 @@
   C child-argument -> (instruction C arm-load 0)
   C sys.load16 -> (instruction C branch-le 4 2034237440)  \\ ldrh w0,[x0]
   C sys.save16 -> (instruction C branch-le 4 2030043168)  \\ strh w0,[x1]
+  C bswap -> (instruction C branch-le 4 3670019072)  \\ rev x0,x0
   C sys.sqrt-bits ->
     (do (instruction C arm-to-d1)
         (instruction C branch-le 4 509722656)  \\ fsqrt d0,d1

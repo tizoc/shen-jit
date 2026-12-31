@@ -6,6 +6,9 @@ from tempfile import TemporaryDirectory
 from support import NATIVE, NEW, host, launch, run as execute
 
 CHECK = """
+(define reverse-bytes {usize --> usize}
+  X -> (usize.bswap X))
+
 (define add-high {usize --> usize --> usize --> usize --> usize}
   A B C D -> (if (= D 0) 0 (wrap+ (usize.mul-high A B) C D)))
 
@@ -19,7 +22,12 @@ CHECK = """
          Min (i64.of-halves 2147483648 0)
          Max (usize.of-halves 4294967295 4294967295)
          Nan (usize.of-halves 2146959360 49)
-      (and (= (usize.mul-high Max 0) 0)
+      (and (= (reverse-bytes (usize.of-halves (hex "01234567") (hex "89ABCDEF")))
+              (usize.of-halves (hex "EFCDAB89") (hex "67452301")))
+           (= (usize.bswap (reverse-bytes Nan)) Nan)
+           (= (usize.bswap 0) 0)
+           (= (usize.bswap Max) Max)
+           (= (usize.mul-high Max 0) 0)
            (= (usize.mul-high Max 1) 0)
            (= (halves Max Max) (usize.of-halves 4294967294 1))
            (= (halves (usize.of-halves 7 11) (usize.of-halves 13 17)) 143)
@@ -86,7 +94,8 @@ def run():
         host(NEW, *driver, src, dest)
         execute(launch(root, "check", dest.read_bytes()), 42)
 
-        for expr in ("(usize.mul-high (i64.of 1) 2)", "(float.from-i64 (usize.of 3))",
+        for expr in ("(usize.bswap (i64.of 1))", "(usize.mul-high (i64.of 1) 2)",
+                     "(float.from-i64 (usize.of 3))",
                      "(usize.bits-float (i64.of 0))",
                      "(fl/ (float 1) (i64.of 1))", "(i64.checked-rem (usize.of 1) 2)"):
             src.write_text(f"({system})\n(define main {sig} -> (do {expr} 0))")

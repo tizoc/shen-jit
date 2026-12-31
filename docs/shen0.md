@@ -227,6 +227,8 @@ dangling views, leaked descriptors and silent out-of-bounds reads:
   a nonzero literal divisor and proof that the quotient fits.
   For two `usize` values, `(usize.mul-high X Y)` gives the upper 64 bits of their unsigned
   128-bit product and `(wrap* X Y)` gives the lower 64 bits.
+  `(usize.bswap X)` reverses the eight bytes of a `usize`, for example
+  to change the byte order of a 64-bit field.
 - **Preconditions on direct calls.** A helper can use a bound that its caller
   has already checked. Label the inputs in the signature, then name those
   labels in `{requires ...}`. The clause can choose different names.

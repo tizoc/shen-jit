@@ -71,6 +71,7 @@
   [literal _] -> 0
   [wide _ _] -> 0
   [fetch _ N [binary usize band I [wide 0 K]]] -> (+ 2 (leaf-size I)) where (< K N)
+  [machine bswap A] -> (+ 1 (leaf-size A))
   [convert _ _ A] -> (+ 1 (leaf-size A))
   [binary _ Op _ _] -> 6 where (element? Op [checked-quot checked-rem])
   \\ Count the overflow test, even where lowering later proves it away.
@@ -325,6 +326,7 @@
   [sys Op [Tag A]] Names Args -> [sys Op [Tag (substitute A Names Args)]]
     where (element? Op [sys.origin sys.limit])
   [fetch At N I] Names Args -> [fetch At N (substitute I Names Args)]
+  [machine bswap E] Names Args -> [machine bswap (substitute E Names Args)]
   [convert A B E] Names Args -> [convert A B (substitute E Names Args)]
   [binary T Op A B] Names Args ->
     [binary T Op (substitute A Names Args) (substitute B Names Args)]

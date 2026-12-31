@@ -122,14 +122,6 @@
 (define fold {usize --> usize --> usize}
   A B -> (bit-xor (usize.mul-high A B) (wrap* A B)))
 
-(define swap {usize --> usize}
-  X ->
-    (let Byte (usize.of-halves (hex "00FF00FF") (hex "00FF00FF"))
-         Half (usize.of-halves (hex "0000FFFF") (hex "0000FFFF"))
-         A (bit-or (shl (bit-and X Byte) 8) (bit-and (shr X 8) Byte))
-         B (bit-or (shl (bit-and A Half) 16) (bit-and (shr A 16) Half))
-      (rot B 32)))
-
 \\ Precompute the XOR of two fixed secret words for each short
 \\ length class. The offsets below refer to xx.secret in bytes.
 (define short {usize --> usize --> usize}
@@ -139,7 +131,7 @@
                   Key40-48 (usize.of-halves (hex "AF56BC3B") (hex "0996523A"))
                   A (bit-xor (vm.load P 0) Key24-32)
                   C (bit-xor (vm.load (wrap+ P (wrap- N 8)) 0) Key40-48)
-               (final (wrap+ N (swap A) C (fold A C))))
+               (final (wrap+ N (usize.bswap A) C (fold A C))))
            (>= N 4) (small N (vm.load32 P) (vm.load32 (wrap+ P (wrap- N 4))))
            (= N 0) (let Key56-64 (usize.of-halves (hex "8726F910") (hex "5DC21DDC"))
                      (avalanche Key56-64))

@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Shen/0's `(usize.bswap X)` reverses the eight bytes of a `usize`.
+
 ## [0.24] - 2026-12-30
 
 ### Security

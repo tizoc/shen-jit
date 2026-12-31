@@ -2,6 +2,41 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## A byte swap in Shen/0 (2026-12-31, Apple M3 Max and Ryzen 5 5600X)
+
+Tried the byte swap again against the compiler at `9466def0`. The
+earlier attempt saved only 1 to 3%. This time the saving held on
+both machines and the operation paid for itself in code. Kept
+`usize.bswap`, REV on ARM64 and BSWAP on x86-64. XXH3 uses it for
+9 to 16 bytes. It replaces a function of masks, shifts and a rotation,
+saving 92 bytes in the Mac runtime.
+
+Nanoseconds per hash in a Shen/0 loop summing the results. Each cell
+is the median over the eight lengths of their median times, with
+14 rounds on the Mac and 12 on one virtual CPU of the Linux VM.
+Shifted changes an unrelated callback before the hash function.
+Split and pool are the experiments below, still left out.
+
+| Machine | Before | Swap | Split | Split + swap | Split + pool | Split + pool + swap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mac | 2.43 | 1.97 | 2.33 | 1.61 | 1.69 | 1.53 |
+| Mac shifted | 2.43 | 1.97 | 2.34 | 1.69 | 1.69 | 1.59 |
+| Ryzen | 3.79 | 3.03 | 3.46 | 2.81 | 3.47 | 3.04 |
+| Ryzen shifted | 3.67 | 3.03 | 3.46 | 2.81 | 3.46 | 2.81 |
+
+On ARM64 letting REV read and write the allocated registers directly
+removed two moves but took 2.05 and 2.06 ns. Left that out too.
+
+Three million calls of `shen-jit.hash` on a 12-byte string went from
+88.0 to 78.4 million cycles on the Mac and 32.9 to 30.8 ms on Linux.
+With all three changes they took 78.0 million cycles and 29.7 ms.
+Looking up 1,171 function names 1,000 times in a dictionary, 305 in
+the length range, went from 113.2 to 113.1 million cycles and 35.2
+to 34.4 ms with the swap alone. The same test on 1,346 file names
+took 97.9 million cycles either way and went from 33.6 to 33.0 ms.
+Parsing JSON and Markdown moved by less than 1%. No consistent gain
+in the kernel suite, the standard library install or THORN.
+
 ## Shrink-wrapping and constants together (2026-12-31, Apple M3 Max and Ryzen 5 5600X)
 
 Combined the two experiments below against the compiler at `9466def0`.

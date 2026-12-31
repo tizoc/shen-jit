@@ -364,6 +364,7 @@
   C child-argument -> (do (instruction C x-load 0) (instruction C x-wide-argument))
   C sys.load16 -> (instruction C branch-le 3 (x-three 15 183 0))  \\ movzx eax,word [rax]
   C sys.save16 -> (instruction C branch-le 3 (x-three 102 137 1))  \\ mov [rcx],ax
+  C bswap -> (instruction C branch-le 3 (x-three 72 15 200))  \\ bswap rax
   C sys.sqrt-bits ->
     (do (instruction C x-to-xmm1)
         (instruction C branch-le 4 (x-four 242 15 81 193))  \\ sqrtsd xmm0,xmm1

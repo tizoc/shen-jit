@@ -4,7 +4,7 @@
               add checked-add checked-sub checked-mul checked-quot checked-rem
               address array array-view at at-i32 at-usize binary bor branch bxor byte-array bytes
               convert eq err fetch ffi ffi.callback first fl* fl+ fl- fl/ fl< fl> float fn-i32 functions halves i32 i64
-              inc indirect install into invert into.sequence invoke known le let.discard linux literal local lt main ok pair
+              machine bswap inc indirect install into invert into.sequence invoke known le let.discard linux literal local lt main ok pair
               read-le16 read-le32 read-le64 load-le quot read-only readable rem result.error result.ok? result.t result.value rotl rotr scratch seq
               sequence shl shr size skip sle slice slt span stack-bytes stack-i32 store sys sys.boot sys.interrupt
               sys.restorer sys.sample sys.worker tag tagged u32 u8 usize usize.inc variant wide word word.t write write-bytes])
@@ -61,6 +61,7 @@
   [_ halves _ _ R] [Hi Lo] _ _ -> [R [wide (part u32 Hi) (part u32 Lo)]]
   [_ literal _ _ word.t] [N] _ _ -> [word.t (constant i64 N)]
   [_ literal _ _ R] [N] _ _ -> [R (constant R N)]
+  [_ bswap T _ R] [A] Env Ctx -> [R [machine bswap (need T A Env Ctx)]]
   [_ invert T _ R] [A] Env Ctx ->
     [R [binary T bxor (need T A Env Ctx) [wide 4294967295 4294967295]]]
   [_ convert T _ R] [A] Env Ctx -> [R [convert T R (need T A Env Ctx)]]
