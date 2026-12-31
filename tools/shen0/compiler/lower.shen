@@ -12,7 +12,7 @@
   (externals (external shen0.instructions))
   (externals [target-first dispatch ref u8 address array-view atomic back branch bytes bulk clone done first fixed fn-i32
               i32 install into-capacity linux local machine main mixed none
-              put-byte save-word seq shadow size sys sys.boot
+              put-byte save-word seq shadow size sys sys.address sys.boot
               sys.restorer sys.sample sys.worker usize])
   (export emit-exports emit-program function-address location lower-functions patch-targets prepare-image
           target-hole)
@@ -535,6 +535,9 @@
   C A V Stack Path -> (operands C A V Stack Path))
 
 (define lower-binding
+  \\ After inlining vm.address, the length of the literal is unused.
+  C X pair [bytes S] [sys sys.address [first [local pair X]]] _ _ _ ->
+    (do (literal-address C S) (emit C view))
   \\ Check a literal table against its known byte length. Only the
   \\ dominated read can use the index and literal address directly.
   C X pair [bytes S]
@@ -649,6 +652,13 @@
   _ _ Op _ _ _ -> Op)
 
 (define lower-binary
+  \\ x86-64 mul returns both halves. Match only the same two locals
+  \\ so that combining the products cannot remove an effect or a trap.
+  C usize bxor [binary usize mul-high [local usize X] [local usize Y]]
+               [binary usize mul [local usize X] [local usize Y]] Stack Path ->
+    (do (operands C [local usize X] [local usize Y] Stack Path)
+        (emit C [binary usize mul-fold]))
+    where (not (nth 3 (emit C registers)))
   C T Op A B Stack Path ->
     (let FA (fold-operand A)
          FB (fold-operand B)

@@ -96,7 +96,7 @@
   Labels [I V] -> [(<-vector Labels (* 2 (+ 1 I))) V])
 
 (define record
-  C _ _ Op -> (emit C Op) where (element? Op [second-cursor? cache-loop?])
+  C _ _ Op -> (emit C Op) where (element? Op [second-cursor? cache-loop? registers])
   _ Tape G Op ->
     (let I (reserve G 1)
          Entry (annotate Tape I Op)
@@ -355,6 +355,8 @@
   Ops -> Ops)
 
 (define destination
+  \\ Copying the left operand must not overwrite the load address.
+  [direct bxor A [sys.word B K]] D -> [direct bxor D A [sys.word B K]] where (not (= D B))
   [direct band 0 A M] D -> [direct band D A M]
   sys.word D -> [direct sys.word D 0 0]
   [read-field N 8] D -> [direct sys.word D 0 N] where (< N 256)
@@ -414,6 +416,8 @@
   C [[I [r-load A]] [_ [shift T Op N]] | Rest] Labels Removed P F ->
     (play C [[I [direct shift 0 A Op N]] | Rest] Labels Removed P F)
     where (and (element? T [usize word.t]) (not (x86? C)))
+  C [[I [r-left A]] [_ [r-load B]] [_ [binary usize mul-fold]] | Rest] Labels Removed P F ->
+    (play C [[I [direct mul-fold A B]] | Rest] Labels Removed P F)
   C [[I [r-left A]] [_ [r-load B]] [_ [binary usize Op]] | Rest] Labels Removed P F ->
     (play C [[I [direct binary Op 0 A B]] | Rest] Labels Removed P F)
     where (and (element? Op [mul mul-high]) (not (x86? C)))
@@ -451,9 +455,9 @@
   C [[_ [direct sys.word 0 A K]] [J [hole [compare usize _ literal M]]] | Rest] Labels Removed P N ->
     (play C [[J [hole [direct compare literal [sys.word A K] M]]] | Rest] Labels Removed P N)
     where (x86? C)
-  C [[I [direct sys.word 0 A K]] [_ [v-left V]] [_ [binary usize add]] | Rest] Labels Removed P N ->
-    (play C [[I [direct add (interval.reg V) [sys.word A K]]] | Rest] Labels (tl Removed) P N)
-    where (and (not (= A 0)) (not (= (interval.reg V) [])) (x86? C))
+  C [[I [direct sys.word 0 A K]] [_ [v-left V]] [_ [binary usize Op]] | Rest] Labels Removed P N ->
+    (play C [[I [direct Op (interval.reg V) [sys.word A K]]] | Rest] Labels (tl Removed) P N)
+    where (and (element? Op [add bxor]) (not (= A 0)) (not (= (interval.reg V) [])) (x86? C))
   C [[_ [v-left V]] [J [direct mov R 1]] | Rest] Labels Removed P N ->
     (play C [[J [direct mov R (interval.reg V)]] | Rest] Labels (tl Removed) P N)
     where (not (= (interval.reg V) []))

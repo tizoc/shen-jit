@@ -12,6 +12,12 @@ CHECK = """
 (define add-high {usize --> usize --> usize --> usize --> usize}
   A B C D -> (if (= D 0) 0 (wrap+ (usize.mul-high A B) C D)))
 
+(define folded {usize --> usize --> usize}
+  A B -> (bit-xor (usize.mul-high A B) (wrap* A B)))
+
+(define distinct {usize --> usize --> usize --> usize}
+  A B C -> (bit-xor (usize.mul-high A B) (wrap* A C)))
+
 (define halves {usize --> usize --> usize}
   A B -> (wrap* (bit-and A 4294967295) (shr B 32)))
 
@@ -27,6 +33,8 @@ CHECK = """
            (= (usize.bswap (reverse-bytes Nan)) Nan)
            (= (usize.bswap 0) 0)
            (= (usize.bswap Max) Max)
+           (= (folded Max Max) Max)
+           (= (distinct Max Max 0) (wrap- Max 1))
            (= (usize.mul-high Max 0) 0)
            (= (usize.mul-high Max 1) 0)
            (= (halves Max Max) (usize.of-halves 4294967294 1))

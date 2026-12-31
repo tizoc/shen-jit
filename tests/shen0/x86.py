@@ -33,6 +33,10 @@ def run():
         ("wide 0 4294967295", "b8 ff ff ff ff"),
         ("wide 4294967295 2147483648", "48 c7 c0 00 00 00 80"),
         ("wide 4294967295 2147483647", "48 b8 ff ff ff 7f ff ff ff ff"),
+        ("direct bxor 9 9 [sys.word 12 8]", "4d 33 4c 24 08"),
+        ("direct mul-fold 14 15", "4c 89 f8 49 f7 e6 48 31 d0"),
+        ("binary usize mul-high", "48 f7 e1 48 89 d0"),
+        ("binary usize mul-fold", "48 f7 e1 48 31 d0"),
         ("shift usize shr 1", "48 d1 e8"),
         ("shift usize shr 2", "48 c1 e8 02"),
     ]

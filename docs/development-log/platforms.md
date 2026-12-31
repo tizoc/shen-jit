@@ -2,6 +2,49 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Medium XXH3 inputs on x86-64 (2026-12-31, Ryzen 5 5600X)
+
+Each step over 17 to 128 bytes mixes a word pair from each end. For
+each pair the compiler emitted MUL, moved its high half to another
+register and did the same multiplication again with IMUL for the low
+half. MUL already leaves both halves in rdx and rax. When the XOR of
+the halves uses the same two locals, multiply once and XOR those
+registers. A register operand can go straight to MUL. XOR can also
+read a word from memory, as ADD already could. When an inlined
+`vm.address` takes the address of a byte literal, leave out the length
+and the trip to the stack. Together these saved 279 bytes of Linux
+x86-64 runtime code.
+
+The baseline includes the byte swap below. Nanoseconds per hash on
+one virtual CPU under Hyper-V, over twelve alternating rounds summing
+the hashes in Shen/0.
+Shifted moves an unrelated callback ahead of the hash function.
+
+| Bytes | Before | After | Before shifted | After shifted |
+| ---: | ---: | ---: | ---: | ---: |
+| 17 | 5.88 | 4.57 | 5.65 | 4.79 |
+| 64 | 7.60 | 5.68 | 7.39 | 5.89 |
+| 96 | 9.34 | 6.98 | 9.34 | 6.98 |
+| 128 | 11.07 | 8.07 | 11.07 | 8.29 |
+| 200 | 17.86 | 13.32 | 18.04 | 13.78 |
+
+Using both product halves alone saved 7 to 15% on the medium
+inputs. Tried giving some leaves three more volatile registers too.
+That took the 17-byte case down to 4.14 ns but left dictionary lookups
+about where they were. Left out the extra register analysis. GCC
+9.4 at `-O3 -march=native` still has an advantage. It unrolls the
+steps with immediate constants, uses MULX and saves one register on
+the 17 to 32 byte path. Shen/0 still calls a separate loop.
+
+Sixteen alternating rounds through Shen. Three million calls of
+`shen-jit.hash` went from 39.5 to 35.6 ms at 17 bytes, 44.7 to
+38.9 ms at 64 and 55.1 to 46.1 ms at 128. Looking up 1,346 file paths 1,000
+times in a dictionary went from 33.2 to 30.9 ms, 7% less. Of those
+paths 1,191 were 17 to 128 bytes long. Only 19 of 1,171 function names
+were, and their lookups went from 34.4 to 34.2 ms. No consistent
+gain in parsing JSON or Markdown, loading Datalog or Git, the kernel
+suite, installing the standard library or THORN.
+
 ## A byte swap in Shen/0 (2026-12-31, Apple M3 Max and Ryzen 5 5600X)
 
 Tried the byte swap again against the compiler at `9466def0`. The

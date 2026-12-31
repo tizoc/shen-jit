@@ -102,6 +102,7 @@
   C mul-high _ _ ->
     (do (instruction C branch-le 3 (x-three 72 247 225))  \\ mul rcx
         (instruction C branch-le 3 (x-three 72 137 208)))  \\ mov rax,rdx
+  C mul-fold _ _ -> (x-direct C [mul-fold 1 0])
   C mul  _ Width -> (instruction C x-mul Width)
   C band _ Width -> (instruction C x-band Width)
   C bor  _ Width -> (instruction C x-bor Width)
@@ -269,6 +270,12 @@
     (if (< D 8) (instruction C branch-le 5 (x-two (+ 184 D) N))
                  (instruction C x-tail 2 (x-two 65 (+ 176 D)) N))
   C [mov D A] -> (x-copy C D A)
+  C [mul-fold A B] ->
+    (do (x-copy C 0 B)
+        (x-rr C 247 A 4)   \\ mul A (F7 /4)
+        (x-rr C 49 0 2))   \\ xor rax,rdx
+  C [bxor A [sys.word B N]] -> (x-direct C [bxor 0 A [sys.word B N]])
+  C [bxor D A [sys.word B N]] -> (do (x-copy C D A) (x-address C 51 D B N))
   C [add A [sys.word B N]] ->
     (do (x-copy C 0 A) (x-address C 3 0 B N))
   C [binary Op D A B] ->
