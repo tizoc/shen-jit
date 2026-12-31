@@ -820,6 +820,24 @@
         (emit C [kernel-arg I direct])
         (direct-args C Rest (+ I 1) Stack Path)))
 
+(define param-reg
+  1 -> 6
+  2 -> 8
+  3 -> 2
+  _ -> -1)
+
+(define reg-written?
+  _ [] -> false
+  R [[_ R] | _] -> true
+  R [_ | Rest] -> (reg-written? R Rest))
+
+(define safe-word?
+  _ _ 0 _ -> true
+  X Stack Depth Rs ->
+    (let D (- (length Stack) (local-slot X Stack))
+      (and (not (= D Depth))
+           (or (> D Depth) (not (reg-written? (param-reg D) Rs))))))
+
 \\ Stage left to right. Install register arguments only after the
 \\ final expression, so even a nested call cannot clobber an argument.
 (define pass-words
@@ -829,13 +847,13 @@
   C [[usize [wide 0 N]] | Args] Stack Path [[_ R] | Rs] ->
     (do (pass-words C Args Stack Path Rs)
         (emit C [direct literal R N])) where (< N 65536)
-  \\ An immutable word needs no staging interval of its own.
+  \\ An immutable word needs no staging interval of its own unless a
+  \\ later argument overwrites its incoming register.
   C [[usize [local usize X]] | Args] Stack Path [[_ R] | Rs] ->
     (do (pass-words C Args Stack Path Rs)
         (emit C (read-slot Stack (local-slot X Stack) [left-slot]))
         (emit C [direct mov R 1]))
-    where (or (= (code.loop-depth C) 0)
-              (not (= (- (length Stack) (local-slot X Stack)) (code.loop-depth C))))
+    where (safe-word? X Stack (code.loop-depth C) Rs)
   C [[usize E] | Args] Stack Path [[_ R] | Rs] ->
     (do (lower C E Stack [] Path)
         (emit C [v-def (+ 1 (length Stack))])

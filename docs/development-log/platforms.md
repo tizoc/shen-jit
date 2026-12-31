@@ -29,57 +29,59 @@ cleanups:
 - Add `x9`, plus `x10` outside loops and `x11` outside cursors, to
   ARM64's volatile register pool.
 - Split `xxhash.bytes-hash` into `0..16`, `17..128` (`larger`) and
-  `129+` (`over-128`) using sibling tail calls so `0..16` compiles as
-  a frameless leaf with zero saved registers on both targets, and
-  `17..128` compiles as a leaf without stack spills on x86-64.
+  `129+` (`over-128`) using sibling tail calls, and accumulate
+  `mix-ends` directly into one running accumulator with early returns
+  at `<= 32` and `<= 64` so neither `0..16` nor `17..128` saves
+  callee-saved registers on ARM64, and `17..128` drops from seven
+  pushes/pops to two on x86-64 without stack spills.
 - Move symbol/pointer unpacking inside the tag-match branch of
   `isolates.cached` and test `#type.string` once in `dict.lookup`.
 
 Together these shrank the macOS ARM64 runtime `__text` section by
-2,792 bytes (337,524 to 334,732) and the Linux x86-64 executable
-segment by 2,959 bytes (359,281 to 356,322).
+2,756 bytes (337,524 to 334,768) and the Linux x86-64 executable
+segment by 2,954 bytes (359,281 to 356,327).
 
 Direct XXH3, medians of twelve rotating rounds in ns per hash,
-against vendored C at `-O2` and `-O3 -march=native` (one virtual CPU
-on Ryzen):
+against vendored C at `-O3 -march=native` (one virtual CPU on Ryzen):
 
 | Bytes | Mac base | Mac after | Mac C-nat | Ryzen base | Ryzen after | Ryzen shifted | Ryzen C-nat |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | 1.74 | 1.48 | 2.14 | 2.81 | 1.95 | 1.94 | 2.38 |
-| 1–3 | 2.38 | 1.85 | 2.41 | 3.67 | 2.59 | 2.38 | 2.81 |
-| 4–8 | 1.95 | 1.32 | 1.34 | 3.03 | 1.94 | 1.94 | 2.17 |
-| 9–16 | 1.87 | 1.32 | 1.33 | 3.03 | 1.94 | 1.73 | 1.95 |
-| 17 | 2.12 | 2.12 | 1.91 | 3.68 | 3.46 | 3.04 | 2.39 |
-| 32 | 2.12 | 2.12 | 1.87 | 3.69 | 3.47 | 3.04 | 2.39 |
-| 64 | 2.91 | 2.98 | 2.79 | 4.56 | 4.56 | 4.13 | 3.25 |
-| 128 | 4.56 | 4.51 | 5.07 | 7.60 | 6.52 | 6.11 | 5.62 |
-| 200 | 7.16 | 7.12 | 7.49 | 8.97 | 9.82 | 9.51 | 9.22 |
-| 241 | 16.19 | 16.21 | 7.77 | 18.22 | 18.77 | 18.69 | 16.11 |
+| 0 | 1.76 | 1.50 | 2.14 | 2.81 | 1.95 | 1.95 | 2.38 |
+| 1–3 | 2.33 | 1.76 | 2.41 | 3.67 | 2.59 | 2.38 | 2.81 |
+| 4–8 | 1.96 | 1.33 | 1.34 | 3.03 | 1.94 | 1.94 | 2.17 |
+| 9–16 | 1.88 | 1.33 | 1.33 | 3.03 | 1.94 | 1.73 | 1.95 |
+| 17 | 2.13 | 1.60 | 1.91 | 3.68 | 2.59 | 2.38 | 2.39 |
+| 32 | 2.14 | 1.60 | 1.87 | 3.68 | 2.59 | 2.38 | 2.39 |
+| 64 | 2.95 | 2.27 | 2.79 | 4.58 | 3.25 | 3.26 | 3.25 |
+| 128 | 4.54 | 3.87 | 5.07 | 7.63 | 5.02 | 4.99 | 5.62 |
+| 200 | 7.10 | 6.87 | 7.49 | 8.98 | 9.36 | 8.90 | 9.22 |
+| 241 | 16.14 | 16.28 | 7.77 | 18.23 | 18.22 | 18.41 | 16.11 |
 
 Through Shen (medians of twelve alternating rounds; millions of
 cycles on Mac, milliseconds on vCPU 2 on Ryzen):
 
 | Work | Mac before | After | Ryzen before | After |
 | --- | ---: | ---: | ---: | ---: |
-| Hash 0 bytes | 39.33 | 39.10 | 14.02 | 13.01 |
-| Hash 12 bytes | 34.77 | 34.45 | 12.48 | 12.10 |
-| Hash 17 bytes | 40.18 | 40.86 | 14.41 | 14.07 |
-| Hash 128 bytes | 48.96 | 48.54 | 18.49 | 17.00 |
-| Look up 128 hot keys | 60.50 | 54.73 | 20.36 | 19.08 |
-| Look up 2 to 8 bytes | 79.57 | 75.26 | 23.56 | 22.91 |
-| Look up 9 to 16 bytes | 64.47 | 60.14 | 21.17 | 20.10 |
-| Look up 1,171 names | 83.27 | 78.99 | 26.05 | 24.78 |
-| Look up 1,346 paths | 96.16 | 92.07 | 29.63 | 29.04 |
-| Look up 1,346 paths (shifted) | 98.35 | 93.28 | 29.23 | 29.12 |
-| Look up guide words | 176.68 | 174.56 | 54.40 | 53.67 |
-| Count guide words | 87.47 | 86.32 | 29.72 | 29.38 |
-| Intern 2 to 8 bytes | 49.87 | 49.60 | 16.91 | 16.22 |
-| Build and intern 4,096 short names | 79.72 | 77.11 | 25.58 | 24.92 |
-| Build and intern 4,096 names | 78.62 | 76.58 | 29.53 | 27.94 |
-| Parse JSON | 249.74 | 246.94 | 89.46 | 88.33 |
-| Parse Markdown | 125.26 | 123.05 | 43.28 | 42.51 |
-| Load Datalog | 211.79 | 211.01 | 68.27 | 67.59 |
-| Load Git | 408.29 | 406.65 | 147.59 | 145.52 |
+| Hash 0 bytes | 39.31 | 39.07 | 14.03 | 13.01 |
+| Hash 12 bytes | 35.32 | 34.97 | 12.48 | 12.14 |
+| Hash 17 bytes | 40.55 | 39.14 | 14.39 | 13.23 |
+| Hash 32 bytes | 40.38 | 39.17 | 14.39 | 13.23 |
+| Hash 64 bytes | 43.45 | 42.19 | 15.49 | 13.89 |
+| Hash 128 bytes | 49.45 | 46.06 | 18.61 | 15.62 |
+| Look up 128 hot keys | 61.45 | 55.43 | 20.34 | 18.87 |
+| Look up 2 to 8 bytes | 79.65 | 76.41 | 23.71 | 22.74 |
+| Look up 9 to 16 bytes | 64.90 | 60.81 | 21.24 | 19.84 |
+| Look up 1,171 names | 83.47 | 79.51 | 25.91 | 24.77 |
+| Look up 1,346 paths | 96.36 | 88.11 | 29.38 | 27.06 |
+| Look up 1,346 paths (shifted) | 98.26 | 90.35 | 29.37 | 27.49 |
+| Look up guide words | 177.57 | 175.94 | 54.50 | 53.81 |
+| Count guide words | 87.91 | 87.27 | 29.78 | 29.56 |
+| Build and intern 4,096 short names | 78.28 | 75.29 | 25.55 | 24.63 |
+| Build and intern 4,096 names | 79.95 | 77.19 | 29.09 | 28.22 |
+| Parse JSON | 250.68 | 249.11 | 89.21 | 87.91 |
+| Parse Markdown | 121.38 | 120.37 | 42.97 | 42.43 |
+| Load Datalog | 209.43 | 208.15 | 67.97 | 67.27 |
+| Load Git | 413.38 | 409.15 | 146.82 | 144.80 |
 
 Independent workloads (seven rounds) ran at 0.97 to 1.01 on Mac and
 0.95 to 1.01 on Ryzen. Two alternating runs of the full benchmark

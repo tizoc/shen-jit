@@ -57,6 +57,7 @@ def run():
         left_operands(root)
         loop_words(root)
         bare_leaves(root)
+        sibling_tail_calls(root)
         direct_narrow_loads(root)
         effects(root)
         pressure(root)
@@ -872,6 +873,177 @@ def leaves(root):
               42 1)))
 """)
     execute(compile_native(root, source), 42)
+
+
+def sibling_tail_calls(root):
+    # Leaf register-call functions tail-calling other register-call functions:
+    # argument permutations, overlapping source/destination registers,
+    # cross-arity calls, entry-guard x0 clobbering, and high register pressure
+    # with both callee-saved registers and stack spills. A dead self-tail-call
+    # keeps each helper acyclic-false so inline.shen cannot inline it away.
+    source = root / "sibling-tail.shen"
+    source.write_text(r"""(define mix {usize --> usize --> usize}
+  X Y -> (let U (wrap* (bit-xor X (shr Y 3)) (usize.of-halves 2654435761 2246822519))
+              V (wrap+ (bit-xor U (shr U 17)) (wrap* Y 131))
+           (bit-xor V (shr V 13))))
+
+(define sink2 {usize --> usize --> usize}
+  A B -> (if (= A 999999) (sink2 (wrap- A 1) B)
+             (wrap+ (wrap* A 1009) (wrap* B 17) (bit-and (mix A B) 255))))
+
+(define sink3 {usize --> usize --> usize --> usize}
+  A B C -> (if (= A 999999) (sink3 (wrap- A 1) B C)
+               (wrap+ (wrap* A 10007) (wrap* B 101) (wrap* C 3)
+                      (bit-and (mix (wrap+ A B) C) 255))))
+
+(define sink4 {usize --> usize --> usize --> usize --> usize}
+  A B C D -> (if (= A 999999) (sink4 (wrap- A 1) B C D)
+                 (wrap+ (wrap* A 100003) (wrap* B 1009) (wrap* C 17) D
+                        (bit-and (mix (wrap+ A B) (wrap+ C D)) 255))))
+
+(define id2 {usize --> usize --> usize}
+  A B -> (if (> B 10) (sink2 A B)
+             (if (= A 999999) (id2 (wrap- A 1) B) (wrap+ A B))))
+
+(define clobber-entry2 {usize --> usize --> usize}
+  A B -> (if (= (wrap+ A 1) 0) (sink2 A B)
+             (if (= A 999999) (clobber-entry2 (wrap- A 1) B) (wrap+ A B))))
+
+(define swap2 {usize --> usize --> usize}
+  A B -> (if (= A 999999) (swap2 (wrap- A 1) B) (sink2 B A)))
+
+(define dup2 {usize --> usize --> usize}
+  A B -> (cases (= A 999999) (dup2 (wrap- A 1) B) (= B 0) (sink2 A A) true (sink2 B B)))
+
+(define const2 {usize --> usize --> usize}
+  A B -> (cases (= A 999999) (const2 (wrap- A 1) B) (= B 0) (sink2 77 B) true (sink2 A 88)))
+
+(define swap3-ab {usize --> usize --> usize --> usize}
+  A B C -> (if (= A 999999) (swap3-ab (wrap- A 1) B C) (sink3 B A C)))
+
+(define rot3-left {usize --> usize --> usize --> usize}
+  A B C -> (if (= A 999999) (rot3-left (wrap- A 1) B C) (sink3 B C A)))
+
+(define rot3-right {usize --> usize --> usize --> usize}
+  A B C -> (if (= A 999999) (rot3-right (wrap- A 1) B C) (sink3 C A B)))
+
+(define expr3-overlap {usize --> usize --> usize --> usize}
+  A B C -> (if (= A 999999) (expr3-overlap (wrap- A 1) B C) (sink3 B (wrap+ A 5) C)))
+
+(define mulhigh3 {usize --> usize --> usize --> usize}
+  A B C -> (if (= A 999999) (mulhigh3 (wrap- A 1) B C)
+               (sink3 (usize.mul-high A B) (wrap+ B C) (bit-xor A C))))
+
+(define rev4 {usize --> usize --> usize --> usize --> usize}
+  A B C D -> (if (= A 999999) (rev4 (wrap- A 1) B C D) (sink4 D C B A)))
+
+(define rot4 {usize --> usize --> usize --> usize --> usize}
+  A B C D -> (if (= A 999999) (rot4 (wrap- A 1) B C D) (sink4 B C D A)))
+
+(define swap4-mid {usize --> usize --> usize --> usize --> usize}
+  A B C D -> (if (= A 999999) (swap4-mid (wrap- A 1) B C D) (sink4 A C B D)))
+
+(define grow2to4 {usize --> usize --> usize}
+  A B -> (if (= A 999999) (grow2to4 (wrap- A 1) B) (sink4 B A (wrap+ A B) (wrap- A B))))
+
+(define shrink4to2 {usize --> usize --> usize --> usize --> usize}
+  A B C D -> (cases (= A 999999) (shrink4to2 (wrap- A 1) B C D)
+                    (= D 0) (sink2 B C)
+                    true (sink2 C D)))
+
+(define unary1to3 {usize --> usize}
+  A -> (if (= A 999999) (unary1to3 (wrap- A 1)) (sink3 A (wrap+ A 1) (wrap+ A 2))))
+
+(define pressure-tail {usize --> usize --> usize --> usize}
+  A B C ->
+    (let L0 (wrap+ A 1)
+         L1 (wrap+ B 2)
+         L2 (wrap+ C 3)
+         L3 (wrap+ L0 L1)
+         L4 (wrap+ L1 L2)
+         L5 (wrap+ L2 L0)
+         L6 (bit-xor L3 L4)
+         L7 (bit-xor L4 L5)
+         L8 (wrap* L5 3)
+         L9 (wrap+ L6 L7)
+         L10 (wrap+ L7 L8)
+         L11 (wrap+ L8 L0)
+         S0 (wrap+ L0 L1 L2 L3)
+         S1 (wrap+ L4 L5 L6 L7)
+         S2 (wrap+ L8 L9 L10 L11)
+      (if (= A 999999) (pressure-tail (wrap- A 1) B C)
+          (sink4 S2 S0 S1 (wrap+ L0 L6 L11)))))
+
+(define pressure-branch {usize --> usize --> usize}
+  A B ->
+    (let L0 (wrap+ A 3)
+         L1 (wrap+ B 5)
+         L2 (wrap+ L0 L1)
+         L3 (bit-xor L0 L2)
+         L4 (wrap+ L1 L3)
+         L5 (wrap+ L2 L4)
+         L6 (wrap+ L3 L5)
+         L7 (wrap+ L4 L6)
+         L8 (wrap+ L5 L7)
+         L9 (wrap+ L6 L8)
+         Sum (wrap+ L0 L1 L2 L3 L4 L5 L6 L7 L8 L9)
+      (cases (= A 999999) (pressure-branch (wrap- A 1) B)
+             (> B 5) (sink2 Sum (wrap+ L0 L9))
+             true (sink2 L9 Sum))))
+
+(define branch-last-arg {usize --> usize --> usize}
+  A B -> (if (= A 999999) (branch-last-arg (wrap- A 1) B)
+             (sink2 A (if (= B 0) (wrap+ A 1) (wrap+ A 2)))))
+
+(define main {i32 --> i32}
+  N ->
+    (let K (usize.from-u32 (u32.bits-i32 N))
+         Guard1 (wrap+ K 111)
+         Guard2 (wrap+ K 222)
+         Guard3 (wrap+ K 333)
+         Z (wrap- K 1)
+         Ok (and (= (id2 (wrap+ K 8) (wrap+ K 19)) (sink2 9 20))
+                 (= (id2 (wrap+ K 8) (wrap+ K 4)) 14)
+                 (= (clobber-entry2 (wrap- Z 1) (wrap+ K 24)) (sink2 (wrap- (usize.of 0) 1) 25))
+                 (= (clobber-entry2 (wrap+ K 7) (wrap+ K 24)) 33)
+                 (= (swap2 (wrap+ K 10) (wrap+ K 28)) (sink2 29 11))
+                 (= (dup2 (wrap+ K 12) Z) (sink2 13 13))
+                 (= (dup2 (wrap+ K 12) (wrap+ K 18)) (sink2 19 19))
+                 (= (const2 (wrap+ K 16) Z) (sink2 77 0))
+                 (= (const2 (wrap+ K 16) (wrap+ K 2)) (sink2 17 88))
+                 (= (swap3-ab (wrap+ K 9) (wrap+ K 19) (wrap+ K 29)) (sink3 20 10 30))
+                 (= (rot3-left (wrap+ K 9) (wrap+ K 19) (wrap+ K 29)) (sink3 20 30 10))
+                 (= (rot3-right (wrap+ K 9) (wrap+ K 19) (wrap+ K 29)) (sink3 30 10 20))
+                 (= (expr3-overlap (wrap+ K 9) (wrap+ K 19) (wrap+ K 29)) (sink3 20 15 30))
+                 (= (mulhigh3 (usize.of-halves 3 7) (usize.of-halves 5 11) (wrap+ K 18))
+                    (sink3 (usize.mul-high (usize.of-halves 3 7) (usize.of-halves 5 11))
+                           (wrap+ (usize.of-halves 5 11) 19)
+                           (bit-xor (usize.of-halves 3 7) 19)))
+                 (= (rev4 (wrap+ K 2) (wrap+ K 6) (wrap+ K 10) (wrap+ K 16)) (sink4 17 11 7 3))
+                 (= (rot4 (wrap+ K 2) (wrap+ K 6) (wrap+ K 10) (wrap+ K 16)) (sink4 7 11 17 3))
+                 (= (swap4-mid (wrap+ K 2) (wrap+ K 6) (wrap+ K 10) (wrap+ K 16)) (sink4 3 11 7 17))
+                 (= (grow2to4 (wrap+ K 22) (wrap+ K 4)) (sink4 5 23 28 18))
+                 (= (shrink4to2 (wrap+ K 2) (wrap+ K 6) (wrap+ K 10) Z) (sink2 7 11))
+                 (= (shrink4to2 (wrap+ K 2) (wrap+ K 6) (wrap+ K 10) (wrap+ K 18)) (sink2 11 19))
+                 (= (unary1to3 (wrap+ K 30)) (sink3 31 32 33))
+                 (= (pressure-tail (wrap+ K 3) (wrap+ K 8) (wrap+ K 14))
+                    (sink4 245 50 75 92))
+                 (= (pressure-branch (wrap+ K 3) (wrap+ K 6)) (sink2 694 232))
+                 (= (pressure-branch (wrap+ K 3) (wrap+ K 1)) (sink2 124 386))
+                 (= (branch-last-arg (wrap+ K 10) Z) (sink2 11 12))
+                 (= (branch-last-arg (wrap+ K 10) (wrap+ K 2)) (sink2 11 13)))
+      (if (and Ok (= Guard1 (wrap+ K 111)) (= Guard2 (wrap+ K 222)) (= Guard3 (wrap+ K 333)))
+          42 1)))
+""")
+    for target in TARGETS:
+        dest = root / f"sibling-tail-{target}"
+        report = host(NEW, "compile.shen", "--report", target, source, dest).decode()
+        for name in ("sink2", "sink3", "sink4", "id2", "clobber-entry2", "swap3-ab",
+                     "rot3-left", "expr3-overlap", "rev4", "pressure-tail", "pressure-branch",
+                     "branch-last-arg"):
+            assert f" {name}\n" in report, (target, name)
+        if target == NATIVE:
+            execute(launch(root, "sibling-tail", dest.read_bytes()), 42)
 
 
 def direct_narrow_loads(root):

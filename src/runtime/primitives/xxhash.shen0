@@ -179,19 +179,18 @@
          B (bit-xor (vm.load P J) (vm.load K J))
       (fold A B)))
 
-\\ Mix one 16-byte window from each end. I counts words inward from
-\\ either end and J counts words in the secret. Passing both as literals
-\\ lets the compiler use fixed offsets after inlining.
-(define mix-ends {usize --> usize --> usize --> usize --> usize --> usize}
-  P Q K I J ->
-    (let E (wrap- Q (wrap+ 16 (shl I 3)))
-         A (bit-xor (vm.load P I) (vm.load K J))
+\\ Mix one 16-byte window from each end into Acc. I counts words inward
+\\ from either end and J counts words in the secret. Passing both as
+\\ literals lets the compiler use fixed offsets after inlining.
+(define mix-ends {usize --> usize --> usize --> usize --> usize --> usize --> usize}
+  P Q K I J Acc ->
+    (let A (bit-xor (vm.load P I) (vm.load K J))
          B (bit-xor (vm.load P (wrap+ I 1)) (vm.load K (wrap+ J 1)))
-         L (fold A B)
+         Acc (wrap+ Acc (fold A B))
+         E (wrap- Q (wrap+ 16 (shl I 3)))
          C (bit-xor (vm.load E 0) (vm.load K (wrap+ J 2)))
          D (bit-xor (vm.load E 1) (vm.load K (wrap+ J 3)))
-         R (fold C D)
-      (wrap+ L R)))
+      (wrap+ Acc (fold C D))))
 
 \\ P starts at byte 128 and K at secret byte 3. N is the full length.
 \\ Skip whole groups of windows when only the first few fit.
@@ -272,16 +271,12 @@
     (if (<= N 128)
         (let Q (wrap+ P N)
              K (secret 0)
-             Seed (p1 N)
-             Inner (if (> N 32)
-                       (wrap+ (mix-ends P Q K 2 4)
-                              (if (> N 64)
-                                  (wrap+ (mix-ends P Q K 4 8)
-                                         (if (> N 96) (mix-ends P Q K 6 12) 0))
-                                  0))
-                       0)
-             Outer (mix-ends P Q K 0 0)
-          (final (wrap+ Seed Inner Outer)))
+             A (mix-ends P Q K 0 0 (p1 N))
+          (if (<= N 32) (final A)
+              (let A (mix-ends P Q K 2 4 A)
+                (if (<= N 64) (final A)
+                    (let A (mix-ends P Q K 4 8 A)
+                      (final (if (> N 96) (mix-ends P Q K 6 12 A) A)))))))
         (over-128 P N)))
 
 \\ Mix the first eight windows before the avalanche. The last

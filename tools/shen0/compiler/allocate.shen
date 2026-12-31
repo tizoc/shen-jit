@@ -214,14 +214,11 @@
 \\ the same destination that the final pass will use. Shortening
 \\ cannot separate two labels or bring distinct labels together.
 (define redirect-tail?
-  Kind At Plain Start true ->
-    (let Pos (if (cons? At) (nth 3 At) At)
-      (and (not (element? Kind [data data-word pointer]))
-           (not (and (cons? Kind) (element? (hd Kind) [jt-entry jt-range])))
-           (or Plain
-               (= Pos (+ Start 8))
-               (= Pos (+ Start 4)))))
-  Kind At Plain _ false ->
+  Kind _ HoleStart Plain Start true ->
+    (and (not (element? Kind [data data-word pointer]))
+         (not (and (cons? Kind) (element? (hd Kind) [jt-entry jt-range])))
+         (or Plain (= HoleStart (+ Start 4))))
+  Kind At _ Plain _ false ->
     (and Plain
          (not (and (cons? At) (= (hd At) compact)))
          (not (element? Kind [data data-word pointer]))
@@ -232,6 +229,7 @@
   C [[_ [patch Kind I J]] | Rest] Labels Known Trial Changed Epilogue Tails Start Arm ->
     (let Slot (* 2 (+ 1 I))
          At (<-vector Labels Slot)
+         HoleStart (<-vector Labels (+ 1 I I))
          To (<-vector Labels (+ 1 J J))
          Hit (assoc To Known)
          Target (if (= Hit []) To (nth 2 Hit))
@@ -239,11 +237,11 @@
          Fits (and Trial (= TailHit []) (emit C [compact? Kind (- Target At)]))
          _ (cases Fits (vector-> Labels Slot compact)
                   Trial skip
-                  (and (cons? TailHit) (redirect-tail? Kind At (nth 3 TailHit) Start Arm))
+                  (and (cons? TailHit) (redirect-tail? Kind At HoleStart (nth 3 TailHit) Start Arm))
                     (code.targets-> C [[Kind (nth 2 TailHit) At Target] | (code.targets C)])
                   (and (= Kind jump) (= Target Epilogue)) (emit C [patch leaf-return At Target])
                   true (emit C [patch Kind At Target]))
-         More (if (= Kind jump) [[(<-vector Labels (+ 1 I I)) Target] | Known] Known)
+         More (if (= Kind jump) [[HoleStart Target] | Known] Known)
       (thread-branches C Rest Labels More Trial (or Fits Changed) Epilogue Tails Start Arm))
   C [_ | Rest] Labels Known Trial Changed Epilogue Tails Start Arm ->
     (thread-branches C Rest Labels Known Trial Changed Epilogue Tails Start Arm))
