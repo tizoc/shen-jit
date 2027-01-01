@@ -206,6 +206,7 @@ A public release joins the [performance history](docs/building.md#measure-the-pe
 ## Measuring performance
 
 - Time the rows a change aims at directly: a small Shen file that loops over the case and reports `get-time unix`, run on the old and new binaries in alternation, several times.
+- For short timings, warm up both builds and call `(shen-jit.collect)` just before starting each timer. A change in earlier allocations can move a collection into one build's timed work. Check with `SHEN_JIT_STATS=1` by comparing collection counts for warmup alone and the full run. If they differ between builds, repeat with `SHEN_JIT_SEMISPACE` large enough to verify zero collections, then run longer with normal GC to include the cost of allocation and collection.
 - Run `make bench` when a change can affect code beyond its target, such as branch shapes on common paths.
 - Check that a gain holds outside the benchmarks: `make bench-independent` times workloads never used for tuning, which mostly load, compile and typecheck code, and THORN, which mostly runs. A benchmark gain that does not
   show there, or a loss there, is fitting the benchmarks or a cost in compile time.

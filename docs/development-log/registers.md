@@ -75,9 +75,36 @@ The word loops check their answers against a Python implementation.
 | Load regex | −1.3% | −1.0% | +3.0% | 0.0% |
 
 The short helper loop on ARM64 gave up the most. It took 6.08 ns/key
-against 6.02 for native. The TCP transfer gain in the earlier experiment
-did not repeat here. The simpler code recovered some of the cost of
-loading modules, with little change to network execution relative to the full set.
+against 6.02 for native. The simpler code recovered some of the cost of
+loading modules. The apparent TCP slowdown prompted a check of when
+the collector ran.
+
+### TCP window transfers and collection timing
+
+On both machines, `SHEN_JIT_STATS=1` showed eight collections through
+warmup for all three builds. After 25 timed runs the earlier build
+still had eight, while the full and simplified builds had nine.
+On the Mac, after an explicit collection following warmup, the
+semispace was 52,194 KB in the earlier build and 47,090 KB in both
+newer builds. The same work could reach the next collection sooner.
+
+Median paired change in elapsed time for the simplified build versus
+the earlier runtime. Each run transfers 128 KiB at each of three
+simulated round-trip times. The short comparisons used 12 rounds
+each and the longer one used six. Negative means less time.
+
+| Timed work after warmup | M3 Max | Ryzen VM |
+| --- | ---: | ---: |
+| 25 runs, original procedure repeated | +4.5% | +3.4% |
+| 25 runs, collect before timing | −2.0% | −2.0% |
+| 25 runs, 512 MiB semispace, zero collections | −2.6% | −1.6% |
+| 500 runs, collect before timing, normal heap | −2.1% | −3.2% |
+
+Collecting before timing kept collections out of the short test.
+The simplified build was faster in all 12 rounds of each controlled
+short comparison on both machines. Over 500 runs it was still faster
+with four timed collections to the earlier build's three. A collection
+falling inside the short timing window explains the apparent slowdown.
 
 ## Lowerer branch layout for unboxed tests and `into-if` (2026-12-31, M3 Max and Ryzen VM)
 
