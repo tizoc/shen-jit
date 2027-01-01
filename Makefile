@@ -1087,6 +1087,7 @@ fuzz-native: $(BUILD)/shen-jit
 
 # Compare native lowering with forced helper calls.
 test-differential: $(BUILD)/shen-jit
+	python3 tests/word_aliases.py $(SHEN_JIT) $(BUILD)/differential
 	sh tests/differential.sh $(SHEN_JIT) $(BUILD)/differential
 
 # The port's overrides against the kernel's own definitions, as compiled and through C (a second). The

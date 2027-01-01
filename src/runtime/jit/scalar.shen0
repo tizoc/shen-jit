@@ -99,9 +99,9 @@
                       (vm.store P 5 (binary.read X (wrap+ I 8) 8 0)) #value.vm.nil))))
 
 (namespace scalar
-  (export access bad-index copy emit floats gpr helper homes jump? label? limits locals pointer
-          popcount refresh registers result roles save scratch spill-words supports? tagged
-          tagged-read? tagged-write? word words written)
+  (export access bad-index copy emit floats gpr helper
+          homes jump? label? limits locals pointer popcount refresh registers result roles save shift-pair
+          scratch spill-words supports? tagged tagged-read? tagged-write? word words written)
   (import allocate binary (decode build slow cold) (emit r machine) encoder foreign heap image
           interrupt (inventory op prim) io jit lanes lower message numbers objects pointer
           primitives runtime (storage state) (value vm type tag code)))
@@ -130,7 +130,11 @@
 (constant bank 96)
 (constant ends 192)
 (constant uses 200)
-(constant scratch 264)
+(constant interf 264)
+(constant cweight 280)
+(constant crank 296)
+(constant candidates 312)
+(constant scratch 344)
 (constant rename 9)
 
 (define operands {usize --> usize --> usize --> usize --> i32}
@@ -173,6 +177,12 @@
                      (when (>= Op #op.float-number)
                        (operands T (wrap+ P 8) (roles Op)
                                  (if (= D #rename) 0 (weight D))))
+                     \\ Count wide immediates in the same pass as register uses.
+                     (when (and (= (usize.of #outgoing.sysv) 0) (> D 0) (< D #rename)
+                                (>= Op #op.word-add) (<= Op #op.word-rotr))
+                       (let H (heap.after T #candidates)
+                         (do (hoist-arg E H (vm.load P 2) (weight D))
+                             (hoist-arg E H (vm.load P 3) (weight D)))))
                      (when (< D #rename)
                        (let At (wrap+ #uses (reached P))
                          (vm.store T At (wrap+ (vm.load T At) (shr (weight D) 1)))))
@@ -192,6 +202,157 @@
         (do (vm.store T (wrap+ #bank I) (rank T I Start End 0))
             (places T Start (wrap+ I 1) End (wrap+ N 1)))))
 
+\\ At most sixteen words. Walk backward until loop label sets stop
+\\ growing. Each definition conflicts with the words live after it,
+\\ except the source of a copy. If four passes are insufficient, give
+\\ every word a separate home. Label field 4 is scratch until emission.
+(define wstarts {usize --> usize --> usize --> usize}
+  End End Out -> Out
+  P End Out -> (do (vm.store Out 0 P) (wstarts (decode.next P) End (wrap+ Out 8))))
+
+(define wlabel {(handle build) --> usize --> usize}
+  E K -> (let L (decode.label E K)
+           (if (< L (build.fixes E)) (vm.load L 4) 65535)))
+
+(define wclear-labels {usize --> usize --> usize}
+  End End -> 0
+  L End -> (do (vm.store L 4 0) (wclear-labels (wrap+ L 64) End)))
+
+(define wadd-interf {usize --> usize --> usize --> usize --> usize}
+  _ _ 0 _ -> 0
+  T D Bits J ->
+    (do (when (> (bit-and Bits 1) 0)
+          (do (vm.store T (wrap+ #interf D) (bit-or (vm.load T (wrap+ #interf D)) (wbit J)))
+              (vm.store T (wrap+ #interf J) (bit-or (vm.load T (wrap+ #interf J)) (wbit D)))))
+        (wadd-interf T D (shr Bits 1) (wrap+ J 1))))
+
+(define wroles-use {usize --> usize --> usize --> usize}
+  _ 0 Set -> Set
+  Q Roles Set ->
+    (let Kind (bit-and Roles 255)
+         X (vm.load Q 0)
+      (wroles-use (wrap+ Q 8) (shr Roles 8)
+                  (if (and (= Kind (role "W")) (< X #words)) (bit-or Set (wbit X)) Set))))
+
+(define wroles-def {usize --> usize --> usize}
+  _ 0 -> 0
+  Q Roles ->
+    (let Kind (bit-and Roles 255)
+         X (vm.load Q 0)
+      (if (and (= Kind (role "w")) (< X #words)) (wbit X) 0)))
+
+(define wback {(handle build) --> usize --> usize --> usize --> usize --> usize --> usize}
+  _ _ Start Start _ Changed -> Changed
+  E T Start I Live Changed ->
+    (let P (vm.load (wrap- I 8) 0)
+         Op (vm.load P 0)
+      (cases (or (= Op #op.label) (= Op #op.loop))
+               (let L (decode.label E (vm.load P 1))
+                    Old (if (< L (build.fixes E)) (vm.load L 4) 0)
+                    New (bit-or Old Live)
+                 (do (when (and (< L (build.fixes E)) (not (= New Old))) (vm.store L 4 New))
+                     (wback E T Start (wrap- I 8) Live
+                            (if (and (< L (build.fixes E)) (not (= New Old))) 1 Changed))))
+             (or (= Op #op.return) (and (>= Op #op.tail-call) (<= Op #op.tail-call-value)))
+               (wback E T Start (wrap- I 8) 0 Changed)
+             (or (= Op #op.jump) (= Op #op.again))
+               (wback E T Start (wrap- I 8) (wlabel E (vm.load P 1)) Changed)
+             (or (= Op #op.jump-if-false) (= Op #op.push-handler))
+               (wback E T Start (wrap- I 8) (bit-or Live (wlabel E (vm.load P (if (= Op #op.push-handler) 1 2)))) Changed)
+             (or (= Op #op.jump-unless-entry) (= Op #op.entry))
+               (wback E T Start (wrap- I 8) (bit-or Live (wlabel E (vm.load P (if (= Op #op.entry) 2 3)))) Changed)
+             (jump? Op)
+               (let Use (wroles-use (wrap+ P 8) (roles Op) Live)
+                 (wback E T Start (wrap- I 8) (bit-or Use (wlabel E (vm.load P 3))) Changed))
+             (>= Op #op.float-number)
+               (let Roles (roles Op)
+                    Def (wroles-def (wrap+ P 8) Roles)
+                    Use (wroles-use (wrap+ P 8) Roles 0)
+                    Move (and (= Op #op.word-move) (< (vm.load P 2) #words))
+                    D (vm.load P 1)
+                    A (vm.load P 2)
+                 (do (when (> Def 0)
+                       (let Ignore (if Move (bit-or Def (wbit A)) Def)
+                            Clobber (bit-and Live (bit-xor Ignore 65535))
+                         (wadd-interf T D Clobber 0)))
+                     (wback E T Start (wrap- I 8) (bit-or (bit-and Live (bit-xor Def 65535)) Use) Changed)))
+             true (wback E T Start (wrap- I 8) Live Changed))))
+
+(define wfixpoint {(handle build) --> usize --> usize --> usize --> usize --> usize}
+  E T Start End 0 ->
+    (wfallback T 0)
+  E T Start End Left ->
+    (if (= (wback E T Start End 0 0) 0) 0
+        (wfixpoint E T Start End (wrap- Left 1))))
+
+(define wfallback {usize --> usize --> usize}
+  _ 16 -> 0
+  T I -> (do (vm.store T (wrap+ #interf I) (bit-xor (wbit I) 65535))
+             (wfallback T (wrap+ I 1))))
+
+(define wpick-max {usize --> usize --> usize --> usize --> usize}
+  _ 16 Best _ -> Best
+  T I Best BestW ->
+    (let W (vm.load T (wrap+ #floats I))
+         Unassigned (= (vm.load T (wrap+ #bank #floats I)) 255)
+      (if (and Unassigned (> W BestW))
+          (wpick-max T (wrap+ I 1) I W)
+          (wpick-max T (wrap+ I 1) Best BestW))))
+
+(define wforbidden {usize --> usize --> usize --> usize --> usize}
+  _ 0 _ Mask -> Mask
+  T Bits J Mask ->
+    (let C (if (> (bit-and Bits 1) 0) (vm.load T (wrap+ #bank #floats J)) 255)
+      (wforbidden T (shr Bits 1) (wrap+ J 1)
+                  (if (< C #words) (bit-or Mask (wbit C)) Mask))))
+
+(define wlowest-free {usize --> usize --> usize}
+  Forbidden C -> (if (= (bit-and Forbidden (wbit C)) 0) C (wlowest-free Forbidden (wrap+ C 1))))
+
+\\ Give the most frequent words first choice, then rank the shared
+\\ homes by their combined use counts.
+(define wcolor-loop {usize --> usize --> usize}
+  T Max ->
+    (let I (wpick-max T 0 16 0)
+      (if (= I 16) Max
+          (let Forbidden (wforbidden T (vm.load T (wrap+ #interf I)) 0 0)
+               C (wlowest-free Forbidden 0)
+               NextMax (if (>= C Max) (wrap+ C 1) Max)
+            (do (vm.store T (wrap+ #bank #floats I) C)
+                (vm.store T (wrap+ #cweight C)
+                          (wrap+ (vm.load T (wrap+ #cweight C)) (vm.load T (wrap+ #floats I))))
+                (wcolor-loop T NextMax))))))
+
+(define winit-colors {usize --> usize --> usize}
+  _ 16 -> 0
+  T I -> (do (vm.store T (wrap+ #bank #floats I) 255)
+             (winit-colors T (wrap+ I 1))))
+
+(define wrerank {usize --> usize --> usize --> usize}
+  _ I N -> 0 where (= I N)
+  T I N -> (do (vm.store T (wrap+ #crank I) (rank T (wrap+ #cweight I) #cweight (wrap+ #cweight N) 0))
+               (wrerank T (wrap+ I 1) N)))
+
+(define wremap {usize --> usize --> usize}
+  _ 16 -> 0
+  T I -> (let C (vm.load T (wrap+ #bank #floats I))
+           (do (when (< C #words)
+                 (vm.store T (wrap+ #bank #floats I) (vm.load T (wrap+ #crank C))))
+               (wremap T (wrap+ I 1)))))
+
+(define color-words {(handle build) --> usize --> usize}
+  E T ->
+    (let Start (heap.after T #scratch)
+         End (wstarts (decode.words E) (build.end E) Start)
+         _ (wfixpoint E T Start End 4)
+         _ (wclear-labels (build.labels E) (build.fixes E))
+         _ (winit-colors T 0)
+         Count (wcolor-loop T 0)
+      (do (when (> Count 1)
+            (do (wrerank T 0 Count)
+                (wremap T 0)))
+          Count)))
+
 (define assign {(handle build) --> i32}
   E -> (if (= (build.raw E) 0) 0
            (let T (build.fixes E)
@@ -199,7 +360,7 @@
              (do (storage.fill T 0 #scratch 0)
                  (walk E (decode.words E) T 0)
                  (build.floats-> E (places T 0 0 #floats 0))
-                 (build.integers-> E (places T #floats #floats V 0))
+                 (build.integers-> E (color-words E T))
                  (build.vectors-> E (places T V V #bank 0))
                  (walk E (decode.words E) T #rename)))))
 
@@ -209,8 +370,9 @@
 
 \\ How often that word is used, or 0 with fewer.
 (define fourth {usize --> usize --> usize}
-  T I -> (cases (= I (wrap+ #floats #words)) 0
-                (and (> (vm.load T I) 0) (= (vm.load T (wrap+ #bank I)) #early)) (vm.load T I)
+  T I -> (cases (= I #words) 0
+                (and (> (vm.load T (wrap+ #cweight I)) 0) (= (vm.load T (wrap+ #crank I)) #early))
+                  (vm.load T (wrap+ #cweight I))
                 true (fourth T (wrap+ I 1))))
 
 \\ On x86-64 R5 and R6 can instead hold tagged loop slots when
@@ -259,7 +421,7 @@
              (build.resume-> E 0)
              (if (and Resident (or Loop (> (build.raw E) 0)))
                  (let T (build.fixes E)
-                      Last (if (and X86 Borrow) (fourth T #floats) 0)
+                      Last (if (and X86 Borrow) (fourth T 0) 0)
                    (do (storage.fill T 0 #jit.leaf 0)
                        (choose E (decode.words E) 0)
                        \\ The first buffer's address takes that register if it is used
@@ -268,7 +430,8 @@
                                   (> (vm.load T (wrap+ #uses (vm.load (build.slots-address E) 0))) Last))
                          (do (build.integers-> E #early)
                              (build.spill-> E #early)))
-                       (yield E))) (usize.of 0))
+                       (yield E)
+                       (when (and (not X86) (> (build.looping E) 0)) (hoist-select E)))) (usize.of 0))
              true)))
 
 \\ A loop reads its buffers' bounds at every access, and its managed
@@ -362,6 +525,78 @@
     (let K (vm.load (lower.constant E (bit-and X 2147483647)) 0)
       (if (value.fix? K) (usize.bits-i64 (value.fixval K)) 0)))
 
+(define hoist-vals {(handle build) --> usize}
+  E -> (heap.after (build.base E) (wrap+ #build.words #decode.edges #decode.facts)))
+
+(define hoist-regs {(handle build) --> usize}
+  E -> (heap.after (build.base E) (wrap+ #build.words #decode.edges #decode.facts 8)))
+
+(define hoist-find {(handle build) --> usize --> usize --> usize}
+  E I V ->
+    (cases (= I (build.hoists E)) 0
+           (= (vm.load (hoist-vals E) I) V) (vm.load (hoist-regs E) I)
+           true (hoist-find E (wrap+ I 1) V)))
+
+(define hoist-reg {(handle build) --> usize --> usize}
+  E V -> (if (= (build.hoists E) 0) 0 (hoist-find E 0 V)))
+
+(define hoist-load {(handle build) --> usize --> usize}
+  E I ->
+    (if (= I (build.hoists E)) 1
+        (do (emit.imm E (vm.load (hoist-regs E) I) (vm.load (hoist-vals E) I))
+            (hoist-load E (wrap+ I 1)))))
+
+(define expensive-const? {usize --> boolean}
+  V -> (and (>= V 65536) (>= (wrap+ V 65536) 65536) (not (encoder.mask? V))))
+
+(define hoist-bump {usize --> usize --> usize --> usize --> usize}
+  T I V W ->
+    (cases (= I 16) 0
+           (= (vm.load T (wrap+ 16 I)) 0)
+             (do (vm.store T I V) (vm.store T (wrap+ 16 I) W) 0)
+           (= (vm.load T I) V)
+             (do (vm.store T (wrap+ 16 I) (wrap+ (vm.load T (wrap+ 16 I)) W)) 0)
+           true (hoist-bump T (wrap+ I 1) V W)))
+
+(define hoist-arg {(handle build) --> usize --> usize --> usize --> usize}
+  E T X W ->
+    (if (< X #words) 0
+        (let V (immediate E X)
+          (if (expensive-const? V) (hoist-bump T 0 V W) 0))))
+
+(define hoist-best {usize --> usize --> usize --> usize --> usize}
+  _ 16 Best _ -> Best
+  T I Best BestW ->
+    (let W (vm.load T (wrap+ 16 I))
+      (if (> W BestW)
+          (hoist-best T (wrap+ I 1) I W)
+          (hoist-best T (wrap+ I 1) Best BestW))))
+
+(define hoist-pick {(handle build) --> usize --> usize --> usize --> usize}
+  E T Start Count ->
+    (if (= Count 8) Count
+        (let Reg (bound-reg E (wrap+ Start Count))
+             Best (if (> Reg 0) (hoist-best T 0 16 7) 16)
+          (if (= Best 16) Count
+              (let V (vm.load T Best)
+                   N (wrap+ (wrap- Reg #r.r5) 1)
+                (do (vm.store T (wrap+ 16 Best) 0)
+                    (vm.store (hoist-vals E) Count V)
+                    (vm.store (hoist-regs E) Count Reg)
+                    (when (and (< Reg #r.home0) (> N (build.spill E))) (build.spill-> E N))
+                    (hoist-pick E T Start (wrap+ Count 1))))))))
+
+(define hoist-select {(handle build) --> usize}
+  E -> (let T (heap.after (build.fixes E) #candidates)
+            Ranges (build.ranges E)
+            Start (if (and (= Ranges 1) (< (vm.load (build.modes-address E) 0) #limit.store))
+                      (usize.of 2) (wrap* 3 Ranges))
+         (do (build.hoists-> E (hoist-pick E T Start 0))
+             1)))
+
+(define wbit {usize --> usize}
+  I -> (usize.bits-word.t (word.shl (word.bits-usize (usize.of 1)) (i32.truncate-usize I))))
+
 (define word {(handle build) --> usize --> usize --> usize}
   E R X ->
     (if (< X #words)
@@ -403,10 +638,11 @@
           (lower.here E Done)))
   E D X false ->
     (let _ (lower.operand E #r.r0 X)
-         Other (encoder.op E #machine.bits-set #r.r0 3 0)
+         Known (= (allocate.get E X) #allocate.fact-fixnum)
+         Other (if Known (usize.of 0) (encoder.op E #machine.bits-set #r.r0 3 0))
       (do (emit.ashr E #r.r0 #r.r0 2)
           (result E D #r.r0)
-          (raise E Other #runtime.helper.not-integer))))
+          (if Known (usize.of 1) (raise E Other #runtime.helper.not-integer)))))
 
 (define float-box {(handle build) --> usize --> usize --> usize}
   E D F ->
@@ -456,7 +692,9 @@
                (encoder.op E (wrap+ #machine.sge-imm (wrap- Op #op.word-unless-lt)) L K 0)
              (= Op #op.word-unless-eq) (emit.ne-imm E L K)
              (= Op #op.word-unless-ult) (emit.gt-imm E L (wrap- K 1))
+             (and (= Op #op.word-unless-ule) (= K 0)) (emit.ne-imm E L 0)
              (= Op #op.word-unless-ule) (emit.gt-imm E L K)
+             (and (= Op #op.word-unless-ugt) (= K 0)) (emit.eq-imm E L 0)
              true (encoder.op E #machine.le-imm L (if (= Op #op.word-unless-uge) (wrap- K 1) K) 0))))
 
 (define word-op {usize --> usize}
@@ -475,16 +713,47 @@
 \\ Binary operations can address resident words directly. Only materialize
 \\ constants and frame operands, and keep a distinct scratch for each.
 (define source {(handle build) --> usize --> usize --> usize}
-  E R X -> (if (< X (build.integers E)) (gpr X)
-               (do (word E R X) R)))
+  E R X ->
+    (cases (< X (build.integers E)) (gpr X)
+           (>= X #words)
+             (let V (immediate E X)
+                  H (hoist-reg E V)
+               (if (> H 0) H (do (emit.imm E R V) R)))
+           true (do (word E R X) R)))
+
+\\ Only fuse when the second shift overwrites the first result and
+\\ both counts are literals. Neither liveness nor old register contents
+\\ can then affect the replacement.
+(define shift-pair {(handle build) --> usize --> usize --> boolean}
+  E P Q ->
+    (let Op (vm.load P 0)
+      (and (= (usize.of #outgoing.sysv) 0)
+           (or (= Op #op.word-shl) (= Op #op.word-shr))
+           (< Q (build.end E))
+           (= (vm.load Q 0) (if (= Op #op.word-shl) (usize.of #op.word-shr) #op.word-shl))
+           (= (vm.load P 1) (vm.load Q 1)) (= (vm.load P 1) (vm.load Q 2))
+           (>= (vm.load P 3) #words) (= (vm.load P 3) (vm.load Q 3))
+           (let D (vm.load P 1)
+                N (bit-and (immediate E (vm.load P 3)) 63)
+                All (word.bits-usize (wrap- (usize.of 0) 1))
+                K (i32.truncate-usize N)
+                Mask (if (= Op #op.word-shl) (word.shr All K) (word.shl All K))
+                Out (if (< D (build.integers E)) (gpr D) #r.r0)
+             (do (emit.and-bits E Out (source E #r.r0 (vm.load P 2)) (usize.bits-word.t Mask))
+                 (when (= Out #r.r0) (result E D Out))
+                 (record-word E (vm.load Q 0) D D (vm.load Q 3))
+                 true)))))
 
 (define binary {(handle build) --> usize --> usize --> usize --> usize --> usize}
   E Op D A B ->
     (let L (source E #r.r0 A)
          Resident (< D (build.integers E))
          Out (if Resident (gpr D) #r.r0)
+         H (if (and (>= B #words) (or (= Op #op.word-add) (= Op #op.word-sub) (= Op #op.word-and)))
+               (hoist-reg E (immediate E B)) 0)
          Shift (and (>= Op #op.word-shl) (<= Op #op.word-rotr) (>= B #words))
-      (do (cases (and (>= B #words) (or (= Op #op.word-add) (= Op #op.word-sub)))
+      (do (cases (> H 0) (encoder.op E (word-op Op) Out L H)
+                 (and (>= B #words) (or (= Op #op.word-add) (= Op #op.word-sub)))
                    (let N (immediate E B)
                      (emit.offset E Out L (if (= Op #op.word-add) N (wrap- 0 N))))
                  (and (>= B #words) (= Op #op.word-and)) (emit.and-bits E Out L (immediate E B))
@@ -495,7 +764,7 @@
                                     (= Op #op.word-shr) #machine.shr
                                     (= Op #op.word-sar) #machine.ashr
                                     true #machine.rotr-imm)
-                     (encoder.op E Code Out L Count))
+                     (if (= Count 0) (emit.mov E Out L) (encoder.op E Code Out L Count)))
                  true (let R (source E #r.r1 B)
                            Count (if (= Op #op.word-shr)
                                      (do (emit.and-bits E #r.r1 R 63) (usize.of #r.r1)) R)
@@ -783,7 +1052,7 @@
 \\ On entry only the parameters have their values. No access reaches
 \\ another slot before its write, but let one take the slow path.
 (define limits {(handle build) --> usize --> usize}
-  E I -> (if (= I (build.ranges E)) 1
+  E I -> (if (= I (build.ranges E)) (hoist-load E 0)
              (let Mode (vm.load (build.modes-address E) I)
                   J (wrap* I 3)
                (do (if (parameter? E (vm.load (build.slots-address E) I)) (limit E I Mode)
@@ -808,13 +1077,14 @@
 (define refresh {(handle build) --> usize}
   \\ All continuations have reloaded the same homes and forgotten
   \\ CACHE. Use it as a return address for one shared bounds check.
-  E -> (if (= (build.ranges E) 0) 1
+  E -> (if (and (= (build.ranges E) 0) (= (build.hoists E) 0)) 1
            (let Return (emit.address E #r.cache)
                 Resume (build.resume E)
              (do (if (> Resume 0)
                      (emit.bind E (emit.branch E) Resume)
                      (do (build.resume-> E (emit.label E))
                          (bounds E 0)
+                         (hoist-load E 0)
                          (emit.jump E #r.cache)))
                  (lower.here E Return)))))
 
@@ -1090,15 +1360,41 @@
   VM #runtime.helper.double _ N -> (resolve VM (primitives.arg VM 0) N)
   VM Id _ I -> (memory VM (wrap- Id #runtime.helper.raw-memory) (primitives.arg VM 0) I))
 
+\\ Word immediates are fixnums. Keep a single bit per register until the next join.
+\\ Every word definition
+\\ has role w in its first operand. Read the old facts before replacing D.
+(define fits? {(handle build) --> usize --> boolean}
+  E X -> (or (>= X #words) (> (bit-and (build.word-fixnums E) (wbit X)) 0)))
+
+(define narrow? {(handle build) --> usize --> usize --> usize --> boolean}
+  E Op A B ->
+    (cases (= Op #op.word-move) (fits? E A)
+           (= Op #op.word-and) (or (and (>= B #words) (< (immediate E B) (shl (usize.of 1) 61)))
+                                    (and (fits? E A) (fits? E B)))
+           (or (= Op #op.word-or) (= Op #op.word-xor)) (and (fits? E A) (fits? E B))
+           (= Op #op.word-shr) (and (>= B #words) (>= (bit-and (immediate E B) 63) 3))
+           (= Op #op.word-sar) (or (fits? E A) (and (>= B #words) (>= (bit-and (immediate E B) 63) 2)))
+           true (or (= Op #op.word-number) (and (>= Op #op.word-load8) (<= Op #op.word-load-s32))
+                    (and (>= Op #op.fix-add) (<= Op #op.fix-mul)))))
+
+(define record-word {(handle build) --> usize --> usize --> usize --> usize --> i32}
+  E Op D A B ->
+    (let Bit (wbit D)
+         Bits (build.word-fixnums E)
+      (build.word-fixnums-> E (if (narrow? E Op A B) (bit-or Bits Bit)
+                                  (bit-and Bits (bit-xor Bit 65535))))))
+
 (define emit {(handle build) --> usize --> usize --> boolean}
   E P Op ->
     (let D (vm.load P 1)
          A (if (>= (image.format Op) 50) (vm.load P 2) 0)
          B (if (>= (image.format Op) 51) (vm.load P 3) 0)
+         _ (when (and (>= Op #op.float-number) (> (wroles-def (wrap+ P 8) (roles Op)) 0))
+             (record-word E Op D A B))
       (cases (or (= Op #op.vec-load) (= Op #op.vec-store)) (do (buffer E P Op D A B) true)
              (op? Op) (do (lanes.emit E Op D A B) true)
              (= Op #op.loop)
-               (do (lower.forget E) (vm.store (decode.label E D) 1 (emit.align E 32))
+               (do (build.word-fixnums-> E 0) (lower.forget E) (vm.store (decode.label E D) 1 (emit.align E 32))
                    (interrupt.poll E) (lower.reload E) true)
              (and (>= Op #op.float-call1) (<= Op #op.float-call3)) (do (call E P Op) true)
              (= Op #op.again) (decode.fix E (emit.branch E) D)
@@ -1122,8 +1418,9 @@
                                  (result E D #r.r0))
       #op.fix-from-float -> (convert E D A)
       #op.word-number -> (number E D A false)
-      #op.word-box -> (do (word E #r.r0 A)
-                          (range E #runtime.helper.too-big)
+      #op.word-box -> (do (if (fits? E A)
+                              (emit.shift-left E #r.r1 (source E #r.r0 A) 2)
+                              (do (word E #r.r0 A) (range E #runtime.helper.too-big)))
                           (lower.store E D #r.r1))
       #op.word-move -> (let R (if (< D (build.integers E)) (gpr D) #r.r0)
                          (do (word E R A) (if (= R #r.r0) (result E D R) 1)))
@@ -1242,10 +1539,25 @@
           (finish E P Fraction Outside Invalid Wrong Wide))))
 
 \\ A tagged index shifted down by two leaves room to add the width.
+\\ A cached read limit for width W is length - W + 1 when positive.
+\\ Zero can also mean an invalid buffer. Use the usual checks there.
 (define tagged {(handle build) --> usize --> usize --> boolean --> boolean}
   E P Id Write ->
-    (let I (if (= Id #prim.bytes-length) (build.ranges E) (find E (vm.load P 4) 0))
-      (if (< I (build.ranges E)) (tagged-cached E P Id Write I) (tagged-checked E P Id Write))))
+    (let I (find E (vm.load P 4) 0)
+      (cases (= I (build.ranges E)) (tagged-checked E P Id Write)
+             (not (= Id #prim.bytes-length)) (tagged-cached E P Id Write I)
+             true
+               (let Units (bit-and (vm.load (build.modes-address E) I) #limit.mask)
+                 (if (<= Units #limit.offset) (tagged-checked E P Id Write)
+                     (let R (saved E (wrap* I 3) #r.r2)
+                          Slow (emit.eq-imm E R 0)
+                          _ (emit.offset E #r.r2 R (wrap- (wrap- Units #limit.offset) 1))
+                          Done (emit.branch E)
+                          _ (lower.here E Slow)
+                          Ok (tagged-base E (vm.load P 4) false)
+                       (do (lower.here E Done)
+                           (emit.shift-left E #r.r0 #r.r2 2)
+                           (and Ok (finish E P 0 0 0 0 0)))))))))
 
 (define tagged-cached {(handle build) --> usize --> usize --> boolean --> usize --> boolean}
   E P Id Write I ->

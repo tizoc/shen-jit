@@ -710,6 +710,21 @@
   (return-word Result))
 (native-test.check "and, or, xor, shifts" 3843 (freeze (native-test.word-bits 60 15)))
 
+\\ The second count is the new D, even if D used to hold the first count.
+(define-native native-test.shift-count (A)
+  (word X A) (word D 33)
+  (word D (shift-left X 33))
+  (return-word (shift-right D D)))
+(native-test.check "count overwritten by left shift" 8589934592
+  (freeze (native-test.shift-count 1)))
+
+(define-native native-test.reverse-count (A)
+  (word X A) (word D 3)
+  (word D (shift-right X 3))
+  (return-word (shift-left D D)))
+(native-test.check "count overwritten by right shift" 8
+  (freeze (native-test.reverse-count 16)))
+
 (define-native native-test.word-not (A)
   (word X A)
   (return-word (bit-not X)))

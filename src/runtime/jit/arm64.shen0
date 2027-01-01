@@ -1,5 +1,5 @@
 (namespace encoder
-  (export align op patch redirect)
+  (export align mask? op patch redirect)
   (import (decode build) (emit machine) (machine cursor) scalar))
 
 \\ AAPCS64. The guest owns x0..15, x19..28 and v0..29. Reserve
@@ -41,12 +41,14 @@
 (define imm {(handle cursor) --> usize --> usize --> usize}
   H R X ->
     (if (< X 65536) (two H (hex "D2800000") R X)
-        (let At (cursor.next H)
-          (if (> (wrap+ At 16) (cursor.top H)) (machine.fail H)
-              (let End (if (= (shr X 48) 65535)
-                           (parts At X 65535 0 (wrap+ R (hex "92800000")))
-                           (parts At X 0 0 (wrap+ R (hex "D2800000"))))
-                (do (cursor.next-> H End) (usize.of 1)))))))
+        (let Enc (logical-imm X)
+          (if (> Enc 0) (two H (wrap+ (hex "B2000000") (bit-and Enc (hex "7FFC00"))) R 31)
+              (let At (cursor.next H)
+                (if (> (wrap+ At 16) (cursor.top H)) (machine.fail H)
+                    (let End (if (= (shr X 48) 65535)
+                                 (parts At X 65535 0 (wrap+ R (hex "92800000")))
+                                 (parts At X 0 0 (wrap+ R (hex "D2800000"))))
+                      (do (cursor.next-> H End) (usize.of 1)))))))))
 
 \\ ADD or SUB, optional S bit. Signed immediates outside the two
 \\ 12-bit ranges become a register operand.
@@ -288,35 +290,64 @@
       #machine.v-andnot -> (three H (hex "4E601C00") A B D)
       _ -> (machine.fail H)))
 
-\\ A contiguous mask uses the 64-bit logical-immediate encoding, and
-\\ so does one with the sign bit above it, which is one bit longer and
-\\ rotated right by one.
-\\ Fall back to a materialized mask for noncontiguous patterns.
+\\ General 64-bit ARM64 logical bitmask immediate encoding (N:immr:imms in bits 22..10,
+\\ with bit 0 set when valid, or 0 if X is not representable).
 (define ones {usize --> usize --> usize}
   0 N -> N
   X N -> (ones (shr X 1) (wrap+ N 1)))
 
+(define trailing-zeros {usize --> usize --> usize}
+  X N -> (if (> (bit-and X 1) 0) N (trailing-zeros (shr X 1) (wrap+ N 1))))
+
+(define repeat-size {usize --> usize --> usize}
+  X 2 -> 2
+  X Size ->
+    (let Half (shr Size 1)
+         Mask (wrap- (usize.bits-word.t (word.shl (word.bits-usize (usize.of 1)) (i32.truncate-usize Half))) 1)
+         Lo (bit-and X Mask)
+         Hi (bit-and (usize.bits-word.t (word.shr (word.bits-usize X) (i32.truncate-usize Half))) Mask)
+      (if (= Lo Hi) (repeat-size Lo Half) Size)))
+
+(define encode-logical {usize --> usize --> usize --> usize}
+  Size Ones Rot ->
+    (let N (if (= Size 64) (usize.of (hex "400000")) 0)
+         Immr (shl (bit-and Rot (wrap- Size 1)) 16)
+         Imms (shl (bit-or (bit-and (wrap- (usize.of 0) (shl Size 1)) 63) (wrap- Ones 1)) 10)
+      (bit-or N Immr Imms 1)))
+
+(define logical-imm {usize --> usize}
+  0 -> 0
+  X -> (if (= (wrap+ X 1) 0) 0
+           (let Size (repeat-size X 64)
+                Mask (if (= Size 64) (wrap- (usize.of 0) 1)
+                         (wrap- (usize.bits-word.t (word.shl (word.bits-usize (usize.of 1)) (i32.truncate-usize Size))) 1))
+                Elem (bit-and X Mask)
+             (if (= (bit-and Elem 1) 0)
+                 (let TZ (trailing-zeros Elem 0)
+                      Norm (usize.bits-word.t (word.shr (word.bits-usize Elem) (i32.truncate-usize TZ)))
+                   (if (= (bit-and Norm (wrap+ Norm 1)) 0)
+                       (encode-logical Size (ones Norm 0) (wrap- Size TZ))
+                       0))
+                 (let Inv (bit-xor Elem Mask)
+                      TZ (trailing-zeros Inv 0)
+                      Norm (usize.bits-word.t (word.shr (word.bits-usize Inv) (i32.truncate-usize TZ)))
+                   (if (= (bit-and Norm (wrap+ Norm 1)) 0)
+                       (let Zeros (ones Norm 0)
+                         (encode-logical Size (wrap- Size Zeros) (wrap- Size (wrap+ TZ Zeros))))
+                       0))))))
+
+(define mask? {usize --> boolean}
+  X -> (> (logical-imm X) 0))
+
 (define mask {(handle cursor) --> usize --> usize --> usize --> usize}
   H R S X ->
     (let Test (= R 31)
-         Base (if Test (usize.of (hex "F2400000")) (hex "92400000"))
-         Half (if Test (usize.of (hex "F2000000")) (hex "92000000"))
-      (cases (= X 7) (two H (wrap+ Base 2048) R S)
-             (= X 3) (two H (wrap+ Base 1024) R S)
-             (= X 1) (two H Base R S)
-             (= X 127) (two H (wrap+ Base 6144) R S)
-             (= X 255) (two H (wrap+ Base 7168) R S)
-             (and (> X 0) (> (wrap+ X 1) 0) (= (bit-and X (wrap+ X 1)) 0))
-               (two H (wrap+ Base (shl (ones (shr X 1) 0) 10)) R S)
-             (and (= (shr X 63) 1) (> (wrap+ X 1) 0)
-                  (= (shr (bit-and X (wrap+ X 1)) 63) 1) (= (shl (bit-and X (wrap+ X 1)) 1) 0))
-               (two H (wrap+ Base 65536 (shl (ones (shr (shl X 1) 1) 0) 10)) R S)
-             \\ Half of each 2, 4 or 8 bits, as counting bits needs.
-             (= X (usize.of-halves 1431655765 1431655765)) (two H (wrap+ Half (hex "F000")) R S)
-             (= X (usize.of-halves 858993459 858993459)) (two H (wrap+ Half (hex "E400")) R S)
-             (= X (usize.of-halves 252645135 252645135)) (two H (wrap+ Half (hex "CC00")) R S)
-             true (do (imm H 16 X)
-                      (three H (if Test (hex "EA000000") (hex "8A000000")) R S 16)))))
+         Enc (logical-imm X)
+      (if (> Enc 0)
+          (two H (wrap+ (if Test (usize.of (hex "F2000000")) (hex "92000000"))
+                        (bit-and Enc (hex "7FFC00"))) R S)
+          (do (imm H 16 X)
+              (three H (if Test (hex "EA000000") (hex "8A000000")) R S 16)))))
 
 (define cmp {(handle cursor) --> usize --> usize --> usize}
   H R S -> (three H (hex "EB000000") 31 R S))

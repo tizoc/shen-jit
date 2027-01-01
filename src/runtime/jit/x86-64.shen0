@@ -1,10 +1,13 @@
 (namespace encoder
-  (export align op patch redirect)
+  (export align mask? op patch redirect)
   (import (decode build) (emit machine) (machine cursor) scalar))
 
 \\ SysV. Keep rdx, r9 and xmm4 private. The outgoing bridge loads
 \\ those three argument registers only after preparing the others.
 (enum xg ax cx dx bx sp bp si di r8 r9)
+
+(define mask? {usize --> boolean}
+  _ -> false)
 
 (define low {usize --> usize}
   R -> (bit-and R 7))

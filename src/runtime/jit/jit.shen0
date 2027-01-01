@@ -309,7 +309,8 @@
         (vm.store (build.base E) Field I) (vm.store (build.base E) Field 0)))
 
 (define join {(handle build) --> usize --> boolean}
-  E L -> (do (if (= (vm.load L 3) (vm.load L 7))
+  E L -> (do (build.word-fixnums-> E 0)
+             (if (= (vm.load L 3) (vm.load L 7))
                  (do (merge E #build.cache (vm.load L 4))
                      (merge E #build.kept0 (vm.load L 5))
                      (merge E #build.kept1 (vm.load L 6)))
@@ -326,10 +327,10 @@
                        Identity (and (> Test 0) (= (vm.load P 2) #prim.eq))
                        After (if (= Test 0) (arithmetic.next E P) (decode.next Test))
                        Read (if (and (> Test 0) (pair-read E P After)) After 0)
-                       Next (if (= Read 0) After (decode.next Read))
+                       Next0 (if (= Read 0) After (decode.next Read))
                        _ (sites.expire E P)
                        _ (sites.enter E P)
-                       _ (build.following-> E Next)
+                       _ (build.following-> E Next0)
                        \\ A deferred return still reads its operand. Include it in
                        \\ the liveness check before skipping it in the hot body.
                        _ (lower.flush E P Test Read)
@@ -337,7 +338,10 @@
                        Exit (and Identity (arithmetic.exit? E Test))
                        Known (if (and (> Read 0) (not (= (vm.load Read 1) (vm.load P 4))))
                                  (vm.load P 4) 0)
-                    (and (cases Identity (arithmetic.same E P Test)
+                       Shift (scalar.shift-pair E P After)
+                       Next (if Shift (decode.next After) Next0)
+                    (and (cases Shift true
+                                Identity (arithmetic.same E P Test)
                                 (> Test 0) (match E P Test Read)
                                 (second? Pair P)
                                   (do (emit.load E #r.r0 (lower.source E #r.r0 Pair)

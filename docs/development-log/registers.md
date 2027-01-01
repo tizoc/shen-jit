@@ -2,6 +2,135 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Simpler word code and shift counts (2026-12-31, M3 Max and Ryzen VM)
+
+A shift pair could use a stale constant. With D initially 3, shifting 16
+right by 3 into D makes D equal to 2. Shifting D left by D must give 8.
+The JIT used the old count of 3, combined the instructions into a mask
+and returned 16. The opposite order failed too, on x86-64 for counts
+from 33. The two examples are in `tests/native.shen`.
+`tests/word_aliases.py` compares 107 native functions on eight inputs
+each with Python arithmetic modulo 2^64, including the exact error
+when boxing an out-of-range word. It covers overwritten counts,
+live intermediates, multiply and accumulate, copies, a join and a
+loop under register pressure. Before the fix, 117 checks failed on ARM64
+and 59 on x86-64. Refusing either fold when the count came from the
+first destination fixed all of them.
+
+### What pays for itself
+
+Starting with that correction, turn off one optimization at a time.
+Five rounds, shuffled order reversed on alternate rounds. The largest
+costs of removing an optimization on the typed word loops were these.
+
+- Without coloring, the three forms took 30–31% longer on short keys
+  and 32–39% longer on long ones on the Ryzen VM. Keep coloring.
+  Giving a copy partner priority over the first available register
+  made little difference in a separate comparison. Drop that preference.
+- Without ARM64 constant hoisting the long loops took 10–15% longer.
+  Keep it, counting constants in the existing register walk.
+- Without lowerer bounds the single-loop form took 9–11% longer on
+  Ryzen. Keep the bounds and the lowerer's reuse and branch layout.
+- Materializing constants immediately instead of deferring them cost
+  at most 3% on the typed loops on ARM64 and 6% on Ryzen. Removing the
+  ARM64 multiply-add folds moved the helper loop by +3% on short keys
+  and −4% on long ones. Drop both, the register constant table and the
+  search for dead temporaries.
+- A smaller candidate also dropped JIT fixnum facts and cached
+  lengths. It took 24% longer than the corrected build on short
+  keys in the helper loop on ARM64 and 12% longer on Ryzen.
+  Keep one bit per register for values known to fit a fixnum, cleared
+  at joins, and reuse positive cached byte bounds for lengths. Drop
+  the special length/unbox pair and its separate loop-slot scan.
+
+Only ARM64 still combines opposite logical shifts. Both counts must
+be the same literal and the second instruction must overwrite the
+first result. This needs no register-value or liveness prediction.
+In all, the JIT lost 339 lines net, 259 in `scalar.shen0`.
+
+## Word register allocation, range facts and ARM64 code generation (2026-12-31, M3 Max and Ryzen VM)
+
+Typed code that already lowered into unboxed word registers still trailed
+`define-native` on loops that mix 64-bit word arithmetic, byte loads and
+fixnum bounds. Inspecting the generated code on both architectures found
+five general causes:
+
+- Short-lived unboxed `let` bindings kept distinct virtual word registers
+  until 12 of the 16 were taken, and constant arguments to inlined loops
+  entered through a boxed slot and dynamic `word-number` tag check.
+- `word.to-fixnum` and `word-box` repeated signed 62-bit range checks on
+  values already bounded by masks, logical shifts, narrow loads or
+  `bytes-length`; `bytes-length` followed by `word-number` tagged, stored,
+  reloaded and untagged the length even when the slot was dead and the
+  cached buffer bound already held it.
+- Non-negative lengths and subtractions of a positive constant (`E = N - K`)
+  did not record a floor or headroom in the lowerer, leaving `fx- N K`,
+  `fx+ E K` and `fx+ P K` under `P < E` with overflow checks.
+- The JIT assigned physical word registers purely by static use count with
+  no live-range sharing, spilling live loop variables on x86-64 (4 GPRs)
+  and inflating register usage on ARM64.
+- ARM64 only encoded contiguous masks and three popcount constants as
+  logical immediates, reconstructed repeated 64-bit multipliers inside
+  loops on every iteration, and emitted separate `mul` + `add`/`sub` and
+  `lsl`/`lsr` mask pairs.
+
+Implemented in `src/lowerer/` and `src/runtime/jit/`:
+
+1. **Lowerer reuse and constant loop parameters**: reuse a dead unboxed
+   binding's register once four word registers are live (`nest-let?`), and
+   place constant numeric arguments to inlined loops directly into their
+   target registers without a temporary boxed slot.
+2. **JIT straight-line word tracking and `bytes-length` fusion**: track
+   known fixnums and lazy 64-bit constants across the 16 word registers in
+   straight-line blocks, folding constant word ops, eliding redundant
+   zero-offset `fix+`/`fix-` and `word-box` range checks, simplifying
+   unsigned comparisons against zero (`cbz`/`cbnz`), improving loop-slot
+   liveness across `again`, and fusing `bytes-length` + dead-slot
+   `word-number` using cached byte bounds when non-zero.
+3. **Lowerer non-negative floor and headroom bounds**: record `floor = 0`
+   for `bytes-length` and unsigned narrow loads (`u8`/`u16`/`u32`), and
+   `headroom` from `X - K` (`K > 0`) and `P < E`/`P <= E` guards, omitting
+   provably safe overflow checks while keeping checks where overflow
+   remains possible.
+4. **16-register word liveness, move coalescing and priority coloring**
+   (`scalar.shen0`): build the 16-bit interference graph across loops,
+   coalesce non-interfering `word-move` pairs within the physical budget,
+   and re-rank color classes by combined loop-weighted use.
+5. **ARM64 repeating logical immediates, loop constant hoisting and word
+   peepholes**: generalize `logical-imm` for all valid ARM64 repeating
+   bitmask immediates (for `and`, `tst` and `imm`), hoist loop-used wide
+   constants into unused ARM64 GPRs (reloaded in `scalar.refresh` after
+   calls), and fuse dead-temp `word*` + `word+`/`word-` into `madd`/`msub`
+   and matching `shl K; shr K` / `shr K; shl K` pairs into single masks.
+
+Rejected:
+
+- **ARM64 shifted-register `add`/`sub`/`and`/`or`/`xor` fusion**: fusing
+  `lsr #7` + `eor` in `ops.rotate` (`tests/bench/operations/typed.shen`)
+  regressed `rotate a word` from 0.50 to 0.75 ns (+48%) on M3 Max because
+  the 2-cycle shifted ALU operation serialized after `ror` instead of
+  running the shift in parallel. Dropping it restored `rotate a word` to
+  0.51 ns while keeping `madd`/`msub` and shift-pair mask gains.
+- **x86-64 memory-operand folding**: after 16-register word coloring cut
+  loop spills sharply on x86-64 (shrinking typed word loops by ~30–33% in
+  code size), the remaining stack operands did not justify adding
+  x86-specific memory-operand encodings.
+
+Measured across 11 alternating rounds (negative means less time):
+
+| Work | M3 Max | Ryzen VM |
+| --- | ---: | ---: |
+| `net/marks` scan (`marks.shen`) | −3.2% | −0.9% |
+| `tcp-window` transfer (`tcp.shen`) | −6.1% | +0.9% |
+| Typed `matmul` (`numeric-typed`) | −6.2% | — |
+| Typed `trace` (`trace-typed`) | −2.4% | — |
+| Typed word-loop kernels (short / long) | −26.9% / −32.5% | −32.9% / −33.2% |
+| Module load (`json`, `markdown`, `regex`, `tcp`) | +3.0% to +5.9% | +0.8% to +3.2% |
+
+All `bench-operations` rows in `typed`, `values` and `primitives` stayed
+within 0.97–1.06×, and `independent.py` (kernel tests, extension tests,
+contract examples and THORN) remained within 1.00–1.03×.
+
 ## JSON escapes and the input view (2026-12-31, M3 Max and Ryzen VM)
 
 The earlier experiment removing the string's input view made an array

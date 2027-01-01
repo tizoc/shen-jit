@@ -877,6 +877,37 @@
    (word.hex (word-ops.fnv (shen-jit.string->bytes "hello") 0 5 (word-ops.basis)))
    (word-ops.hex-of-steps (typed.seed) 10)
    (typed.error (freeze (word.hex 5))) (typed.error (freeze (word.hex (shen-jit.bytes 4))))])
+(typed.check "repeating logical immediates, folded shifts, and live shift-pair intermediates"
+  [true "0000000000000000"]
+  [(let W (word.+ (word.shl (word.of 2147483647) 33) (word.of 305419896))
+        Hi (word.shl (word.of 72340172838076673) 7)
+        Ref (word.bit-xor
+              (word.bit-xor (word.bit-xor (word.bit-and W Hi) (word.bit-and W (word.of 71777214294589695)))
+                            (word.bit-xor (word.bit-and W (word.of 281470681808895)) (word.bit-and W (word.of 72340172838076673))))
+              (word.bit-xor (word.shl (word.shr W 32) 32) (word.shr (word.shl W 4) 4)))
+     (= (word-ops.repeating-masks W) Ref))
+   (let W (word.+ (word.shl (word.of 16777215) 40) (word.of 1234567890))
+     (word.hex (word.bit-xor (word-ops.shift-pair-live W)
+                             (word.bit-xor (word.shl W 4) (word.shr (word.shl W 4) 4)))))])
+(typed.check "multiply and accumulate with hoisted multipliers and a live product"
+  [true true]
+  [(= (word-ops.madd-loop 6 (word.of 42))
+      (let X (word.of 42)
+           K0 (word.of 943136842107784963) K1 (word.of 1397832177920796775)
+           K2 (word.of 1286495999441758381) K3 (word.of 1335312979522083879)
+           KC (word.of 122609574523144009)
+           Step (/. H V (word.* (word.+ (word.- (word.+ (word.+ H (word.* V K0)) (word.* (word.shr V 16) K1))
+                                                (word.* (word.shr V 32) K2))
+                                        (word.* (word.shr V 48) K3)) KC))
+           H0 (Step (word.of 123456789) X)
+           H1 (Step H0 (word.+ X (word.of 7)))
+           H2 (Step H1 (word.+ X (word.of 14)))
+           H3 (Step H2 (word.+ X (word.of 21)))
+           H4 (Step H3 (word.+ X (word.of 28)))
+        (Step H4 (word.+ X (word.of 35)))))
+   (= (word-ops.madd-live (word.of 1000003) (word.of 999983) (word.of 777))
+      (let P (word.* (word.of 1000003) (word.of 999983))
+        (word.bit-xor P (word.+ (word.of 777) P))))])
 (typed.check "cached byte lengths, non-negative floor, headroom bounds, and preserved errors"
   [false 0 5 1 1 "bytes: 7 is not a byte buffer" "integer overflow"]
   [(typed.has? fix- word-ops.scan-blocks)
@@ -886,6 +917,10 @@
    (word-ops.scan-blocks (shen-jit.bytes 24))
    (typed.error (freeze (shen-jit.apply (shen-jit.function word-ops.scan-blocks) [7])))
    (typed.error (freeze (word-ops.headroom-overflow 2305843009213693951)))])
+(typed.check "word-to-fixnum range check preserved when high bits can disagree"
+  [2305843009213693951 "integer overflow"]
+  [(word-ops.to-fixnum-shr3 (word.of -1))
+   (typed.error (freeze (word-ops.to-fixnum-shr2 (word.shl (word.of 1) 63))))])
 (typed.check "a constant flag of an inlined loop, tested once" [10 2 false]
   [(loop-flags 5) (typed.count loop loop-flags) (typed.has? jump-if-false loop-flags)])
 (typed.check "a flag the loop changes" [4 3] [(loop-toggles 5) (loop-toggled 4 false 1)])

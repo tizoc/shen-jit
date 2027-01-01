@@ -4,7 +4,7 @@
   (use shen-jit)
   (use words)
   (externals [buffer.storage words.t])
-  (import word t => word of to-fixnum + * bit-and => and-bits bit-xor => xor shl shr rotl rotr u< get set hex)
+  (import word t => word of to-fixnum + - => sub * bit-and => and-bits bit-xor => xor shl shr rotl rotr u< get set hex)
 
   \\ xorshift64*, as next_word in tests/bench/trace.c.
   (define next {word --> word}
@@ -108,6 +108,47 @@
   (define hex-of-steps {word --> fixnum --> string}
     S N -> (hex (steps S N)))
 
+  \\ Repeating logical immediates and shift-pair masks.
+  (define repeating-masks {word --> word}
+    W -> (let Hi (shl (of 72340172838076673) 7)
+              A (and-bits W Hi)
+              B (and-bits W (of 71777214294589695))
+              C (and-bits W (of 281470681808895))
+              D (and-bits W (of 72340172838076673))
+              E (shl (shr W 32) 32)
+              F (shr (shl W 4) 4)
+           (xor (xor (xor A B) (xor C D)) (xor E F))))
+
+  \\ Shift-pair with a still-live intermediate must keep the intermediate intact.
+  (define shift-pair-live {word --> word}
+    W -> (let S (shl W 4)
+              M (shr S 4)
+           (xor S M)))
+
+  \\ Five wide loop-invariant multipliers exercise hoisting and register coloring.
+  (define madd-loop-h {fixnum --> word --> word --> word}
+    0 H _ -> H
+    N H X -> (let K0 (of 943136842107784963)
+                  K1 (of 1397832177920796775)
+                  K2 (of 1286495999441758381)
+                  K3 (of 1335312979522083879)
+                  KC (of 122609574523144009)
+                  A (+ H (* X K0))
+                  B (+ A (* (shr X 16) K1))
+                  C (sub B (* (shr X 32) K2))
+                  D (+ C (* (shr X 48) K3))
+                  Next (* D KC)
+               (madd-loop-h (fx- N 1) Next (+ X (of 7)))))
+
+  (define madd-loop {fixnum --> word --> word}
+    N X -> (madd-loop-h N (of 123456789) X))
+
+  \\ The product stays live after its use in the sum.
+  (define madd-live {word --> word --> word --> word}
+    A B C -> (let P (* A B)
+                  S (+ C P)
+               (xor P S)))
+
   \\ Cached byte lengths, non-negative floor, and headroom bounds.
   (define scan-blocks-h {buffer.storage --> fixnum --> fixnum --> word --> word}
     B E P H -> (if (fx< P E)
@@ -122,4 +163,11 @@
 
   \\ Adding more than the proven headroom must still check overflow.
   (define headroom-overflow {fixnum --> fixnum}
-    N -> (let E (fx- N 8) (fx+ E 9))))
+    N -> (let E (fx- N 8) (fx+ E 9)))
+
+  \\ Word-to-fixnum range checks: kept when bit 61..63 may disagree.
+  (define to-fixnum-shr2 {word --> fixnum}
+    W -> (to-fixnum (shr W 2)))
+
+  (define to-fixnum-shr3 {word --> fixnum}
+    W -> (to-fixnum (shr W 3))))

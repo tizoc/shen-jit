@@ -12,13 +12,15 @@
   code end labels fixes next scratch-end body cache dirty reserved caller handlers masks
   tail floats vectors integers homes kept0 kept1 following resident result
   ranges (slots 26) (modes 34) (sites 42)
-  catch chain marks site-error arity-miss lives stopped raw looping spill resume words)
+  catch chain marks site-error arity-miss lives stopped raw looping spill resume
+  hoists word-fixnums words)
 
 (constant edges 64)
 (constant facts 64)
+(constant hconsts 16)
 
 (define words {(handle build) --> usize}
-  E -> (heap.after (build.base E) (wrap+ #build.words #edges #facts)))
+  E -> (heap.after (build.base E) (wrap+ #build.words #edges #facts #hconsts)))
 
 (define field {(handle build) --> usize --> usize}
   E Field -> (vm.load (build.code E) Field))
@@ -117,7 +119,7 @@
   VM Code ->
     (let Bytes (value.ptr (code.bytecode Code))
          N (value.size (vm.load Bytes 0))
-      (and (> N 0) (storage.ensure VM #space.compiler (wrap+ #build.words #edges #facts N))
+      (and (> N 0) (storage.ensure VM #space.compiler (wrap+ #build.words #edges #facts #hconsts N))
            (let Base (storage.base VM #space.compiler)
                 Start (words (build.make Base))
                 Stop (unpack (wrap+ Bytes 8) N Start)
@@ -152,6 +154,8 @@
                         (build.vectors-> E 0)
                         (build.integers-> E 0)
                         (build.homes-> E 0)
+                        (build.hoists-> E 0)
+                        (build.word-fixnums-> E 0)
                         (lower.forget E)
                         (build.marks-> E End)
                         (storage.fill End 0 (shl Labels 3) 0)

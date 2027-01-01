@@ -188,7 +188,7 @@
 (define result {(handle build) --> usize --> usize --> usize}
   E P Id ->
     (cases (= Id #prim.cons) #fact-pair
-           (= Id #prim.symbol-kind) #fact-fixnum
+           (or (= Id #prim.symbol-kind) (= Id #prim.bytes-length)) #fact-fixnum
            (= Id #prim.absvector3) (wrap+ #fact-private 3)
            (= Id #prim.set-address) (get E (vm.load P 4))
            (or (= Id #prim.absvector) (= Id #prim.filled-vector))
