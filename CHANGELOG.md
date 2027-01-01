@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.25] - 2027-01-01
+
 ### Added
 
 - Shen/0's `(usize.bswap X)` reverses the eight bytes of a `usize`.
@@ -1388,7 +1390,8 @@ Shen programs, the command line, libraries and the C API work as before.
 
 - Initial release
 
-[Unreleased]: https://github.com/tizoc/shen-jit/compare/v0.24...HEAD
+[Unreleased]: https://github.com/tizoc/shen-jit/compare/v0.25...HEAD
+[0.25]: https://github.com/tizoc/shen-jit/compare/v0.24...v0.25
 [0.24]: https://github.com/tizoc/shen-jit/compare/v0.23...v0.24
 [0.23]: https://github.com/tizoc/shen-jit/compare/v0.22...v0.23
 [0.22]: https://github.com/tizoc/shen-jit/compare/v0.21...v0.22
