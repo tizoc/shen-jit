@@ -459,6 +459,18 @@
          (shen-jit.host.index-defuns [])
          (shen-jit.check.assert (and (not (stage0.sealed? g)) (empty? (stage0.inline-body g)))
                                 "unit" "fresh index" g)
+         \\ Two more leaves fit the 48-leaf limit, three do not.
+         (let A [cons x x] B [cons A A] C [cons B B] D [cons C C]
+           (shen-jit.check.assert (and (stage0.lower.small? [hd D])
+                                       (not (stage0.lower.small? [cons x D])))
+                                  "unit" "inline size limit" D))
+         \\ A call named var still has arguments. Data in a constant is opaque.
+         (let Names (stage0.lower.binders
+                       [let x [lambda y [var y]]
+                         [trap [const [lambda hidden x]] e [call var [[lambda z [var x]]]]]])
+           (shen-jit.check.assert (and (element? x Names) (element? y Names) (element? e Names)
+                                       (element? z Names) (not (element? hidden Names)))
+                                  "unit" "bound names" Names))
          (shen-jit.check.assert (= [[] [[y] [lambda z y]] [] [[y] [cons y 2]]]
                                      [(stage0.lower.inline-form g [y] [g y] true)
                                       (stage0.lower.inline-form g [y] [lambda z y] true)

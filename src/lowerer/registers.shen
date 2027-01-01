@@ -926,18 +926,7 @@
                        (true slot))
   Env [var X] -> (let Binding (assoc X Env)
                    (if (register-binding? Binding) (hd (tl Binding)) slot))
-  Env [prim shen-jit.word-op [[const Op] X Y]] -> (word-op-kind Env Op X Y)
-  _ [prim Op [_ _]] -> word where (not (= none (word-load Op)))
-  _ [prim Op _] -> word where (element? Op [shen-jit.field-word shen-jit.bytes-length])
-  _ [prim shen-jit.field-float _] -> float
-  Env [prim Op [X [const K]]] -> (if (= word (kind Env X)) word slot) where (shift? Op K)
-  Env [prim Op [X Y]] -> word where (word-shift? Env Op X Y)
-  Env [prim Op [X]] -> (if (= word (kind Env X)) word slot) where (not (= none (bit-count Op)))
-  _ [prim shen-jit.f64 _] -> float
-  Env [prim shen-jit.truncate [X]] -> (if (= float (kind Env X)) word slot)
-  _ [prim shen-jit.float _] -> float
-  _ [prim shen-jit.sqrt _] -> float
-  Env [prim Op [X Y]] -> (arithmetic-kind Env Op X Y)
+  Env [prim Op Args] -> (primitive-kind Env Op Args)
   _ [call F Args] -> (if (foreign-float? F Args) float slot)
   Env [let "inlining" _ Body] -> (kind Env Body)
   _ [let "loop" [const Info] _] -> (loop-result Info)
@@ -949,6 +938,21 @@
   Env [if _ X Y] -> (kind Env X) where (raises? Y)
   Env [if _ X Y] -> (common-kind Env X Y)
   _ _ -> slot)
+
+(define primitive-kind
+  Env shen-jit.word-op [[const Op] X Y] -> (word-op-kind Env Op X Y)
+  _ Op [_ _] -> word where (not (= none (word-load Op)))
+  _ Op _ -> word where (element? Op [shen-jit.field-word shen-jit.bytes-length])
+  _ shen-jit.field-float _ -> float
+  Env Op [X [const K]] -> (if (= word (kind Env X)) word slot) where (shift? Op K)
+  Env Op [X Y] -> word where (word-shift? Env Op X Y)
+  Env Op [X] -> (if (= word (kind Env X)) word slot) where (not (= none (bit-count Op)))
+  _ shen-jit.f64 _ -> float
+  Env shen-jit.truncate [X] -> (if (= float (kind Env X)) word slot)
+  _ shen-jit.float _ -> float
+  _ shen-jit.sqrt _ -> float
+  Env Op [X Y] -> (arithmetic-kind Env Op X Y)
+  _ _ _ -> slot)
 
 (define common-kind
   Env X Y -> (let K (kind Env X)

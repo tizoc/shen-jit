@@ -129,7 +129,7 @@
 
 (define shen-jit.lower.occurs?
   X X -> true
-  X [Y | Ys] -> (or (shen-jit.lower.occurs? X Y) (shen-jit.lower.occurs? X Ys))
+  X [Y | Ys] -> (if (shen-jit.lower.occurs? X Y) true (shen-jit.lower.occurs? X Ys))
   _ _ -> false)
 
 \\ X with each hd or tl that the chain bound replaced by its variable. Ls are

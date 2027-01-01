@@ -2,6 +2,71 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Module load time after word register allocation (2026-12-31, M3 Max and Ryzen VM)
+
+Building the lowerer and the JIT separately against their earlier
+counterparts put most of the extra TCP load time in the lowerer. On
+ARM64 the JIT also cost time on smaller modules. Turning off register
+coloring did little for loading and would lose the gains in word loops.
+
+Sampling TCP loading on the Mac found list membership, association
+searches and register kind inference high in the profile. Changing
+the kernel's general list searches did not help. The biggest saving
+came from how the lowerer builds the list of bound names. It made
+a list for each child and took unions of those lists, including
+when checking which parameters a loop keeps. Callers only test
+membership, so one accumulator suffices. On the Ryzen VM this alone
+took TCP loading from 330 to 314 ms in six rounds with the faster
+let guard, against 324 ms before the word changes.
+
+The lowerer also handles atoms before matching compound forms, matches
+a primitive once before checking its operands, and tests whether a let
+can be nested before asking again what register its value needs. The
+occurrence checks follow the rest of the list in tail position. The
+small-body check stops past 48 leaves before checking whether the
+body can be inlined. On ARM64 the common tag masks, such as 7, encode
+by counting the low ones directly. The general encoder counted the
+61 zeros above them in the complement.
+
+Lowering the typed definitions again with the same modules loaded
+gave identical bytecode for all 1,455 definitions checked.
+
+Ten rounds, shuffling the builds and reversing the order on alternate
+rounds. Each load starts in a fresh process with sealing and optimization
+enabled. The table gives median paired changes in elapsed time. The
+first two columns compare with the simplified word JIT. The last two
+compare with the build before the word optimizations. Negative means
+less time.
+
+| Work | M3 vs simplified | Ryzen vs simplified | M3 vs earlier | Ryzen vs earlier |
+| --- | ---: | ---: | ---: | ---: |
+| Load TCP window | −9.9% | −8.1% | −6.7% | −5.5% |
+| Load JSON | −6.4% | −3.7% | −3.5% | −2.9% |
+| Load Markdown | −5.7% | −2.9% | −3.6% | −1.9% |
+| Load regex | −4.8% | −3.2% | −3.0% | −2.1% |
+| Load network marks | −8.4% | −3.9% | −2.6% | −1.8% |
+| Network marks scan | +0.1% | 0.0% | −2.5% | −1.2% |
+| TCP window, 200 runs | +0.6% | +0.7% | −1.5% | −1.4% |
+| Typed helper, short | +0.4% | 0.0% | −22.0% | −32.2% |
+| Typed helper, long | −0.4% | −0.1% | −38.0% | −35.8% |
+| Typed single loop, short | +0.6% | +0.1% | −22.0% | −33.1% |
+| Typed single loop, long | −1.0% | +0.2% | −37.7% | −40.9% |
+
+The network and word loops collected after warmup. TCP loading now
+reached nine collections instead of eight on both machines. With a
+512 MiB semispace and no collections, the four modules still took
+2.5–5.7% less time on the Mac and 1.4–4.1% less on Ryzen than before
+the word changes (six rounds).
+
+The small difference in TCP execution came with more collections.
+On the Mac the semispace after warmup and collection shrank from
+47,090 KB to 32,768 KB. In eight rounds of 500 runs with the normal
+heap, the timed work collected six times instead of four on both machines. It took 0.8%
+more time on the Mac and 0.2% more on Ryzen than with the simplified
+JIT, still 1.8% and 2.0% less than before the word changes. In 25
+runs with no collections, the change from the simplified JIT was
+under 0.1% on the Mac and −0.6% on Ryzen. Leave the heap policy alone.
+
 ## Simpler word code and shift counts (2026-12-31, M3 Max and Ryzen VM)
 
 A shift pair could use a stale constant. With D initially 3, shifting 16

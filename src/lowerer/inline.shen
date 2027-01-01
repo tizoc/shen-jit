@@ -12,14 +12,20 @@
   (externals [apply const prim trap var calling contained loop typed])
 
 (define inline-form
-  F Params Body Stage0 -> [Params Body] where (and (inlinable? F Body Stage0)
-                                                   (small? Body))
+  F Params Body Stage0 -> [Params Body] where (and (small? Body)
+                                                   (inlinable? F Body Stage0))
   _ _ _ _ -> [])
 
 \\ A body of primitives alone calls nothing, so it may be larger.
 (define small?
-  Body -> (let Size (size Body)
+  Body -> (let Size (bounded-size Body 0)
             (or (<= Size 15) (and (<= Size 48) (leaf? Body [])))))
+
+\\ After 48 leaves neither inlining rule applies.
+(define bounded-size
+  _ N -> N where (> N 48)
+  [X | Xs] N -> (bounded-size Xs (bounded-size X N))
+  _ N -> (+ N 1))
 
 (define inlinable?
   F [F | _] _ -> false

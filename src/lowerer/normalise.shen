@@ -93,6 +93,9 @@
 \\   [apply F] [apply F X] [trap X E Handler]
 
 (define norm
+  \\ Atoms need no form matching. Even values without literal syntax
+  \\ (vectors, closures, streams) can reach eval-kl as constants.
+  Scope X -> (if (element? X Scope) [var X] [const X]) where (not (cons? X))
   \\ A query as the kernel compiles prolog?: its vector of bindings goes back when the
   \\ query ends, for the next one to take. Not when the query makes a lambda other than
   \\ a goal passed to findall or call, or a freeze other than a continuation, which may
@@ -227,11 +230,7 @@
       where (not (element? simple-error Scope))
   \\ The kernel compares with (intern ";") and the like at each token it parses.
   Scope [intern S] -> [const (intern S)] where (and (string? S) (empty? (intersection [intern (intern S)] Scope)))
-  Scope [F | Args] -> (norm-named Scope F Args)
-  Scope X -> [var X] where (element? X Scope)
-  \\ Values with no literal syntax (absvectors, closures, streams) can reach
-  \\ eval-kl at runtime; like Shen/Scheme, treat them as constants.
-  _ X -> [const X])
+  Scope [F | Args] -> (norm-named Scope F Args))
 
 \\ A contiguous run emitted by shen.stpart. The binding vector is already a
 \\ variable, so it has no effects between reservations, and the offsets are

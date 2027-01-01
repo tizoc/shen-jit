@@ -317,24 +317,30 @@
 
 (define logical-imm {usize --> usize}
   0 -> 0
-  X -> (if (= (wrap+ X 1) 0) 0
-           (let Size (repeat-size X 64)
-                Mask (if (= Size 64) (wrap- (usize.of 0) 1)
-                         (wrap- (usize.bits-word.t (word.shl (word.bits-usize (usize.of 1)) (i32.truncate-usize Size))) 1))
-                Elem (bit-and X Mask)
-             (if (= (bit-and Elem 1) 0)
-                 (let TZ (trailing-zeros Elem 0)
-                      Norm (usize.bits-word.t (word.shr (word.bits-usize Elem) (i32.truncate-usize TZ)))
-                   (if (= (bit-and Norm (wrap+ Norm 1)) 0)
-                       (encode-logical Size (ones Norm 0) (wrap- Size TZ))
-                       0))
-                 (let Inv (bit-xor Elem Mask)
-                      TZ (trailing-zeros Inv 0)
-                      Norm (usize.bits-word.t (word.shr (word.bits-usize Inv) (i32.truncate-usize TZ)))
-                   (if (= (bit-and Norm (wrap+ Norm 1)) 0)
-                       (let Zeros (ones Norm 0)
-                         (encode-logical Size (wrap- Size Zeros) (wrap- Size (wrap+ TZ Zeros))))
-                       0))))))
+  \\ Tag tests use short runs of low bits. Count those directly instead
+  \\ of walking the much longer run of zeros in the complement.
+  X -> (cases (= (wrap+ X 1) 0) 0
+              (= (bit-and X (wrap+ X 1)) 0) (encode-logical 64 (ones X 0) 0)
+              true (logical-pattern X)))
+
+(define logical-pattern {usize --> usize}
+  X -> (let Size (repeat-size X 64)
+          Mask (if (= Size 64) (wrap- (usize.of 0) 1)
+                   (wrap- (usize.bits-word.t (word.shl (word.bits-usize (usize.of 1)) (i32.truncate-usize Size))) 1))
+          Elem (bit-and X Mask)
+       (if (= (bit-and Elem 1) 0)
+           (let TZ (trailing-zeros Elem 0)
+                Norm (usize.bits-word.t (word.shr (word.bits-usize Elem) (i32.truncate-usize TZ)))
+             (if (= (bit-and Norm (wrap+ Norm 1)) 0)
+                 (encode-logical Size (ones Norm 0) (wrap- Size TZ))
+                 0))
+           (let Inv (bit-xor Elem Mask)
+                TZ (trailing-zeros Inv 0)
+                Norm (usize.bits-word.t (word.shr (word.bits-usize Inv) (i32.truncate-usize TZ)))
+             (if (= (bit-and Norm (wrap+ Norm 1)) 0)
+                 (let Zeros (ones Norm 0)
+                   (encode-logical Size (wrap- Size Zeros) (wrap- Size (wrap+ TZ Zeros))))
+                 0)))))
 
 (define mask? {usize --> boolean}
   X -> (> (logical-imm X) 0))

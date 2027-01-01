@@ -39,7 +39,7 @@
   B Env [let "loop" [const Info] Body] D Top -> (loop-value B Env Info Body slot D Top)
   B Env [let X V Body] Target Top
   -> (expr B Env (nest-let X V Body) Target Top)
-      where (and (registers? B) (unboxed? B Env V) (nest-let? B Env X V Body))
+      where (and (registers? B) (nest-let? B Env X V Body) (unboxed? B Env V))
   B Env [let X V Body] Target Top -> (let Bound (let-bound B Env X V Top) (expr B (hd Bound) Body Target (tl Bound)))
   B Env [do X Y] Target Top
   -> (do (shen-jit.lower.effect B Env X Top)
@@ -205,13 +205,24 @@
   [X | Xs] -> (union-all (map (/. Y (vars-of Y)) [X | Xs]))
   _ -> [])
 
+\\ Callers only ask whether a name is bound. Keep duplicates and collect
+\\ into one list. Walk the children separately so a suffix of a node is
+\\ never mistaken for a binding form. Constants can contain arbitrary data.
 (define binders
-  [let X V Body] -> [X | (union (binders V) (binders Body))]
-  [lambda X Body] -> [X | (binders Body)]
-  [trap X E H] -> [E | (union (binders X) (binders H))]
-  [const _] -> []
-  [X | Xs] -> (union-all (map (/. Y (binders Y)) [X | Xs]))
-  _ -> [])
+  X -> (bound-names X []))
+
+(define bound-names
+  [let X V Body] Acc -> (bound-names Body [X | (bound-names V Acc)])
+  [lambda X Body] Acc -> (bound-names Body [X | Acc])
+  [trap X E H] Acc -> (bound-names H [E | (bound-names X Acc)])
+  [const _] Acc -> Acc
+  [var _] Acc -> Acc
+  [X | Xs] Acc -> (bound-parts Xs (bound-names X Acc))
+  _ Acc -> Acc)
+
+(define bound-parts
+  [X | Xs] Acc -> (bound-parts Xs (bound-names X Acc))
+  _ Acc -> Acc)
 
 \\ A non-tail child can only return 0 or -1. Stop at the first invalid
 \\ use without constructing a list of [child tail-position] pairs.
@@ -309,11 +320,11 @@
   X [var X] -> true
   _ [var _] -> false
   _ [const _] -> false
-  X [Y | Ys] -> (or (var-occurs? X Y) (var-occurs-each? X Ys))
+  X [Y | Ys] -> (if (var-occurs? X Y) true (var-occurs-each? X Ys))
   _ _ -> false)
 
 (define var-occurs-each?
-  X [Y | Ys] -> (or (var-occurs? X Y) (var-occurs-each? X Ys))
+  X [Y | Ys] -> (if (var-occurs? X Y) true (var-occurs-each? X Ys))
   _ _ -> false)
 
 (define named-call
