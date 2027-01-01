@@ -346,11 +346,15 @@
      B (shen-jit.bytes 4)
      B2 (shen-jit.bytes 4)
      Bad (buffer-loop.span.make 0 2305843009213693951)
-  (buffer-registers.check "a sum among the loop's arguments stays in the loop, raising at the read"
-    [true 6 "bytes: 2305843009213693951 is not a valid index" 42]
+  (buffer-registers.check "a nested sum raises before the store, a bad index after it"
+    [true 6 0 "integer overflow" 0 "bytes: 2305843009213693950 is not a valid index" 42]
     [(buffer-registers.loops? Is)
      (buffer-guarded.span-next (buffer-loop.span.make 0 2) B (shen-jit.bytes 4) 0 2 0)
-     (buffer-registers.error (freeze (buffer-guarded.span-next Bad B B2 0 1 0))) (shen-jit.u8 B2 0)]))
+     (buffer-guarded.span-next Bad B B2 0 0 0)
+     (buffer-registers.error (freeze (buffer-guarded.span-next Bad B B2 0 1 0))) (shen-jit.u8 B2 0)
+     (buffer-registers.error (freeze (buffer-guarded.span-next (buffer-loop.span.make 0 2305843009213693950)
+                                                              B B2 0 1 0)))
+     (shen-jit.u8 B2 0)]))
 (let Is (buffer-registers.instructions buffer.equal?)
   (buffer-registers.check "views compared in a loop, without a call for each byte" [true false]
     [(buffer-registers.loops? Is) (buffer-registers.calls? buffer.equal-range? Is)]))

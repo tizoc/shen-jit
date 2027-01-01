@@ -20,6 +20,8 @@
 \\ Target [exit Kind Dest End]: the value goes to Dest, a float or word register, a slot, or
 \\ nowhere for effect, and the code jumps to End, after the loop. Neither falls through.
 (define expr
+  B Env [shen-jit.lower.check-strides Ws Body] Target Top
+  -> (do (shen-jit.lower.check-strides B Env Ws) (expr B Env Body Target Top))
   B Env [if C X Y] Target Top -> (shen-jit.lower.if B Env C X Y Target Top)
   B Env [let G [freeze E] Body] Target Top -> (shen-jit.lower.goto B Env G E Body Target Top)
       where (and (final? Target) (> (thaws G Body true) 0))

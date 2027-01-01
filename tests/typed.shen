@@ -100,12 +100,12 @@
   Branch [code _ _ _ Constants Instructions _] -> [Branch Instructions Constants])
 
 (typed.check "below makes the temporary's sum unchecked when finding a floor"
-  [[[[below 1] | true] [i word 1]] [] []]
+  [[[[below 1] | true] [[settled 1] | true] [i word 1]] [] []]
   (typed.enter-branch [[i word 1]]
     [let t [prim + [[var i] [const 1]]] [prim < [[var i] [var t]]]] true))
 
 (typed.check "the opposite branch checks the step and records its floor"
-  [[[[floor 1] | 3] [[past 1] | true] [i word 1]] [[fix+ 1 1 [const 0]]] [0]]
+  [[[[floor 1] | 3] [[settled 1] | true] [[past 1] | true] [i word 1]] [[fix+ 1 1 [const 0]]] [0]]
   (typed.enter-branch [[[past 1] | true] [i word 1]] [prim < [[var i] [const 3]]] false))
 
 \\ Empty-context datatype search must pass through bindings, retries and cuts.
@@ -608,6 +608,62 @@
 (typed.check "steps read by the sum after them, in place" [0 14.0]
   [(typed.count word-move loop-strided)
    (loop-strided (typed.doubles [1.0 2.0 3.0]) 0 (typed.doubles [1.0 0.0 2.0 0.0 3.0 0.0]) 0 24 16 (float 0))])
+(typed.check "a stride checked on exit, even when its last value is unused"
+  [2 2 "integer overflow" 0.0 true "integer overflow" 1 "integer overflow"]
+  (let B (shen-jit.bytes 16)
+       Max (value typed.greatest)
+    [(typed.count word+ loop-strided) (typed.count fix+ loop-strided)
+     (trap-error (loop-strided B 0 B 8 8 Max (float 0)) (/. E (error-to-string E)))
+     (loop-strided B 0 B 8 8 (- Max 8) (float 0))
+     (typed.has? loop loop-last-inlined)
+     (trap-error (loop-last-inlined B Max) (/. E (error-to-string E)))
+     (loop-last-inlined B (- Max 1))
+     (trap-error (loop-nested-step B 1 Max 1 0) (/. E (error-to-string E)))]))
+(typed.check "steps left to the exits of nested tests" [2 3 0 "integer overflow" 0]
+  (let B (shen-jit.bytes 16)
+       Max (value typed.greatest)
+    [(typed.count word+ loop-two-steps) (typed.count fix+ loop-two-steps)
+     (loop-two-steps B 1 (- Max 1) 2 0)
+     (trap-error (loop-two-steps B 1 Max 2 0) (/. E (error-to-string E)))
+     (loop-two-steps B 0 2 7 0)]))
+(typed.check "a step of an index that the loop's test bounds" [1 2 0 "integer overflow" "integer overflow"]
+  (let B (shen-jit.bytes 16)
+       Max (value typed.greatest)
+    [(typed.count word+ loop-tested-step) (typed.count fix+ loop-tested-step)
+     (loop-tested-step B 1 (- Max 1) 16 0)
+     (trap-error (loop-tested-step B 1 Max 16 0) (/. E (error-to-string E)))
+     (trap-error (loop-tested-step B 1 Max Max 0) (/. E (error-to-string E)))]))
+(typed.check "a step left to the exits after tests that compute or read"
+  [1 1 3 0 "integer overflow" 0 0 "integer overflow" "bytes: 2305843009213693952 is not a valid index"]
+  (let B (shen-jit.bytes 16)
+       Max (value typed.greatest)
+    [(typed.count word+ loop-computed-bound) (typed.count word+ loop-sentinel)
+     (typed.count fix+ loop-sentinel)
+     (loop-computed-bound B 1 (- Max 1) 16 0)
+     (trap-error (loop-computed-bound B 1 Max 16 0) (/. E (error-to-string E)))
+     (typed.count word+ loop-called-test)
+     (loop-sentinel B 1 (- Max 1) 1 0)
+     (trap-error (loop-sentinel B 1 Max 1 0) (/. E (error-to-string E)))
+     (trap-error (loop-sentinel B 1 Max 2 0) (/. E (error-to-string E)))]))
+(typed.check "an exit checks a step that no branch checked" [2 "integer overflow" 0 42]
+  (let B (shen-jit.bytes 16)
+       Max (value typed.greatest)
+    [(typed.count word+ loop-bound-after-test)
+     (trap-error (loop-bound-after-test B 1 Max 7 10 0) (/. E (error-to-string E)))
+     (loop-bound-after-test B 1 (- Max 1) 7 10 0)
+     (loop-bound-after-test B 1 Max 10 7 0)]))
+(typed.check "no bound carried from a value in no register" ["integer overflow" "integer overflow" -900]
+  (let B (shen-jit.bytes 16)
+       D (- (value typed.greatest) 1)
+    [(trap-error (loop-fact-of-none B 0 1 D 1) (/. E (error-to-string E)))
+     (trap-error (fact-of-sum B 1 D D) (/. E (error-to-string E)))
+     (fact-of-sum B 1 D 100)]))
+(typed.check "a step that one way round does not read at is checked" [0 "integer overflow" 0]
+  (let B (shen-jit.bytes 16)
+       Max (value typed.greatest)
+    [(typed.count word+ loop-unread-step)
+     (trap-error (loop-unread-step B 1 Max 1 0) (/. E (error-to-string E)))
+     (loop-unread-step B 1 2 3 0)]))
 (typed.check "an inlined loop's call of the definition around it is a call" [34102 1102 1103]
   [(loop-outer 0) (loop-outer 99) (loop-inner 99 100)])
 (typed.check "a bound through inlining's lets, past the greatest fixnum, checked" "integer overflow"

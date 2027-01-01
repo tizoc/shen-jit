@@ -472,11 +472,10 @@ Within its types, five things differ from untyped code:
   straight back to a counter that the test at the loop's head finds below a fixnum that is not itself such a
   step. A counter so stepped past the greatest fixnum raises `integer overflow` at that test, after the
   call's other arguments, rather than at the step.
-- A loop's step by any fixnum is not checked where the loop's own call reads bytes at the counter. A counter
-  so stepped past the greatest fixnum raises at the read, as an index past the end, or where it is boxed, as
-  "the word ... does not fit in an integer", and otherwise what is computed from it in registers, by
-  arithmetic, `fx->fl` or shifts, or stored by `shen-jit.s64!`, sees its true value, where untyped code would
-  have raised `integer overflow` at the step.
+- A loop that reads or writes bytes at an index each time round can defer checking
+  that index's step until the next access or the loop exit. A step past the greatest fixnum then
+  raises as an index past the end at the access, or as `integer overflow` on exit, even if the
+  result does not use the index. A test before those may raise its own error first.
 - A C function of doubles called in registers does not save `errno` ([C FFI](ffi.md)).
 - A float kept in a register is no object, so a NaN there never equals itself, where untyped code finds a NaN equal
   to itself when both sides are the same object ([Semantics](semantics.md)).

@@ -72,8 +72,8 @@
                                          (let _ (shen-jit.u8! B2 0 42) 1))
                       (buffer-guarded.span-index S B B2 (fx+ I 1) N))))
 
-\\ A field plus 1 among the loop's own arguments, which read bytes at that field too: the sum is
-\\ unchecked there, the read raising for a field past the end, so it stays in the loop.
+\\ The field plus 1 is part of another sum. Check it before the store and read that follow it,
+\\ even though the read uses the same field as its index.
 (define buffer-guarded.span-next {buffer-loop.span --> buffer.storage --> buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
   S B B2 I N J -> (if (fx>= I N)
                       J

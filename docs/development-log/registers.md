@@ -2,6 +2,118 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## A byte index on the last round (2027-01-01, M3 Max)
+
+In `tests/typed/loops.shen`, `loop-strided` ends when the first index
+reaches its limit. The next read would catch an overflow of the second
+index, but on the last round there is no next read. Starting the second
+index at 8 and stepping by the greatest fixnum, a dot product of one pair
+of zeros gave 0.0. The same rule let a sum inside a difference overflow
+and come back into range before anything checked it.
+
+Checking every such addition took matrix multiplication from 40.45 to
+44.33 ms (ten alternating rounds). Instead, `stride-loop` keeps the step
+unchecked when it goes straight back to the index and the next round
+must either access bytes at it or leave through a single exit. The test
+must be a comparison of fixnums independent of that index. The exit
+checks the index before computing the result. In `loop-strided` the only
+new instruction is a second `fix+` of 0 after the loop. Other shapes
+check the addition itself.
+
+Against 48cfafd7, medians in ms over 20 alternating rounds of the typed
+numeric programs after warmup, every check equal. Matrix multiplication
+40.40 to 40.48, Mandelbrot 16.34 to 16.39, spectral 11.89 in both,
+n-body 1.624 to 1.630 and heat 46.12 to 46.08.
+
+### Nested tests, and an index that the test reads
+
+That shape was too narrow. It allowed one test, which could not read the
+index, so other loops checked each step. Of 2,803 typed definitions in
+the libraries 12 had lost their unchecked steps, most of them through
+`net-ipv4.sum-storage`, the checksum, which has two tests and two calls
+of itself. None of the numeric programs has such a loop.
+
+`loop-body` now follows any nest of comparisons of fixnums. A step stays
+unchecked where every own call accesses bytes at the index, and each exit
+checks it, unless a test on the way there bounds it or has checked it
+(`enter-branch`). All 12 have their unchecked steps again, and matrix
+multiplication has the code it had.
+
+Medians in ms over eight alternating rounds, sealed and optimised,
+collecting after warmup.
+
+| Work | 48cfafd7 | One test only | Nested tests |
+| --- | ---: | ---: | ---: |
+| `net-ipv4.sum16`, 64 KB, 6,000 times | 52.4 | 66.9 | 52.5 |
+| `net-ipv4.sum16`, 1,500 bytes, 200,000 times | 43.8 | 54.3 | 43.9 |
+| `net-ipv4.sum16`, 20 bytes, 3,000,000 times | 45.1 | 45.6 | 45.2 |
+| Sum of bytes, a variable step, the index tested | 19.5 | 26.8 | 19.6 |
+| The same with a second test | 25.4 | 32.5 | 25.5 |
+
+Random loops with up to four nested tests, several own calls and two
+indices, stepped near the greatest fixnum, agree with an exact model in
+Python over 172,800 calls. At 48cfafd7 each of 40 files of 12 such loops
+had a wrong value.
+
+### Tests that compute or read
+
+The tests before the index's access could still only compare registers
+and constants, so a bound such as `E - 1` or a test of the byte at the
+index brought the check back at each step. A test, or a let before one,
+may now be anything that only computes and reads (`only-reads?`). It may
+see an index past the greatest fixnum, or raise, but every way on from
+there ends in an access or a check, so the loop ends in an error
+whatever it found. Writes, calls and loops are still refused.
+
+Medians in ms over six alternating rounds, sealed and optimised.
+
+| Loop | 48cfafd7 | Comparisons only | Reading tests |
+| --- | ---: | ---: | ---: |
+| 16-bit scan, `E - 1` in the test | 18.4 | 24.1 | 18.4 |
+| Byte scan with a sentinel | 21.0 | 24.9 | 21.0 |
+| Byte scan, `bytes-length` in the test | 24.6 | 25.6 | 24.5 |
+| `word-ops.step-plus-zero` | 18.0 | 22.5 | 17.9 |
+
+No typed definition in the libraries changes. Three test loops stay
+16 to 30% slower than at 48cfafd7, as nothing else would catch the overflow
+of their sums: `loop-nested-step`, `loop-unread-step` and
+`buffer-guarded.span-next`. So does `loop-marks`, whose store would
+catch it. A rule for that alone is not worth its code.
+
+### Exits go by what the branches emitted
+
+`checked-exits` first worked out which tests settle the index by reading
+them again with the facts at the loop's head. The branches are emitted
+with the facts of the tests around them, and more facts can make a bound
+less exact: once a test finds `N` below `E`, `N + 1` is `word+`, which
+counts as a sum that may pass the greatest fixnum and bounds nothing. In
+`loop-bound-after-test` the branch then emitted no check, the exit relied
+on one, and the loop returned 0. Random loops had missed it.
+
+`enter-branch` now records each index that it bounds or checks
+(`settled`), and an exit checks the others. All 3,072 loops with two
+tests, the second against a bound made from the first's variable, agree
+with the model over nine inputs each, where 192 of the 27,648 calls were
+wrong. So do 820,800 calls of random loops with such pairs of tests.
+
+### A fact about no register
+
+Fuzzing those tests found a wrong answer that came with the headroom
+facts, after 0.24. In `loop-fact-of-none`, `(fx+ (fx+ J D) 1)` lost its
+outer check and the loop returned 0.
+
+What a test compares may be a let's variable whose value has no register
+yet. `let-env` binds it to `[word none]`, and `highest-of` recorded its
+headroom under `none`. `headroom-of` binds the variables of lets to
+`[word none]` too, so the next sum held by one took that headroom for its
+own. `word-of` now gives a register only when it has a number, so that
+no fact is recorded or found under `none`.
+
+626,400 calls of random loops agree with the model. They have computed,
+reading and `and` tests, lets, and sums of sums near the greatest
+fixnum. Without the change to `word-of`, 8 of 150 files had a wrong
+value.
+
 ## Constants in word registers, and a headroom of 0 (2027-01-01, M3 Max)
 
 Running random typed programs beside an exact model in Python, and
@@ -30,8 +142,9 @@ reading the changes since 0.24, found three mistakes in the lowerer.
 
 `tests/typed.shen` has a case of each.
 
-One difference from the model is left, as in 0.24: a step that passes
-the greatest fixnum raises nothing when the loop ends without using it.
+One difference from the model remained, as in 0.24. A step past the
+greatest fixnum raised nothing when the loop ended without using it.
+[The next change](#a-byte-index-on-the-last-round-2027-01-01-m3-max) fixed it.
 
 ## Module load time after word register allocation (2026-12-31, M3 Max and Ryzen VM)
 

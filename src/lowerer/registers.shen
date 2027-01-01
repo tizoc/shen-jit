@@ -23,7 +23,7 @@
     float-load float-load-at float-load-index float-move float-number float-sqrt float-store float-store-at
     float-store-index fix-store8 fix-store16 fix-store32 fix-store-s32 fix-from-float fix-shl fix-sar fix-clz
     fix-ctz fix-popcount fix-bswap32 word-load-index word-store-index word-store64 float-unless<
-    float-unless<= float-unless= float-unless> float-unless>= skip slot contained typed calling var word word+ word- word-and
+    float-unless<= float-unless= float-unless> float-unless>= settled skip slot contained typed calling var word word+ word- word-and
     word-box word-load-s32 word-load16 word-load32 word-load8 word-move word-number word-or word-sar
     word-shl word-unless< word-unless<= word-unless= word-unless> word-unless>= word-xor
     word.t word* word-shr word-rotl word-rotr word-load64 word-unless-u< word-unless-u> word-unless-u<= word-unless-u>=
@@ -131,7 +131,7 @@
                    (let L (new-label B)
                      (do (emit B [loop L]) (address-> B 13 [[L Layout Params F (head-tested Within Body Layout)]])))
                    skip)
-          Done (expr B Within (if (cons? Hoisted) (second Hoisted) Body) tail (second Ahead))
+          Done (loop-body B Within F Layout (if (cons? Hoisted) (second Hoisted) Body) tail (second Ahead))
        (if (and (keeps-nothing-across? (<-address B 3)) (computes? (<-address B 3)))
            B
            [])))
@@ -1358,9 +1358,9 @@
   _ _ _ -> false)
 
 \\ Whether X is a variable in a word register of which Env has the fact [Key W]: indexed, that the
-\\ arguments of a loop's own call read or write bytes at it, as again finds, so that it is a fixnum
-\\ from 0 to the length, and it plus a fixnum is exact in 64 bits, the read raising the next time
-\\ round if that went past the greatest one; or below, that a test found it below a fixnum (enter-branch).
+\\ arguments of a loop's own call read or write bytes at it, as loop-body finds, so that it is a fixnum
+\\ from 0 to the length, and it plus a fixnum is exact in 64 bits, the next access or the exit checking it;
+\\ or below, that a test found it below a fixnum (enter-branch).
 (define known?
   Key Env [var X] -> (let Ws (word-of Env X) (and (cons? Ws) (cons? (assoc [Key (hd Ws)] Env))))
   _ _ _ -> false)
@@ -1368,7 +1368,8 @@
 \\ [W] for a variable X bound to word register W, else [].
 (define word-of
   Env X -> (let Binding (assoc X Env)
-             (if (and (cons? Binding) (cons? (tl Binding)) (= word (hd (tl Binding))))
+             (if (and (cons? Binding) (cons? (tl Binding)) (= word (hd (tl Binding)))
+                      (number? (second (tl Binding))))
                  [(second (tl Binding))]
                  [])))
 
@@ -1470,7 +1471,7 @@
                     Within (append Stepped (layout-env Params Layout) Env)
                     Loops (<-address B 13)
                     In (address-> B 13 [[L Layout Params F (head-tested Within Body Layout)] | Loops])
-                    Done (expr B Within Body Target (hd (tl Placed)))
+                    Done (loop-body B Within F Layout Body Target (hd (tl Placed)))
                  (address-> B 13 Loops)))))
 
 \\ A local exit is outside the tail position of every enclosing loop. Hide
@@ -1587,10 +1588,9 @@
   -> (let N (length Args)
           Loop (loop-of F N (<-address B 13))
           Layout (second Loop)
-          Indexed (append (map (/. W [[indexed W] | true]) (byte-indexed-each Env Args))
-                          (append (map (/. W [[headed W] | true]) (nth 5 Loop)) Env))
+          Headed (append (map (/. W [[headed W] | true]) (nth 5 Loop)) Env)
           Pending (paired Args Layout)
-       (do (loop-args B Indexed Pending Layout (if (> Top (+ N 2)) Top (+ N 2)) [] [])
+       (do (loop-args B Headed Pending Layout (if (> Top (+ N 2)) Top (+ N 2)) [] [])
            (emit B [again (hd Loop)]))))
 
 (define paired
@@ -1695,6 +1695,86 @@
   -> (do (shen-jit.lower.value B Env X S Top)
          (loop-args B Env Xs Layout Top Moves RMoves)))
 
+\\ A loop may step an index past the greatest fixnum unseen on its last round, when no access
+\\ follows. Leave its step unchecked only where every way round again accesses bytes at that index
+\\ and every exit checks it. What comes before those must only read (only-reads?): it may compute
+\\ with such an index, or raise first, but the loop then ends in an error whatever it finds. Other
+\\ loop shapes keep fix+.
+(define loop-body
+  B Env F Layout Body Target Top
+  -> (let N (length Layout)
+          Rounds (rounds Env F N Body)
+          Ws (if (cons? Rounds) (stride-words Layout Rounds) [])
+       (if (empty? Ws)
+           (expr B Env Body Target Top)
+           (expr B (append (mapcan (/. W [[[stride W] | true] [[settled W] | false]]) Ws) Env)
+                 (checked-exits F N Ws Body) Target Top))))
+
+\\ Each call of F in tail position in X, as [Env | Args], Env with the lets around it, when only
+\\ what reads comes before them, else none.
+(define rounds
+  Env F N [call F Args] -> [[Env | Args]] where (= (length Args) N)
+  Env F N [if C X Y] -> (let Xs (rounds Env F N X)
+                             Ys (if (= Xs none) none (rounds Env F N Y))
+                          (cond ((= Ys none) none)
+                                ((and (empty? Xs) (empty? Ys)) [])
+                                ((only-reads? Env C) (append Xs Ys))
+                                (true none)))
+  _ _ _ [let "loop" _ _] -> []
+  Env F N [let X V Body] -> (let Rounds (rounds (let-env Env X V) F N Body)
+                              (if (or (not (cons? Rounds)) (only-reads? Env V)) Rounds none))
+  _ F N X -> (if (goes-round-in? F N X) none []))
+
+\\ Whether X only computes and reads, without a write, a call or a loop. It may raise.
+(define only-reads?
+  _ [var _] -> true
+  _ [const _] -> true
+  Env [prim Op Args] -> (and (or (element? Op [< > <= >= = shen-jit.word-op]) (not (= slot (kind Env [prim Op Args]))))
+                             (only-read? Env Args))
+  _ [let "loop" _ _] -> false
+  Env [let X V Body] -> (and (only-reads? Env V) (only-reads? (let-env Env X V) Body))
+  Env [if C X Y] -> (only-read? Env [C X Y])
+  Env [and X Y] -> (only-read? Env [X Y])
+  Env [or X Y] -> (only-read? Env [X Y])
+  _ _ -> false)
+
+(define only-read?
+  _ [] -> true
+  Env [X | Xs] -> (and (only-reads? Env X) (only-read? Env Xs)))
+
+\\ The word registers that some round steps and every round reads or writes bytes at.
+(define stride-words
+  Layout Rounds
+  -> (let Ws (mapcan (/. Round (stepped-words (hd Round) (paired (tl Round) Layout))) Rounds)
+       (if (empty? Ws) [] (indexed-each-round Ws Rounds))))
+
+(define stepped-words
+  Env [[X [word W]] | More] -> [W | (stepped-words Env More)] where (and (step-shape? X) (reads? Env X [word W]))
+  Env [_ | More] -> (stepped-words Env More)
+  _ _ -> [])
+
+(define indexed-each-round
+  Ws [] -> (set-of Ws)
+  Ws [[Env | Args] | Rounds] -> (let Is (byte-indexed-each Env Args)
+                                  (indexed-each-round (mapcan (/. W (if (element? W Is) [W] [])) Ws) Rounds)))
+
+(define set-of
+  [] -> []
+  [X | Xs] -> (if (element? X Xs) (set-of Xs) [X | (set-of Xs)]))
+
+\\ X with check-strides of Ws at each way out of the loop.
+(define checked-exits
+  F N _ [call F Args] -> [call F Args] where (= (length Args) N)
+  F N Ws [if C X Y] -> [if C (checked-exits F N Ws X) (checked-exits F N Ws Y)]
+      where (or (goes-round-in? F N X) (goes-round-in? F N Y))
+  F N Ws [let X V Body] -> [let X V (checked-exits F N Ws Body)] where (goes-round-in? F N [let X V Body])
+  _ _ Ws X -> [shen-jit.lower.check-strides Ws X])
+
+\\ At an exit, each of Ws that no branch on the way there has found below a fixnum or checked. Env
+\\ says so, as enter-branch recorded what it emitted: another look at the tests could find otherwise.
+(define shen-jit.lower.check-strides
+  B Env Ws -> (map (/. W (if (tl (assoc [settled W] Env)) skip (check-step B W))) Ws))
+
 \\ The word registers of the variables that Xs read or write bytes at as the index itself, wherever
 \\ they run whatever the tests decide: not in a branch of an if, and or or, nor in a closure.
 (define byte-indexed-each
@@ -1718,18 +1798,18 @@
   _ _ -> [])
 
 \\ Env for computing X, an argument of a loop's own call, into its parameter's word register W:
-\\ with the fact stepping when X is a variable plus a constant, through the lets of inlining, and the
+\\ with indexed for the step that loop-body checks on exit, or stepping for a sum where the
 \\ test at the loop's head finds W below a fixnum (headed), so that unchecked-sum? leaves that sum
 \\ unchecked. X has no other sum for the fact to reach.
 (define step-env
+  Env word X W -> [[[indexed W] | true] | Env] where (and (cons? (assoc [stride W] Env)) (step-shape? X))
   Env word X W -> [[[stepping] | true] | Env] where (and (cons? (assoc [headed W] Env)) (step-shape? X))
   Env _ _ _ -> Env)
 
 (define step-shape?
   [let "inlining" _ X] -> (step-shape? X)
   [let _ [var _] X] -> (step-shape? X)
-  [prim + [[var _] [const _]]] -> true
-  [prim + [[const _] [var _]]] -> true
+  [prim + [X Y]] -> (simple? [X Y])
   _ -> false)
 
 (define stepping?
@@ -2040,21 +2120,26 @@
                                   (emit B [jump End]))
   B Env X Kind R End Top -> (do (into B Env Kind X R Top) (emit B [jump End])))
 
+(define check-step
+  B W -> (emit B [fix+ W W [const (constant B 0)]]))
+
 \\ Check a step past the greatest fixnum on the way into the branch that does not
 \\ bound it. Where the test finds W below a fixnum, W + 1 is a fixnum too. Test
 \\ again for the floor only then, since below can make a let's sum unchecked
-\\ (unchecked-sum?), changing what tested knows to be exact.
+\\ (unchecked-sum?), changing what tested knows to be exact. Record that W is then a
+\\ fixnum (settled), for the exits of a loop that leaves its step unchecked.
 (define enter-branch
   B Env C Truth -> Env where (not (registers? B))
   B Env C Truth
   -> (let T (tested Env C)
           Past (past-unbounded Env T Truth)
-          Check (if (number? Past) (emit B [fix+ Past Past [const (constant B 0)]]) skip)
+          Check (if (number? Past) (check-step B Past) skip)
           W (shen-jit.lower.below T Truth)
+          Env0 (if (number? Past) [[[settled Past] | true] | Env] Env)
           Env1 (if (number? W)
-                   (let Below [[[below W] | true] | Env]
+                   (let Below [[[below W] | true] [[settled W] | true] | Env0]
                      (floored Below (tested Below C) Truth))
-                   (floored Env T Truth))
+                   (floored Env0 T Truth))
        (ceiled Env1 T Truth)))
 
 (define ceiled
@@ -2132,11 +2217,13 @@
 \\ of the variable it is bound to, or a kind of its own where it is exact (exact?).
 (define tested
   Env [let "inlining" _ C] -> (tested Env C)
-  Env [let X [var Y] C] -> (let Binding (assoc Y Env)
-                             (tested [[X | (if (cons? Binding) (tl Binding) none)] | Env] C))
-  Env [let X V C] -> (let Kind (kind-of Env V)
-                       (tested [[X | (if (and (cons? Kind) (exact? Env V)) [(hd Kind) none] none)] | Env] C))
+  Env [let X V C] -> (tested (let-env Env X V) C)
   Env C -> [Env | C])
+
+(define let-env
+  Env X [var Y] -> (let Binding (assoc Y Env) [[X | (if (cons? Binding) (tl Binding) none)] | Env])
+  Env X V -> (let Kind (kind-of Env V)
+               [[X | (if (and (cons? Kind) (exact? Env V)) [(hd Kind) none] none)] | Env]))
 
 (define shen-jit.lower.below
   \\ With a nonzero offset the test bounds I - C, so I itself may reach Lim.

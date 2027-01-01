@@ -116,6 +116,67 @@
   A AI B BI End Step Acc -> (loop-strided A (fx+ AI 8) B (fx+ BI Step) End Step
                                        (fl+ Acc (fl* (shen-jit.f64 A AI) (shen-jit.f64 B BI)))))
 
+\\ A step whose last value is unused, with the call in the other branch, and inlined.
+(define loop-last-index {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I D N Acc -> (if (fx> N 0) (loop-last-index B (fx+ D I) D (fx- N 1) (fx+ Acc (shen-jit.u8 B I))) Acc))
+
+(define loop-last-inlined {buffer.storage --> fixnum --> fixnum}
+  B D -> (fx+ 1 (loop-last-index B 1 D 1 0)))
+
+\\ An access at I cannot justify dropping the check on a sum inside another expression.
+(define loop-nested-step {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I D N Acc -> (if (fx> N 0) (loop-nested-step B (fx- (fx+ I D) D) D (fx- N 1) (fx+ Acc (shen-jit.u8 B I))) Acc))
+
+\\ Two tests and two calls, as in a checksum, both of which read at I. Neither exit uses I.
+(define loop-two-steps {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I D N Acc -> (if (fx>= N 2) (loop-two-steps B (fx+ I D) D (fx- N 2) (fx+ Acc (shen-jit.u8 B I)))
+                     (if (fx>= N 1) (loop-two-steps B (fx+ I 1) D (fx- N 1) (fx+ Acc (shen-jit.u8 B I)))
+                         Acc)))
+
+\\ The loop's test bounds I, so that its exit checks I as it is. The second exit knows I below E.
+(define loop-tested-step {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I D E Acc -> (if (fx>= I E) Acc
+                     (if (fx> Acc 1000) Acc (loop-tested-step B (fx+ I D) D E (fx+ Acc (shen-jit.u8 B I))))))
+
+\\ One call does not read at I, so nothing would check the step before it: both steps are checked.
+(define loop-unread-step {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I D N Acc -> (if (fx<= N 0) Acc
+                     (if (fx> N 1) (loop-unread-step B (fx+ I D) D (fx- N 1) (fx+ Acc (shen-jit.u8 B I)))
+                         (loop-unread-step B (fx+ I D) D (fx- N 1) Acc))))
+
+\\ Tests that compute a bound, and that read at I, which may raise, and a let before a test.
+(define loop-computed-bound {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I D E Acc -> (if (fx>= I (fx- E 1)) Acc
+                     (loop-computed-bound B (fx+ I D) D E (fx+ Acc (shen-jit.u16 B I)))))
+
+(define loop-sentinel {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I D N Acc -> (if (fx<= N 0) Acc
+                     (let C (shen-jit.u8 B 0)
+                       (if (= (shen-jit.u8 B I) 255) C
+                           (loop-sentinel B (fx+ I D) D (fx- N 1) (fx+ Acc (shen-jit.u8 B I)))))))
+
+\\ A call in the test may write before anything checks I, so the step is checked.
+(define loop-called-test {buffer.storage --> fixnum --> fixnum --> fixnum --> (fixnum --> boolean) --> fixnum}
+  B I D Acc F -> (if (F I) Acc (loop-called-test B (fx+ I D) D (fx+ Acc (shen-jit.u8 B I)) F)))
+
+\\ What a test finds of a value it computes, in no register yet, says nothing of the sums after it.
+(define loop-fact-of-none {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I J D N -> (if (fx> N 0)
+                   (let L (shen-jit.u8 B I)
+                     (if (fx<= (shen-jit.u8 B J) L) (loop-fact-of-none B 0 (fx+ (fx+ J D) 1) D (fx- N 1)) 5))
+                   I))
+
+(define fact-of-sum {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
+  B J D P -> (let L (shen-jit.u8 B 0)
+               (if (fx<= (shen-jit.u8 B J) L) (if (fx< P (fx+ J D)) (fx- (fx+ P 1000) 2000) 7) 5)))
+
+\\ The first test finds N below E, so N + 1 is not checked and bounds nothing: the exit checks I.
+(define loop-bound-after-test {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+  B I D N E Acc -> (if (fx< N E)
+                       (if (fx>= I (fx+ N 1)) Acc
+                           (loop-bound-after-test B (fx+ I D) D N E (fx+ Acc (shen-jit.u8 B I))))
+                       42))
+
 (define loop-swap {fixnum --> fixnum --> fixnum --> fixnum}
   0 X Y -> (fx- X Y)
   N X Y -> (loop-swap (fx- N 1) Y X))

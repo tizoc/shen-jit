@@ -477,10 +477,12 @@ shifts, `rotate32`, `bswap32`, `clz` and `ctz`. The others call runtime helpers.
     or 1, which is a fixnum, and `P` plus a larger constant only as a loop's own call passes it, alone
     but for the lets that inlining leaves, to a parameter that the test at the loop's head, which runs
     before anything else of the loop, finds below a fixnum either way; elsewhere that sum is `fix+`. The
-    second is in the arguments of a loop's own call that read or write bytes at `P` itself wherever they
-    run, not under an `if`, `and`, `or` or closure, `P` plus another fixnum, as the access succeeds only
-    for `P` from 0 to the length. `E`, and the fixnum added to such a `P`, must be exact, not possibly
-    such a sum: a constant, a call's result, a checked primitive's, which is a fixnum whatever it reads, a
+    second is `P` plus a fixnum variable or constant, passed straight back to `P` by a loop's own call
+    whose arguments always read or write bytes at `P` itself. The access succeeds only for `P` from
+    0 to the length. Every own call in tail position must access bytes at `P` so, with nothing before
+    it in the loop but tests and lets that only compute and read, without a write, a call or a loop.
+    They may compute with such a `P` or raise, as the loop then ends in an error anyway. Both `E` and the fixnum added to such a `P`
+    must be exact. This includes a constant, a call's result, a checked primitive's result, a
     variable in a slot, or one in a register that no such sum, nor a bit operation or shift of one, may
     have reached; a loop's parameter may be reached by what its own calls pass it, or for an inlined loop
     what it starts with, unless they pass it on as it is. Either sum is exact in 64 bits, and cannot be
@@ -489,8 +491,9 @@ shifts, `rotate32`, `bswap32`, `clz` and `ctz`. The others call runtime helpers.
     that may hold such a sum and that the test finds below a fixnum only in the other branch, so a
     parameter stepped past the greatest fixnum raises "integer overflow" at the test at its loop's head,
     after the other arguments of the call that stepped it. Past the greatest fixnum, the second sum
-    raises at the access, or where it is boxed, as `word-box` checks. The last sum or difference of
-    an index into bytes is `word+` or `word-`: of two fixnums it cannot leave 64 bits, and one that is no
+    raises at the next access, or at the exit, which begins with `fix+` of 0 even when it never
+    reads `P` again, unless a test on the way there has found `P` below a fixnum or checked it. The last sum or difference of an index into bytes is `word+` or `word-`:
+    of two fixnums it cannot leave 64 bits, and one that is no
     fixnum is past the end of any bytes, so the access raises for it, where `+` would have raised
     "integer overflow". `P` less a constant `K` that is not negative is `word-`, with no check, in the
     branch of an `if` where its test finds `P` at or above a constant `E`, `(>= P E)` or `(<= E P)` true,

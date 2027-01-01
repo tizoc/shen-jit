@@ -26,6 +26,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A typed loop could silently overflow a byte index on its last step when the result did not use that index.
 - Typed code that made a word from a constant bound by `let`, as in `(let V (fixnum 1) (word.of V))`, could raise
   "is not an integer".
 - A typed definition with a `let` of a constant word around an `if` could fail to compile, with "is not a number".
