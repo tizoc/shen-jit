@@ -877,6 +877,15 @@
    (word.hex (word-ops.fnv (shen-jit.string->bytes "hello") 0 5 (word-ops.basis)))
    (word-ops.hex-of-steps (typed.seed) 10)
    (typed.error (freeze (word.hex 5))) (typed.error (freeze (word.hex (shen-jit.bytes 4))))])
+(typed.check "cached byte lengths, non-negative floor, headroom bounds, and preserved errors"
+  [false 0 5 1 1 "bytes: 7 is not a byte buffer" "integer overflow"]
+  [(typed.has? fix- word-ops.scan-blocks)
+   (word-ops.scan-blocks (shen-jit.bytes 0))
+   (word-ops.scan-blocks (shen-jit.bytes 5))
+   (word-ops.scan-blocks (shen-jit.bytes 16))
+   (word-ops.scan-blocks (shen-jit.bytes 24))
+   (typed.error (freeze (shen-jit.apply (shen-jit.function word-ops.scan-blocks) [7])))
+   (typed.error (freeze (word-ops.headroom-overflow 2305843009213693951)))])
 (typed.check "a constant flag of an inlined loop, tested once" [10 2 false]
   [(loop-flags 5) (typed.count loop loop-flags) (typed.has? jump-if-false loop-flags)])
 (typed.check "a flag the loop changes" [4 3] [(loop-toggles 5) (loop-toggled 4 false 1)])

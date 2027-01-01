@@ -37,15 +37,9 @@
       where (final? Target)
   B Env [let "loop" [const Info] Body] effect Top -> (loop-value B Env Info Body effect none Top)
   B Env [let "loop" [const Info] Body] D Top -> (loop-value B Env Info Body slot D Top)
-  \\ With four word registers or fewer left, give back X's register
-  \\ after its last use in the next binding. Computing X inside Y's value
-  \\ (down) keeps evaluation order. Leave aliases and inline markers alone.
-  B Env [let X V [let Y W Rest]] Target Top
-  -> (expr B Env [let Y [let X V W] Rest] Target Top)
-      where (and (registers? B) (>= (<-address B 14) 12)
-                 (not (string? X)) (not (string? Y)) (not (= (hd V) var))
-                 (var-occurs? X W) (not (var-occurs? X Rest))
-                 (unboxed? B Env V))
+  B Env [let X V Body] Target Top
+  -> (expr B Env (nest-let X V Body) Target Top)
+      where (and (registers? B) (unboxed? B Env V) (nest-let? B Env X V Body))
   B Env [let X V Body] Target Top -> (let Bound (let-bound B Env X V Top) (expr B (hd Bound) Body Target (tl Bound)))
   B Env [do X Y] Target Top
   -> (do (shen-jit.lower.effect B Env X Top)
@@ -215,6 +209,7 @@
   [let X V Body] -> [X | (union (binders V) (binders Body))]
   [lambda X Body] -> [X | (binders Body)]
   [trap X E H] -> [E | (union (binders X) (binders H))]
+  [const _] -> []
   [X | Xs] -> (union-all (map (/. Y (binders Y)) [X | Xs]))
   _ -> [])
 

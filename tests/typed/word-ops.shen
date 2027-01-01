@@ -106,4 +106,20 @@
 
   \\ A word computed in registers, boxed to be shown in hexadecimal.
   (define hex-of-steps {word --> fixnum --> string}
-    S N -> (hex (steps S N))))
+    S N -> (hex (steps S N)))
+
+  \\ Cached byte lengths, non-negative floor, and headroom bounds.
+  (define scan-blocks-h {buffer.storage --> fixnum --> fixnum --> word --> word}
+    B E P H -> (if (fx< P E)
+                   (scan-blocks-h B E (fx+ P 8) (xor H (get B P)))
+                   (+ H (of (fx+ E 8)))))
+
+  (define scan-blocks {buffer.storage --> fixnum}
+    B -> (let E (fx- (shen-jit.bytes-length B) 8)
+           (if (fx< E 0)
+               (fx+ E 8)
+               (to-fixnum (shr (scan-blocks-h B E 0 (of 0)) 4)))))
+
+  \\ Adding more than the proven headroom must still check overflow.
+  (define headroom-overflow {fixnum --> fixnum}
+    N -> (let E (fx- N 8) (fx+ E 9))))

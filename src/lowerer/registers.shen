@@ -16,7 +16,7 @@
 
 (shen.x.namespace shen-jit.lower
   (use shen-jit)
-  (externals [again apply below floor headed index indexed past stepping call-sealed call-value capture closure code const effect exit fix* fix+ fix-
+  (externals [again apply below floor headed headroom index indexed past stepping call-sealed call-value capture closure code const effect exit fix* fix+ fix-
     fixnum float frozen jump jump-if-false jump-unless-entry label loop move new none prim push-handler return
     tail-call tail-call-sealed tail-call-value
     float float* float+ float- float-box float-call1 float-call2 float-call3 float-divide float-from-word
@@ -1315,9 +1315,38 @@
                  (and (known? indexed Env Y) (exact? Env X))))
 
 (define word-op-of
-  Env + X Y -> word+ where (unchecked-sum? Env X Y)
+  Env + X Y -> word+ where (or (headroom-sum? Env X Y) (unchecked-sum? Env X Y))
   Env - X [const K] -> word- where (floor-step? Env X K)
   _ Op _ _ -> (word-op Op))
+
+(define nonneg-prim?
+  Op -> (element? Op [shen-jit.bytes-length shen-jit.u8 shen-jit.u16 shen-jit.u32]))
+
+(define nonneg-expr?
+  [let "inlining" _ E] -> (nonneg-expr? E)
+  [prim Op _] -> (nonneg-prim? Op)
+  _ -> false)
+
+(define headroom-of
+  Env [var X] -> (let Ws (word-of Env X)
+                      H (if (cons? Ws) (assoc [headroom (hd Ws)] Env) [])
+                   (if (cons? H) (tl H) 0))
+  Env [let "inlining" _ Body] -> (headroom-of Env Body)
+  Env [let X [var Y] Body]
+  -> (let Binding (assoc Y Env)
+       (headroom-of [[X | (if (cons? Binding) (tl Binding) none)] | Env] Body))
+  Env [let X V Body]
+  -> (headroom-of [[X | (if (exact? Env V) [word none] none)] | Env] Body)
+  Env [prim - [A [const K]]] -> K
+      where (and (integer? K) (> K 0) (shen-jit.fixnum? K) (exact? Env A))
+  _ [prim Op _] -> 1073741824
+      where (element? Op [shen-jit.u8 shen-jit.u16 shen-jit.u32])
+  _ _ -> 0)
+
+(define headroom-sum?
+  Env X [const K] -> (and (integer? K) (>= K 0) (<= K (headroom-of Env X)))
+  Env [const K] Y -> (and (integer? K) (>= K 0) (<= K (headroom-of Env Y)))
+  _ _ _ -> false)
 
 \\ Whether X is a variable in a word register of which Env has the fact [Key W]: indexed, that the
 \\ arguments of a loop's own call read or write bytes at it, as again finds, so that it is a fixnum
@@ -1416,17 +1445,18 @@
 \\ already there; then comes the loop's head, and the body, whose calls of the loop's function
 \\ in tail position go back to it (again), and whose other tail positions go to Target.
 (define inlined-loop
-  B Env [F Kinds _ Params] Body Target Top
+  B Env [F Kinds _ Params | Consts] Body Target Top
   -> (mark B F
        (freeze (let N (length Params)
                     Calls (self-calls F N Body)
                     Bound (binders Body)
                     Kept (kept-each Params 1 Calls Bound)
-                    Placed (place B Env Params Kinds Kept (goes-round-in? F N Body) Body Top [])
+                    CMap (if (cons? Consts) (hd Consts) [])
+                    Placed (place B Env Params Kinds Kept (goes-round-in? F N Body) Body Top [] CMap)
                     Layout (hd Placed)
                     L (new-label B)
                     Head (emit B [loop L])
-                    Starts (map (/. P (not (exact? Env [var P]))) Params)
+                    Starts (map (/. P (and (not (cons? (assoc P CMap))) (not (exact? Env [var P])))) Params)
                     Stepped (stepped Params Layout Kept Starts Calls Bound 1)
                     Within (append Stepped (layout-env Params Layout) Env)
                     Loops (<-address B 13)
@@ -1451,25 +1481,35 @@
 \\ the loop, and the JIT may keep the memory it holds as it keeps a parameter's. Where its value was
 \\ computed, the code before may have kept temporaries, as a view's check does.
 (define place
-  _ _ [] _ _ _ _ Top Layout -> [(reverse Layout) Top]
-  B Env [P | Ps] [K | Ks] [Kept | More] Round Body Top Layout
-  -> (let Now (tl (assoc P Env))
+  _ _ [] _ _ _ _ Top Layout _ -> [(reverse Layout) Top]
+  B Env [P | Ps] [K | Ks] [Kept | More] Round Body Top Layout Consts
+  -> (let Init (assoc P Consts)
           Kind (if (and (registers? B) (element? K [float word bits])) K slot)
-       (cond ((and Kept Round (= Kind slot) (number? Now) (>= Now (+ (<-address B 1) 2)) (registers? B)
-                   (bytes-of? P Body))
-              (let S (if (> Top (<-address B 7)) Top (<-address B 7))
-                (do (reserve B S)
-                    (emit B [move S Now])
-                    (place B Env Ps Ks More Round Body (+ S 1) [S | Layout]))))
-             ((and Kept (if (= Kind slot) (number? Now) (and (cons? Now) (= (hd Now) Kind))))
-              (place B Env Ps Ks More Round Body Top [Now | Layout]))
-             ((= Kind slot)
-              (do (reserve B Top)
-                  (emit-to-slot B Top Now)
-                  (place B Env Ps Ks More Round Body (+ Top 1) [Top | Layout])))
-             (true (let R (result-register B Kind new)
-                     (do (emit-to-register B Kind R Now)
-                         (place B Env Ps Ks More Round Body Top [[Kind R] | Layout])))))))
+       (if (cons? Init)
+           (let C [const (constant B (second Init))]
+             (if (= Kind slot)
+                 (do (reserve B Top)
+                     (emit B [const Top (second C)])
+                     (place B Env Ps Ks More Round Body (+ Top 1) [Top | Layout] Consts))
+                 (let R (result-register B Kind new)
+                   (do (emit B (if (= Kind word) [word-move R C] [float-number R C]))
+                       (place B Env Ps Ks More Round Body Top [[Kind R] | Layout] Consts)))))
+           (let Now (tl (assoc P Env))
+             (cond ((and Kept Round (= Kind slot) (number? Now) (>= Now (+ (<-address B 1) 2)) (registers? B)
+                         (bytes-of? P Body))
+                    (let S (if (> Top (<-address B 7)) Top (<-address B 7))
+                      (do (reserve B S)
+                          (emit B [move S Now])
+                          (place B Env Ps Ks More Round Body (+ S 1) [S | Layout] Consts))))
+                   ((and Kept (if (= Kind slot) (number? Now) (and (cons? Now) (= (hd Now) Kind))))
+                    (place B Env Ps Ks More Round Body Top [Now | Layout] Consts))
+                   ((= Kind slot)
+                    (do (reserve B Top)
+                        (emit-to-slot B Top Now)
+                        (place B Env Ps Ks More Round Body (+ Top 1) [Top | Layout] Consts)))
+                   (true (let R (result-register B Kind new)
+                           (do (emit-to-register B Kind R Now)
+                               (place B Env Ps Ks More Round Body Top [[Kind R] | Layout] Consts)))))))))
 
 \\ Whether X, the body of an inlined loop of F with N parameters, calls F in tail position, so that
 \\ it goes round. A call under and or or is tested, not gone round with.
@@ -1597,7 +1637,8 @@
   Env float [prim Op [X Y]] -> (and (computes-purely? Env float X) (computes-purely? Env float Y))
       where (and (not (= Op /)) (= float (arithmetic-kind Env Op X Y)))
   Env word [prim + [X Y]] -> (and (computes-purely? Env word X) (computes-purely? Env word Y))
-      where (and (= word (arithmetic-kind Env + X Y)) (unchecked-sum? Env X Y))
+      where (and (= word (arithmetic-kind Env + X Y))
+                 (or (headroom-sum? Env X Y) (unchecked-sum? Env X Y)))
   _ _ _ -> false)
 
 \\ A named tail call takes expressions in source order, with the next slot
@@ -1727,7 +1768,9 @@
       where (and (unboxed? B Env V) (not (var-occurs? X Else))
                  (branch-of? Env Kind Then) (branch-of? Env Kind Else))
   B Env Kind [let X V Body] R Top
-  -> (into-h B (bound-to B Env X V Top) Kind Body R Top)
+  -> (if (nest-let? B Env X V Body)
+         (into-h B Env Kind (nest-let X V Body) R Top)
+         (into-h B (bound-to B Env X V Top) Kind Body R Top))
       where (unboxed? B Env V)
   B Env Kind [if C X Y] R Top -> (into-if B Env Kind C X Y R Top [])
       where (and (branch-of? Env Kind X) (branch-of? Env Kind Y))
@@ -1761,6 +1804,17 @@
 
 \\ Only give back a register taken by this let and still on top of its bank.
 \\ An alias of an older binding must stay live even if it is on top.
+(define nest-let?
+  B Env X V [let Y W Rest]
+  -> (and (>= (<-address B 14) 4)
+          (not (string? X)) (not (string? Y)) (not (= X Y)) (not (= (hd V) var))
+          (var-occurs? X W) (not (var-occurs? X Rest))
+          (unboxed? B [[X | (kind-of Env V)] | Env] W))
+  _ _ _ _ _ -> false)
+
+(define nest-let
+  X V [let Y W Rest] -> [let Y [let X V W] Rest])
+
 (define reusable
   B [Kind R] Floats Words
   -> (let Field (register-field Kind)
@@ -1773,6 +1827,7 @@
   [[[below R] | _] | Env] R -> (forget Env R)
   [[[past R] | _] | Env] R -> (forget Env R)
   [[[floor R] | _] | Env] R -> (forget Env R)
+  [[[headroom R] | _] | Env] R -> (forget Env R)
   [E | Env] R -> [E | (forget Env R)])
 
 \\ ---------------------------------------------------------------------------
@@ -1829,12 +1884,30 @@
   F [Params Body loop Kinds] Args
   -> (let N (length Params)
           Normal (inlined-norm F Params (fix-kl F N (fixed-flags F N Params Args 1 Body) Body))
-          Fresh (map (/. P (shen-jit.lower.fresh)) Params)
+          Consts (loop-consts Params Kinds Args)
+          NonConst (loop-non-consts Params Consts Args)
+          Fresh (map (/. P (shen-jit.lower.fresh)) (hd NonConst))
           Result (result-kind (exits F (kinds-env Params Kinds) Normal))
-          Info [F Kinds Result Params]
-       (lets Fresh Args
-                            (lets Params (map (/. X [var X]) Fresh)
-                                                 [let "loop" [const Info] Normal]))))
+          Info [F Kinds Result Params Consts]
+       (lets Fresh (second NonConst)
+         (lets (hd NonConst) (map (/. X [var X]) Fresh)
+           [let "loop" [const Info] Normal]))))
+
+(define loop-consts
+  [P | Ps] [word | Ks] [[const N] | As] -> [[P N] | (loop-consts Ps Ks As)]
+      where (and (integer? N) (shen-jit.fixnum? N))
+  [P | Ps] [float | Ks] [[const N] | As] -> [[P N] | (loop-consts Ps Ks As)]
+      where (number? N)
+  [_ | Ps] [_ | Ks] [_ | As] -> (loop-consts Ps Ks As)
+  _ _ _ -> [])
+
+(define loop-non-consts
+  [] _ _ -> [[] []]
+  [P | Ps] Consts [A | As]
+  -> (let Rest (loop-non-consts Ps Consts As)
+       (if (cons? (assoc P Consts))
+           Rest
+           [[P | (hd Rest)] [A | (second Rest)]])))
 
 \\ Each parameter that every call of F with N arguments in Body passes on as it is, given true or
 \\ false in Args, as [I P C]: its position, its name and the constant.
@@ -1952,10 +2025,32 @@
           Past (past-unbounded Env T Truth)
           Check (if (number? Past) (emit B [fix+ Past Past [const (constant B 0)]]) skip)
           W (shen-jit.lower.below T Truth)
-       (if (number? W)
-           (let Below [[[below W] | true] | Env]
-             (floored Below (tested Below C) Truth))
-           (floored Env T Truth))))
+          Env1 (if (number? W)
+                   (let Below [[[below W] | true] | Env]
+                     (floored Below (tested Below C) Truth))
+                   (floored Env T Truth))
+       (ceiled Env1 T Truth)))
+
+(define ceiled
+  Env T Truth -> (let Found (highest T Truth)
+                   (if (cons? Found) [[[headroom (hd Found)] | (second Found)] | Env] Env)))
+
+(define highest
+  [Env | C] Truth -> (highest-relation Env (signed-relation C Truth)))
+
+(define highest-relation
+  Env [< P E] -> (highest-of Env P E 1)
+  Env [<= P E] -> (highest-of Env P E 0)
+  _ _ -> [])
+
+(define highest-of
+  Env [var P] E D
+  -> (let Ws (word-of Env P)
+          G (if (and (cons? Ws) (exact? Env E)) (headroom-of Env E) 0)
+       (if (and (> G 0) (< G 2305843009213693951))
+           [(hd Ws) (+ G D)]
+           []))
+  _ _ _ _ -> [])
 
 \\ Env with [[floor W] | Low] where C being Truth finds the fixnum in word register W at or above
 \\ some fixnum, so that W less a constant K that is not negative is a fixnum too where Low less K
@@ -1989,6 +2084,8 @@
   Env [var X] K -> (let Ws (word-of Env X)
                         Floor (if (cons? Ws) (assoc [floor (hd Ws)] Env) [])
                      (and (cons? Floor) (integer? K) (>= K 0) (floor-allows? (tl Floor) K)))
+  _ [prim Op _] K -> (and (integer? K) (>= K 0) (shen-jit.fixnum? K))
+      where (nonneg-prim? Op)
   _ _ _ -> false)
 
 \\ Low less K is a fixnum where Low is at least the least fixnum plus K, which is one for K not negative.
@@ -2082,9 +2179,16 @@
   B Env X V Top -> (bind-register Env X V (unbox B Env V Top)))
 
 (define bind-register
-  Env X V Value -> (if (or (not (= word (hd Value))) (exact? Env V))
-                       [[X | Value] | Env]
-                       [[[past (second Value)] | true] [X | Value] | Env]))
+  Env X V Value
+  -> (if (not (= word (hd Value)))
+         [[X | Value] | Env]
+         (let W (second Value)
+              Env1 (if (exact? Env V)
+                       (let H (headroom-of Env V)
+                            Env0 (if (nonneg-expr? V) [[[floor W] | 0] | Env] Env)
+                         (if (> H 0) [[[headroom W] | H] | Env0] Env0))
+                       [[[past W] | true] | Env])
+           [[X | Value] | Env1])))
 
 \\ Whether X's value is a fixnum when it is one, not a sum left unchecked: a constant, a call's
 \\ result, a variable in a slot or in a word register with no fact that it may be past the
@@ -2099,7 +2203,8 @@
   _ [const _] _ -> true
   Env [var X] _ -> (exact-binding? Env (assoc X Env))
   _ [call _ _] _ -> true
-  Env [prim + [X Y]] Branch -> (and (not Branch) (not (unchecked-sum? Env X Y)))
+  Env [prim + [X Y]] Branch -> (or (headroom-sum? Env X Y)
+                                   (and (not Branch) (not (unchecked-sum? Env X Y))))
   Env [prim Op Args] Branch -> (exact-each? Env Args Branch)
       where (passes-bits? Op)
   _ [prim _ _] _ -> true
