@@ -535,6 +535,29 @@ Of 0.24 against 0.23, and against 0.21, the last with the C runtime:
 - **Memory and code are level.** The peak differs by at most 1.2 MiB, and native code by 1% or less, or 2 KB in the two smallest.
 - **Executables grew** by 2.0% on macOS, 2.3% on Linux x86-64, 2.5% on Windows and 3.5 to 3.7% on Linux arm64.
 
+0.25 was added on 2027-01-01, from its draft's archives, beside 0.24 and 0.9. After scaling, 0.9 was
+within 4.1% of its record on the Mac and 1.6% on the virtual machine, but for startup, 11.4 and 9.4%.
+Of 0.25 against 0.24, and against 0.21, the last with the C runtime:
+
+| Workload | M3 Max | Ryzen VM |
+| --- | --- | --- |
+| Startup | -3%, -12% | 0%, +17% |
+| The kernel's tests | -2%, -14% | -2%, -14% |
+| Extension tests | -2%, -15% | -2%, -9% |
+| THORN set | -4%, -16% | -3%, -17% |
+| THORN L, schubert, ec | -2, -2, -1%; -8, -10, -4% | -2, -2, -1%; -10, -10, -5% |
+| Loading `datalog`, `http`, `git` | -4, -1, -4%; -15, -16, -14% | -3, -2, -2%; -13, -11, -11% |
+| Closed numeric build | -4%, -19% | -3%, -11% |
+| Closed numeric program | -2%, -1% | -1%, -2% |
+
+- **The gains are small but on every workload except startup,** whose change is within its noise.
+  Several are too, such as the kernel's tests on the Mac, where the second run differed by 3.4%.
+- **Startup on x86-64 is still the one workload behind 0.21,** 1.9 ms from 1.6.
+- **Memory and code are about level.** The peak of THORN set is 2.7 and 3.2 MiB higher, of some 180,
+  and the others differ by at most 1.2. Native code differs by 1.5% or less, but for the closed numeric
+  build, 2.0 to 2.7% more, and its program, 2 to 3 KB less.
+- **Executables grew** by 0.7 to 1.0% on every platform.
+
 ## Single operations against the C runtime (2026-12-29)
 
 The program benchmarks do not show what one operation costs. 0.22 replaced the C runtime,
