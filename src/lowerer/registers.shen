@@ -26,7 +26,7 @@
     float-unless<= float-unless= float-unless> float-unless>= skip slot contained typed calling var word word+ word- word-and
     word-box word-load-s32 word-load16 word-load32 word-load8 word-move word-number word-or word-sar
     word-shl word-unless< word-unless<= word-unless= word-unless> word-unless>= word-xor
-    word.t word* word-shr word-rotl word-rotr word-load64 word-unless-u< word-unless-u<= word-unless-u>=
+    word.t word* word-shr word-rotl word-rotr word-load64 word-unless-u< word-unless-u> word-unless-u<= word-unless-u>=
     wof wfixnum wfloat wget w+ w- w* wand wor wxor wshl wshr wsar wrotl wrotr w< w<= wu< wu<=])
 
 \\ Whether an annotated definition tries registers: one with float, fixnum or word.t anywhere among
@@ -1032,6 +1032,7 @@
   false w<= -> word-unless<=
   false wu< -> word-unless-u<
   false wu<= -> word-unless-u<=
+  false u> -> word-unless-u>
   false u>= -> word-unless-u>=)
 
 \\ The register that holds X, a float, computing it if need be.
@@ -1783,10 +1784,27 @@
   B Env Kind X R Top
   -> (move-result B Kind (register-of B Kind Env X Top) R))
 
+(define already-in?
+  Env Kind [let "inlining" _ X] R -> (already-in? Env Kind X R)
+  Env Kind [var V] R -> (= (assoc V Env) [V Kind R])
+  _ _ _ _ -> false)
+
 \\ An if into R: each branch's value to R, with the registers the test took and each branch takes
 \\ given back afterwards. Freed gives the else branch back the register of
 \\ a dead binding. Drop its word facts before the branch can reuse it.
 (define into-if
+  B Env Kind C X Y R Top Freed
+  -> (let End (new-label B)
+          Tested (released B (freeze (test-false B Env C End Top)))
+          Other (released B (freeze (branch-into B (else-env B Env Freed) Kind Y R Top)))
+       (emit B [label End]))
+      where (and (already-in? Env Kind X R) (negatable? B Env C))
+  B Env Kind C X Y R Top Freed
+  -> (let End (new-label B)
+          Tested (released B (freeze (test B Env C End Top)))
+          Then (released B (freeze (branch-into B Env Kind X R Top)))
+       (emit B [label End]))
+      where (already-in? Env Kind Y R)
   B Env Kind C X Y R Top Freed
   -> (let Else (new-label B)
           End (new-label B)

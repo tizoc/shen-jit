@@ -4,7 +4,7 @@
   (use shen-jit)
   (use words)
   (externals [buffer.storage words.t])
-  (import word t => word of to-fixnum + - => sub * bit-and => and-bits bit-xor => xor shl shr rotl rotr u< get set hex)
+  (import word t => word of to-fixnum + - => sub * bit-and => and-bits bit-xor => xor shl shr rotl rotr u< u<= get set hex)
 
   \\ xorshift64*, as next_word in tests/bench/trace.c.
   (define next {word --> word}
@@ -170,4 +170,33 @@
     W -> (to-fixnum (shr W 2)))
 
   (define to-fixnum-shr3 {word --> fixnum}
-    W -> (to-fixnum (shr W 3))))
+    W -> (to-fixnum (shr W 3)))
+
+  \\ Empty-then and empty-else clamping in a loop (into-if branch inversion).
+  (define clamp-then {fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+    P E Step Acc -> (if (fx>= P E) Acc
+                        (let J (fx+ P Step) I (if (fx< J E) J E)
+                          (clamp-then I E Step (fx+ Acc I)))))
+
+  (define clamp-else {fixnum --> fixnum --> fixnum --> fixnum --> fixnum}
+    P E Step Acc -> (if (fx>= P E) Acc
+                        (let J (fx+ P Step) I (if (fx>= J E) E J)
+                          (clamp-else I E Step (fx+ Acc I)))))
+
+  \\ Unsigned word loop exits negated through inlined let bindings.
+  (define scan-high {words.t --> fixnum --> fixnum --> fixnum}
+    A I N -> (if (fx>= I N) N
+                 (let W (words.get A I)
+                   (if (u< (of 0) (and-bits W (shl (of 1) 63))) -1
+                       (scan-high A (fx+ I 1) N)))))
+
+  (define scan-ule {words.t --> fixnum --> fixnum --> word --> fixnum}
+    A I N Lim -> (if (fx>= I N) N
+                     (let W (words.get A I)
+                       (if (u<= W Lim) I
+                           (scan-ule A (fx+ I 1) N Lim)))))
+
+  \\ A constant-bound let in a loop condition must keep exact semantics.
+  (define negate-let-const {fixnum --> fixnum --> fixnum}
+    I N -> (if (let Z (fixnum 0) (fx>= I (fx+ N Z))) I
+               (negate-let-const (fx+ I 1) N))))

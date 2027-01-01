@@ -921,6 +921,37 @@
   [2305843009213693951 "integer overflow"]
   [(word-ops.to-fixnum-shr3 (word.of -1))
    (typed.error (freeze (word-ops.to-fixnum-shr2 (word.shl (word.of 1) 63))))])
+(typed.check "into-if skips redundant jump when one arm is already in target"
+  [44 44 0 0]
+  [(word-ops.clamp-then 0 20 8 0)
+   (word-ops.clamp-else 0 20 8 0)
+   (typed.count jump word-ops.clamp-then)
+   (typed.count jump word-ops.clamp-else)])
+(typed.check "unsigned word loop exit tests negate through inlined lets"
+  [true false true false 3 -1 3 1 0 3 5]
+  [(typed.has? word-unless-u>= word-ops.scan-high)
+   (typed.has? word-unless-u< word-ops.scan-high)
+   (typed.has? word-unless-u> word-ops.scan-ule)
+   (typed.has? word-unless-u<= word-ops.scan-ule)
+   (let A (words.new 3)
+     (do (words.set A 0 (word.of 1)) (words.set A 1 (word.of 42)) (words.set A 2 (word.of 0))
+         (word-ops.scan-high A 0 3)))
+   (let A (words.new 3)
+     (do (words.set A 0 (word.of 1)) (words.set A 1 (word.shl (word.of 1) 63)) (words.set A 2 (word.of 0))
+         (word-ops.scan-high A 0 3)))
+   (let A (words.new 3)
+     (do (words.set A 0 (word.of -1)) (words.set A 1 (word.shl (word.of 1) 63)) (words.set A 2 (word.of 10))
+         (word-ops.scan-ule A 0 3 (word.of 9))))
+   (let A (words.new 3)
+     (do (words.set A 0 (word.of -1)) (words.set A 1 (word.shl (word.of 1) 63)) (words.set A 2 (word.of 10))
+         (word-ops.scan-ule A 0 3 (word.shl (word.of 1) 63))))
+   (let A (words.new 3)
+     (do (words.set A 0 (word.of 0)) (words.set A 1 (word.of 5)) (words.set A 2 (word.of 10))
+         (word-ops.scan-ule A 0 3 (word.of 0))))
+   (let A (words.new 3)
+     (do (words.set A 0 (word.of 1)) (words.set A 1 (word.of 5)) (words.set A 2 (word.of 10))
+         (word-ops.scan-ule A 0 3 (word.of 0))))
+   (word-ops.negate-let-const 0 5)])
 (typed.check "a constant flag of an inlined loop, tested once" [10 2 false]
   [(loop-flags 5) (typed.count loop loop-flags) (typed.has? jump-if-false loop-flags)])
 (typed.check "a flag the loop changes" [4 3] [(loop-toggles 5) (loop-toggled 4 false 1)])

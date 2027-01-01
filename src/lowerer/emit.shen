@@ -396,17 +396,17 @@
 
 \\ A test of two fixnums or words in registers, which test-false can turn round, past the lets of
 \\ one variable to another that an inlined call's arguments make. Floats are left out, as NaN is
-\\ neither below nor at or above another, and = and the unsigned orders, which no instruction turns
-\\ round, but for = of a fixnum and 0, which is the fixnum below 1 as unsigned words.
+\\ neither below nor at or above another, and = in general, but for = of a fixnum and 0, which is
+\\ the fixnum below 1 as unsigned words.
 (define negatable?
   B Env [let "inlining" _ C] -> (negatable? B Env C)
-  B Env [let X [var Y] C] -> (let Binding (assoc Y Env)
-                               (negatable? B [[X | (if (cons? Binding) (tl Binding) none)] | Env] C))
+  B Env [let X V C] -> (negatable? B [[X | (if (unboxed? B Env V) (kind-of Env V) none)] | Env] C)
+      where (not (string? X))
   B Env [prim = [X [const 0]]] -> (fixnum-operand? B Env X)
   B Env [prim = [[const 0] X]] -> (fixnum-operand? B Env X)
   B Env [prim Op [X Y]] -> (and (registers? B) (element? Op [< > <= >=])
                                 (word-register-kind? (common-kind Env X Y)))
-  B Env [prim shen-jit.word-op [[const Op] X Y]] -> (and (element? Op [w< w<=])
+  B Env [prim shen-jit.word-op [[const Op] X Y]] -> (and (element? Op [w< w<= wu< wu<=])
                                                          (unboxed-test? B Env shen-jit.word-op [[const Op] X Y]))
   _ _ _ -> false)
 
@@ -426,7 +426,9 @@
   > -> <=
   <= -> >
   w< -> >=
-  w<= -> >)
+  w<= -> >
+  wu< -> u>=
+  wu<= -> u>)
 
 \\ Only the first arm emitted can need a jump over the other. In the negated-last
 \\ case this is the else arm. A tail, an exit or a raise cannot fall through.

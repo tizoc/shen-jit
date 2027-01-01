@@ -48,6 +48,93 @@ be the same literal and the second instruction must overwrite the
 first result. This needs no register-value or liveness prediction.
 In all, the JIT lost 339 lines net, 259 in `scalar.shen0`.
 
+### Combined results
+
+Nine rounds with all three builds, reversing the order on alternate
+rounds. Median paired changes in elapsed time, negative for less time.
+The first two columns compare with the full optimization set before
+the fix. The last two compare with the runtime before the two word
+optimization commits. All used the same libraries and sealed, optimized
+code. Short keys are 1,171 ASCII names. Long keys repeat each name
+with a separator five times.
+The word loops check their answers against a Python implementation.
+
+| Work | M3 vs full | Ryzen vs full | M3 vs earlier | Ryzen vs earlier |
+| --- | ---: | ---: | ---: | ---: |
+| Typed helper, short | +11.5% | +3.2% | −21.6% | −32.1% |
+| Typed helper, long | +1.9% | +2.1% | −41.4% | −35.9% |
+| Typed single loop, short | +6.1% | +2.9% | −20.7% | −33.1% |
+| Typed single loop, long | +6.4% | +2.5% | −38.6% | −41.4% |
+| Native, short | +2.4% | +0.7% | −4.8% | −10.0% |
+| Native, long | +0.3% | +0.6% | −7.7% | −0.5% |
+| Network marks scan | +0.2% | −1.3% | −2.9% | −1.1% |
+| TCP window transfer | +1.0% | 0.0% | +5.5% | +2.5% |
+| Load TCP window | −1.6% | −0.1% | +4.2% | +2.9% |
+| Load JSON | −1.2% | −0.3% | +2.9% | +0.9% |
+| Load Markdown | −2.1% | −1.6% | +3.0% | +0.9% |
+| Load regex | −1.3% | −1.0% | +3.0% | 0.0% |
+
+The short helper loop on ARM64 gave up the most. It took 6.08 ns/key
+against 6.02 for native. The TCP transfer gain in the earlier experiment
+did not repeat here. The simpler code recovered some of the cost of
+loading modules, with little change to network execution relative to the full set.
+
+## Lowerer branch layout for unboxed tests and `into-if` (2026-12-31, M3 Max and Ryzen VM)
+
+Follow-up inspection of unboxed word loops on ARM64 and x86-64 found two
+small branch-layout gaps in `src/lowerer/`:
+
+- In `into-if` (`src/lowerer/registers.shen`), when one arm of an `if`
+  was already a variable residing in the target register `R` (as in
+  `let J = P + 8; I = if J < E then J else E` after dead-binding reuse),
+  emission still generated a branch over an unconditional `jump` to skip
+  the empty arm (`b.ge L1; b L2; L1: mov; L2:`). Checking `already-in?`
+  in `into-if` omits the `jump` — negating the test when the `then` arm
+  is already in `R` and branching directly to `End` when the `else` arm
+  is.
+- In `negatable?` (`src/lowerer/emit.shen`), loop-exit branch inversion
+  excluded unsigned word comparisons (`wu<`, `wu<=`) even though
+  `word-unless-u>=` and `word-unless-u>` already exist in the instruction
+  set and JIT, and only looked through variable-to-variable `let`
+  bindings (`[let X [var Y] C]`) rather than general unboxed `let`
+  bindings created by inlining helper calls like `word.u<`. As a result,
+  loops guarded by an unsigned word exit test placed the cold exit inline
+  at the top of the loop and jumped over it with a taken branch on every
+  iteration. Extending `negatable?` to `wu<`/`wu<=` and general `let`
+  bindings (matching `let-bound`'s `unboxed?` rule) moves the cold exit
+  out of line so the loop body falls straight through (`cbnz`/`test+jne`).
+
+Rejected in the same investigation:
+
+- **JIT `CSEL`/`CMOV` conversion for single-move diamonds**: converting
+  `word-unless-*` + `word-move` into `csel`/`cmovcc` placed the compare
+  and select on the loop-carried index and address-generation critical
+  path for predictable clamping branches, regressing the `define-native`
+  long-input kernel by +11.9% on M3 Max and short-input variants by
+  +2.5–4.2% on the Ryzen VM. Keeping the predictable single branch from
+  `into-if` alone gave the gains with zero regression.
+- **Caching a second maximum-width read bound in `scalar.shen0`**:
+  storing `len - (MaxW - 1)` in the unused write-limit slot of mixed-width
+  read-only buffers reduced wide loads from two bounds checks to one, but
+  computing it in the function prologue added an unpredictable length
+  branch on mixed short/long keys (+8–11% on short keys on both machines)
+  and displaced one hoisted constant register on ARM64 (+4.4% on long
+  keys).
+
+Measured against the preceding commit across 11 alternating rounds
+(negative means less time):
+
+| Work | M3 Max | Ryzen VM |
+| --- | ---: | ---: |
+| Typed word-loop kernels, helper form (short / long) | −6.7% / −9.4% | −1.9% / −5.8% |
+| Typed word-loop kernels, single-loop form (short / long) | −6.6% / −21.1% | −3.8% / −14.1% |
+| `net/marks` scan (`marks.shen`) | −0.2% | +1.1% |
+| `tcp-window` transfer (`tcp.shen`) | −0.3% | −0.8% |
+
+Combined with the preceding commit, idiomatic typed word-loop kernels
+reached parity with or beat `define-native` on both architectures (short
+and long inputs on M3 Max and the Ryzen VM).
+
 ## Word register allocation, range facts and ARM64 code generation (2026-12-31, M3 Max and Ryzen VM)
 
 Typed code that already lowered into unboxed word registers still trailed
