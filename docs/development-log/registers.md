@@ -2,6 +2,37 @@
 
 [Development log](../development-log.md) · [Terms and machines](../development-log.md#terms-used-throughout)
 
+## Constants in word registers, and a headroom of 0 (2027-01-01, M3 Max)
+
+Running random typed programs beside an exact model in Python, and
+reading the changes since 0.24, found three mistakes in the lowerer.
+
+- `headroom-of` gives 0 for a value it knows nothing of, and
+  `headroom-sum?` took adding 0 to be within that. An unchecked step
+  past the greatest fixnum, plus 0, then counted as a fixnum, and what
+  was computed from it was not checked. Starting at 1 with a step of
+  the greatest fixnum, a loop returned 1 where it should have raised
+  "integer overflow". It came with the headroom facts, after 0.24. The
+  constant must now be above 0. Adding 0 to such a step is checked
+  again, as in 0.24.
+- `kind` counts a let's constant as a word, but `let-bound` keeps the
+  constant in a slot. In `(let V (fixnum 1) (word.of V))` the let was
+  taken for a 64-bit word and its body, lowered later, for a boxed
+  value, which was then read as a fixnum and not as 8 bytes. 0.24 has
+  this too. `register-of` now keeps the kind it was asked for. The word
+  is still boxed on the way. Binding the constant as a register operand
+  would avoid that, but would change the code of every let of a
+  constant for a case that is rare.
+- `reusable` compared a let's register with the next free one without
+  asking whether it was a register. `(word.of 5)` gives a constant
+  operand, so a let of it around an `if` did not compile. 0.24 has this
+  too.
+
+`tests/typed.shen` has a case of each.
+
+One difference from the model is left, as in 0.24: a step that passes
+the greatest fixnum raises nothing when the loop ends without using it.
+
 ## Module load time after word register allocation (2026-12-31, M3 Max and Ryzen VM)
 
 Building the lowerer and the JIT separately against their earlier
@@ -253,7 +284,9 @@ five general causes:
   loops on every iteration, and emitted separate `mul` + `add`/`sub` and
   `lsl`/`lsr` mask pairs.
 
-Implemented in `src/lowerer/` and `src/runtime/jit/`:
+Implemented in `src/lowerer/` and `src/runtime/jit/`. The constant
+tracking and `bytes-length` fusion in 2 and the `madd`/`msub` folds in 5
+were [dropped later](#what-pays-for-itself):
 
 1. **Lowerer reuse and constant loop parameters**: reuse a dead unboxed
    binding's register once four word registers are live (`nest-let?`), and

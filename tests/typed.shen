@@ -952,6 +952,13 @@
      (do (words.set A 0 (word.of 1)) (words.set A 1 (word.of 5)) (words.set A 2 (word.of 10))
          (word-ops.scan-ule A 0 3 (word.of 0))))
    (word-ops.negate-let-const 0 5)])
+(typed.check "adding 0 to an unchecked step checks it" ["integer overflow" 100]
+  [(typed.error (freeze (word-ops.step-plus-zero (shen-jit.bytes 8) 1 2305843009213693951 0)))
+   (+ 2305843009213693951 (word-ops.step-plus-zero (shen-jit.bytes 100) 0 1 0))])
+(typed.check "words of constants that lets bind" [4 32 3 1 262 12]
+  [(word-ops.constant-word-let (shen-jit.bytes 8) 2) (word-ops.constant-word-let (shen-jit.bytes 8) 4)
+   (word-ops.constant-word-again 0 (word.of 3)) (word-ops.constant-word-again 2 (word.of 3))
+   (word-ops.constant-word-bound 7) (word-ops.constant-word-operand (word.of 3))])
 (typed.check "a constant flag of an inlined loop, tested once" [10 2 false]
   [(loop-flags 5) (typed.count loop loop-flags) (typed.has? jump-if-false loop-flags)])
 (typed.check "a flag the loop changes" [4 3] [(loop-toggles 5) (loop-toggled 4 false 1)])

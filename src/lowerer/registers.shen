@@ -1233,8 +1233,11 @@
       where (unboxed? B Env X)
   B Kind Env X Top -> (load-register B Kind (operand B Env X Top)))
 
+\\ X in a register of Kind, its kind where it was asked for. A let may since have bound a constant
+\\ in a slot, so that X reads as a slot here: where Kind is bits, the slot holds a word's 8 bytes.
 (define register-of
   B float Env X Top -> (shen-jit.lower.float B Env X Top)
+  B bits Env X Top -> (in-register B bits Env X Top) where (not (= bits (kind Env X)))
   B _ Env X Top -> (shen-jit.lower.word B Env X Top))
 
 (define move-op
@@ -1348,9 +1351,10 @@
       where (element? Op [shen-jit.u8 shen-jit.u16 shen-jit.u32])
   _ _ -> 0)
 
+\\ K is above 0, as no headroom is 0, which says nothing of X: it may be past the greatest fixnum.
 (define headroom-sum?
-  Env X [const K] -> (and (integer? K) (>= K 0) (<= K (headroom-of Env X)))
-  Env [const K] Y -> (and (integer? K) (>= K 0) (<= K (headroom-of Env Y)))
+  Env X [const K] -> (and (integer? K) (> K 0) (<= K (headroom-of Env X)))
+  Env [const K] Y -> (and (integer? K) (> K 0) (<= K (headroom-of Env Y)))
   _ _ _ -> false)
 
 \\ Whether X is a variable in a word register of which Env has the fact [Key W]: indexed, that the
@@ -1840,7 +1844,7 @@
 (define reusable
   B [Kind R] Floats Words
   -> (let Field (register-field Kind)
-       (if (and (>= R (if (= Kind float) Floats Words)) (= (+ R 1) (<-address B Field)))
+       (if (and (number? R) (>= R (if (= Kind float) Floats Words)) (= (+ R 1) (<-address B Field)))
            [Field R] [])))
 
 \\ Env without what tests found of word register R.

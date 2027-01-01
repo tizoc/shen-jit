@@ -8,6 +8,27 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - Shen/0's `(usize.bswap X)` reverses the eight bytes of a `usize`.
+- Typed code can read a string's bytes without copying it. `buffer.string-source` and `buffer.storage-source` give a
+  `buffer.source`, which can be read but not stored to, with `buffer.source-length`, `buffer.source-u8` and others to
+  read it. `word.read-le` reads a 64-bit word from one.
+- The module `buffer/read-view` has read-only views of strings and bytes, such as `(buffer.string-view S)`, and
+  `buffer/read` adds reads of fields of several bytes in either byte order.
+- `buffer.bytes-range` and `buffer.string-range` copy part of a view into new bytes or a string, without a slice.
+- `grammar.parse-read` and `grammar.match-read?` parse a read-only view, and `(read-span RULE)` in a grammar gives the
+  bytes a rule matched as one. On such a view `(span RULE)` copies them, so that its result can be written.
+- `json.decode-read` decodes JSON from a read-only view.
+
+### Changed
+
+- `json.parse` no longer copies its input first.
+- `cursor.string` and `cursor.bytes` make half as many allocations.
+- Typed loops over 64-bit words take about a fifth to two fifths less time.
+
+### Fixed
+
+- Typed code that made a word from a constant bound by `let`, as in `(let V (fixnum 1) (word.of V))`, could raise
+  "is not an integer".
+- A typed definition with a `let` of a constant word around an `if` could fail to compile, with "is not a number".
 
 ## [0.24] - 2026-12-30
 

@@ -199,4 +199,24 @@
   \\ A constant-bound let in a loop condition must keep exact semantics.
   (define negate-let-const {fixnum --> fixnum --> fixnum}
     I N -> (if (let Z (fixnum 0) (fx>= I (fx+ N Z))) I
-               (negate-let-const (fx+ I 1) N))))
+               (negate-let-const (fx+ I 1) N)))
+
+  \\ Adding 0 to an unchecked step must still check it.
+  (define step-plus-zero {buffer.storage --> fixnum --> fixnum --> fixnum --> fixnum}
+    B I D Acc -> (if (fx>= (fx+ I 0) 100) (fx- (fx+ I 0) 2305843009213693951)
+                     (step-plus-zero B (fx+ I D) D (fx+ Acc (shen-jit.u8 B I)))))
+
+  \\ A let of a constant word takes no register for its if to give back.
+  (define constant-word-let {buffer.storage --> fixnum --> fixnum}
+    B X -> (fx* X (let V (of 5) (if (fx< X 3) X (shen-jit.bytes-length B)))))
+
+  \\ A word made from a let's constant stays a word, for a loop, a let and an operation.
+  (define constant-word-again {fixnum --> word --> fixnum}
+    K W -> (if (fx<= K 0) (to-fixnum W)
+               (let V (fixnum 1) (constant-word-again (fx- K 1) (of V)))))
+
+  (define constant-word-bound {fixnum --> fixnum}
+    K -> (let W (let V (fixnum 255) (of V)) (fx+ (to-fixnum W) K)))
+
+  (define constant-word-operand {word --> fixnum}
+    W -> (to-fixnum (+ W (let V (fixnum 9) (of V))))))
